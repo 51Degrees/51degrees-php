@@ -38,6 +38,7 @@ use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\engines\DataKeyedCache;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\TestCase;
 
@@ -1153,6 +1154,70 @@ PHP
         $this->assertSame(['Low', 'Passive'], self::read($flowData));
         $this->assertSame('T', $this->calls[0]['transaction']);
         $this->assertArrayNotHasKey('values', $this->calls[0]);
+    }
+
+    /**
+     * Text the cloud service gives that is not one of the Property's Values.
+     *
+     * @return array<string, mixed>
+     */
+    private static function notValues(): array
+    {
+        return [
+            'a sealed value' => 'SEALED-VALUE-zyxwvutsrqponmlkjihgfedcba9876543210',
+            'lower case' => 'high',
+            'padded' => ' Low ',
+            'empty' => '',
+            'a number' => 2,
+            'a list' => ['High'],
+        ];
+    }
+
+    public function testASealedRequestGivesMediumWhereTheResponseIsNotHighMediumOrLow(): void
+    {
+        foreach (self::notValues() + ['Unknown' => 'Unknown'] as $case => $given) {
+            $pipeline = $this->pipeline(self::answer(['humanconfidence' => $given]));
+            $flowData = $this->process($pipeline);
+            $this->assertSame(['Medium', 'Active'], self::read($flowData), $case);
+            $this->assertSame([], $flowData->errors, $case);
+        }
+    }
+
+    public function testARequestWithoutASealedResultGivesNoValueForTextOutsideTheValues(): void
+    {
+        foreach (self::notValues() + ['null with no reason' => null] as $case => $given) {
+            $pipeline = $this->pipeline(self::answer([
+                'humanconfidence' => $given,
+                'humanconfidencesource' => 'Active',
+            ]));
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('header.user-agent', 'agent');
+            $flowData->process();
+            $this->assertSame([], $flowData->errors, $case);
+            $this->assertSame('Active', $flowData->derived->humanconfidencesource->value, $case);
+            $value = $flowData->derived->humanconfidence;
+            $this->assertFalse($value->hasValue, $case);
+            $this->assertStringStartsWith(
+                sprintf(MissingPropertyMessages::PREFIX, 'humanconfidence', 'derived'),
+                (string) $value->noValueMessage,
+                $case
+            );
+        }
+    }
+
+    public function testARequestWithoutASealedResultGivesEachValueAsItIs(): void
+    {
+        foreach (['High', 'Medium', 'Low', 'Unknown'] as $level) {
+            $pipeline = $this->pipeline(self::answer([
+                'humanconfidence' => $level,
+                'humanconfidencesource' => 'Passive',
+            ]));
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('header.user-agent', 'agent');
+            $flowData->process();
+            $this->assertSame([$level, 'Passive'], self::read($flowData), $level);
+            $this->assertSame([], $flowData->errors, $level);
+        }
     }
 
     public function testACredentialWithoutThePropertiesGivesNoValueAndTheReason(): void

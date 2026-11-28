@@ -87,6 +87,12 @@ final class SealedHumanConfidence
     public const LEVELS = ['High', 'Medium', 'Low'];
 
     /**
+     * The Values HumanConfidence can have. The package gives
+     * no other text as HumanConfidence.
+     */
+    public const VALUES = ['High', 'Medium', 'Low', 'Unknown'];
+
+    /**
      * The sealed result the request carries, or null where its Evidence
      * holds no `query.humanconfidence` or holds an empty one.
      */

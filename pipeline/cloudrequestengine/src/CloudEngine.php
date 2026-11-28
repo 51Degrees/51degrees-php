@@ -33,6 +33,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
 use fiftyone\pipeline\engines\CloudEngineBase;
+use fiftyone\pipeline\engines\MissingPropertyService;
 
 /**
  * This is a template for all 51Degrees cloud engines.
@@ -198,6 +199,8 @@ class CloudEngine extends CloudEngineBase
             foreach ($cloudData[$this->dataKey] as $key => $value) {
                 if (isset($cloudData[$this->dataKey][$key . 'nullreason'])) {
                     $result[$key] = new AspectPropertyValue($cloudData[$this->dataKey][$key . 'nullreason']);
+                } elseif (!$this->isPropertyValue((string) $key, $value)) {
+                    $result[$key] = new AspectPropertyValue($this->missingPropertyReason((string) $key));
                 } else {
                     $result[$key] = new AspectPropertyValue(
                         null,
@@ -210,6 +213,36 @@ class CloudEngine extends CloudEngineBase
 
             $flowData->setElementData($data);
         }
+    }
+
+    /**
+     * False for a HumanConfidence in the `derived` member that is not one of
+     * the Property's Values, such as a sealed result, which no package gives
+     * as HumanConfidence. True for every other Property.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#when-humanconfidence-arrives-sealed
+     *
+     * @param mixed $value
+     */
+    private function isPropertyValue(string $key, $value): bool
+    {
+        return strcasecmp($this->dataKey, SealedHumanConfidence::DATA_KEY) !== 0 ||
+            strtolower($key) !== SealedHumanConfidence::VALUE_PROPERTY ||
+            (is_string($value) && in_array($value, SealedHumanConfidence::VALUES, true));
+    }
+
+    /**
+     * The reason a read of a Property the data does not hold gives.
+     */
+    private function missingPropertyReason(string $key): string
+    {
+        try {
+            (new MissingPropertyService())->check($key, $this);
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+
+        return '';
     }
 
     /**

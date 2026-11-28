@@ -73,6 +73,20 @@ Engine. Nothing is redeemed then. A request with a sealed result reads
 value and the reason. To get the redeemed value, add the Cloud Request
 Engine before it.
 
+A page whose request names HumanConfidence also gets the browser tests, so the
+client script's complete handlers run later than they otherwise would, by the
+time the tests take and one more request. A page can read the first
+response's Properties sooner through its change handlers.
+
+Where a page sets a Content Security Policy, it must allow these for the
+browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
+
+| Directive | Must allow |
+|-----------|------------|
+| `script-src` | The cloud service's host, and `'unsafe-eval'` |
+| `connect-src` | The cloud service's host |
+| `worker-src` | `blob:` |
+
 ## Tests
 
 To run the tests in this repository, make sure PHPUnit 9.6 is installed then, in the root of this repo, call:

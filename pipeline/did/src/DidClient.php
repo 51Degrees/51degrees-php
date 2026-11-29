@@ -121,14 +121,22 @@ final class DidClient
     /** Seconds the default transport waits for the cloud. */
     private const TIMEOUT_SECONDS = 30;
 
-    /** The characters of a licence key a message may show, from its end. */
-    private const LICENCE_VISIBLE_CHARACTERS = 4;
-
-    /** Stands in for each hidden character of a licence key. */
-    private const LICENCE_MASK_CHARACTER = '*';
+    /**
+     * Stands in for the whole of each license key, sealed result or
+     * transaction in a message or a body carried by an exception.
+     */
+    private const HIDDEN = '(hidden)';
 
     private string $resourceKey;
     private ?string $licenceKey;
+
+    /**
+     * The sealed result and transaction of the redeem call being made,
+     * which are hidden as the license key is.
+     *
+     * @var string[]
+     */
+    private array $sentSecrets = [];
     private string $endpoint;
     private Closure $transport;
     private Closure $clock;
@@ -443,7 +451,7 @@ final class DidClient
         }
         throw new CloudException(
             $status,
-            $response['body'],
+            $this->hide($response['body']),
             "The verify endpoint answered {$status}: "
             . $this->excerpt($response['body'])
         );
@@ -546,6 +554,27 @@ final class DidClient
         if ($this->licenceKey !== null) {
             $form['license'] = $this->licenceKey;
         }
+        // Every value given for the sealed result or the transaction, under
+        // either name, is hidden in what this call throws.
+        $this->sentSecrets = array_values(array_filter(
+            [$sealedResult, $transaction, $result, $challenge],
+            static fn (?string $value): bool => $value !== null && $value !== ''
+        ));
+        try {
+            return $this->redeemRequest($form);
+        } finally {
+            $this->sentSecrets = [];
+        }
+    }
+
+    /**
+     * The redeem call with the form given, read into a result or thrown as
+     * the status says.
+     *
+     * @param array<string, string> $form
+     */
+    private function redeemRequest(array $form): RedeemResult
+    {
         $response = $this->request('POST', 'id/redeem', [], $form);
         $status = $response['status'];
         $body = $response['body'];
@@ -560,14 +589,14 @@ final class DidClient
         if ($status === 404) {
             throw new NotSupportedException(
                 $status,
-                $body,
+                $this->hide($body),
                 'The remote server at ' . $this->endpoint . 'id/redeem '
                 . 'does not offer the creator context.'
             );
         }
         throw new CloudException(
             $status,
-            $body,
+            $this->hide($body),
             "The redeem endpoint answered {$status}: " . $this->excerpt($body)
         );
     }
@@ -666,7 +695,7 @@ final class DidClient
         if ($response['status'] !== 200) {
             throw new CloudException(
                 $response['status'],
-                $response['body'],
+                $this->hide($response['body']),
                 "The key endpoint answered {$response['status']}: "
                 . $this->excerpt($response['body'])
             );
@@ -715,7 +744,8 @@ final class DidClient
             $startsAt = self::parseMoment($start);
             if ($startsAt === null) {
                 throw new RuntimeException(
-                    "Key list entry {$index} has an invalid start: {$start}"
+                    "Key list entry {$index} has an invalid start: "
+                    . $this->hide($start)
                 );
             }
             $end = $entry->endsAt ?? null;
@@ -730,7 +760,8 @@ final class DidClient
                 $endsAt = self::parseMoment($end);
                 if ($endsAt === null) {
                     throw new RuntimeException(
-                        "Key list entry {$index} has an invalid endsAt: {$end}"
+                        "Key list entry {$index} has an invalid endsAt: "
+                        . $this->hide($end)
                     );
                 }
                 if ($endsAt <= $startsAt) {
@@ -1000,9 +1031,10 @@ final class DidClient
         try {
             $response = ($this->transport)($method, $url, $headers, $body);
         } catch (RuntimeException $exception) {
-            // The transport's message may name the licence key.
+            // The transport's message is given with the license key, sealed
+            // result and transaction hidden.
             throw new RuntimeException(
-                $this->maskLicence($exception->getMessage())
+                $this->hide($exception->getMessage())
             );
         }
         if (!is_array($response)
@@ -1102,41 +1134,77 @@ final class DidClient
                 }
             }
             if ($messages !== []) {
-                return $this->maskLicence(implode(' ', $messages));
+                return $this->hide(implode(' ', $messages));
             }
         }
         return $this->excerpt($body);
     }
 
     /**
-     * The text with the licence key, if one was given, replaced by its last
-     * 4 characters preceded by asterisks. A key of 4 characters or fewer is
-     * replaced entirely.
+     * The text with the license key, if one was given, and the sealed
+     * result and transaction of the redeem call being made, each replaced
+     * whole by {@see DidClient::HIDDEN}. Each is replaced as it is, as
+     * rawurlencode() and urlencode() write it, and as JSON writes it, with
+     * and without escaped slashes and Unicode. The longest form is replaced
+     * first, so a value that is part of another can't leave the rest of
+     * that one in the text.
      */
-    private function maskLicence(string $text): string
+    private function hide(string $text): string
     {
-        if ($this->licenceKey === null) {
-            return $text;
+        $values = $this->sentSecrets;
+        if ($this->licenceKey !== null) {
+            $values[] = $this->licenceKey;
         }
-
-        $length = strlen($this->licenceKey);
-        $visible = self::LICENCE_VISIBLE_CHARACTERS;
-        $masked = $length <= $visible
-            ? str_repeat(self::LICENCE_MASK_CHARACTER, $length)
-            : str_repeat(self::LICENCE_MASK_CHARACTER, $length - $visible)
-                . substr($this->licenceKey, -$visible);
-
-        return str_replace(
-            [$this->licenceKey, rawurlencode($this->licenceKey)],
-            $masked,
-            $text
+        $forms = [];
+        foreach ($values as $value) {
+            foreach (self::writtenForms($value) as $form) {
+                if ($form !== '') {
+                    $forms[] = $form;
+                }
+            }
+        }
+        $forms = array_values(array_unique($forms));
+        usort(
+            $forms,
+            static fn (string $a, string $b): int => strlen($b) <=> strlen($a)
         );
+
+        return str_replace($forms, self::HIDDEN, $text);
     }
 
-    /** The start of a body for a message, so a page of HTML stays short. */
+    /**
+     * The ways a value can be written in a response body: as it is, URL
+     * encoded both ways, and as the inside of a JSON string with each of
+     * the escapings PHP writes.
+     *
+     * @return string[]
+     */
+    private static function writtenForms(string $value): array
+    {
+        $forms = [$value, rawurlencode($value), urlencode($value)];
+        $flags = [
+            0,
+            JSON_UNESCAPED_SLASHES,
+            JSON_UNESCAPED_UNICODE,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        ];
+        foreach ($flags as $flag) {
+            $json = json_encode($value, $flag);
+            if (is_string($json)) {
+                $forms[] = substr($json, 1, -1);
+            }
+        }
+        return $forms;
+    }
+
+    /**
+     * The start of a body for a message, so a page of HTML stays short.
+     * The values {@see DidClient::hide()} replaces are replaced before the
+     * body is cut short.
+     */
     private function excerpt(string $body): string
     {
-        $trimmed = $this->maskLicence(trim($body));
+        $trimmed = trim($this->hide($body));
         return strlen($trimmed) > 200
             ? substr($trimmed, 0, 200) . '...'
             : $trimmed;

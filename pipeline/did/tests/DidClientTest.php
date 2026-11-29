@@ -49,6 +49,7 @@ use RuntimeException;
 use SwanCommunity\Owid\Crypto;
 use SwanCommunity\Owid\ParseStatus;
 use SwanCommunity\Owid\Version;
+use Throwable;
 
 /**
  * Unit tests for {@see DidClient} with an injected transport, no network.
@@ -3023,10 +3024,13 @@ class DidClientTest extends TestCase
         }
     }
 
-    /** The 20 character licence with all but its last 4 replaced. */
-    private const MASKED_LICENCE = '****************NURL';
+    /** What the client writes in place of a hidden value. */
+    private const HIDDEN = '(hidden)';
 
-    public function testErrorMessagesHoldOnlyTheMaskedLicenceKey(): void
+    /** The last 4 characters of the licence. */
+    private const LICENCE_END = 'NURL';
+
+    public function testErrorMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $this->queueJson(400, [
             'errors' => ['The license ' . self::LICENCE . ' is not valid.']
@@ -3037,17 +3041,17 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (InvalidArgumentException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
         }
     }
 
-    public function testServerErrorMessagesHoldOnlyTheMaskedLicenceKey(): void
+    public function testServerErrorMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $this->queue(500, 'Failed for ' . self::LICENCE);
 
@@ -3056,17 +3060,17 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (CloudException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
         }
     }
 
-    public function testTransportFailureMessagesHoldOnlyTheMaskedLicenceKey(): void
+    public function testTransportFailureMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $transport = function (): array {
             throw new RuntimeException(
@@ -3086,14 +3090,226 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (RuntimeException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
             $this->assertNull($exception->getPrevious());
+        }
+    }
+
+    // ----- No part of a secret in an error -----
+
+    /**
+     * A licence key, sealed result and transaction long enough that any 4
+     * characters of one are found nowhere in the client's own message text
+     * or in each other. The sealed result and transaction hold `+`, `/` and
+     * `=`, which URL encoding and JSON write differently.
+     */
+    private const SECRET_LICENCE = 'QZ7XK2JW9VQ4PX8ZJK3WMQ6T';
+    private const SECRET_SEALED = 'sx9q+z4jk/7wvq2xz8kj=w5qv3zx';
+    private const SECRET_TRANSACTION = 'tq8vz3+xj6/kw9qz2vxj7k=Y';
+
+    /** The statuses the stand-in cloud answers with. */
+    private const ERROR_STATUSES = [400, 401, 404, 500];
+
+    /**
+     * Bodies a stand-in cloud answers with that repeat each value given, in
+     * the `errors` list and in the body: whole, URL encoded both ways and,
+     * in the JSON body, JSON escaped. The text body puts the values across
+     * the point where a long body is cut short in a message.
+     *
+     * @param string[] $values
+     * @return array<string, string>
+     */
+    private static function echoingBodies(array $values): array
+    {
+        $errors = [];
+        $detail = [];
+        foreach ($values as $value) {
+            $errors[] = "Invalid license key(s) supplied: '{$value}'";
+            $errors[] = 'Encoded ' . rawurlencode($value) . ' and '
+                . urlencode($value);
+            $detail[] = $value;
+        }
+        $text = str_repeat('.', 190);
+        foreach ($values as $value) {
+            $text .= ' ' . $value . ' ' . rawurlencode($value) . ' '
+                . urlencode($value);
+        }
+        return [
+            'json' => json_encode([
+                'errors' => $errors,
+                'detail' => implode(' ', $detail),
+            ]),
+            'text' => $text,
+        ];
+    }
+
+    /**
+     * Asserts that no run of 4 characters from any of the values is in the
+     * text.
+     *
+     * @param string[] $values
+     */
+    private function assertNoPartOf(
+        array $values,
+        string $text,
+        string $case
+    ): void {
+        foreach ($values as $value) {
+            for ($at = 0; $at + 4 <= strlen($value); $at++) {
+                $part = substr($value, $at, 4);
+                $this->assertStringNotContainsString(
+                    $part,
+                    $text,
+                    "{$case} holds '{$part}'."
+                );
+            }
+        }
+    }
+
+    /**
+     * Runs the call against a stand-in cloud answering each error status
+     * with each echoing body, and asserts that the exception's message, the
+     * message of any exception it wraps, the body it carries, and every PHP
+     * error the client raises hold no part of the values.
+     *
+     * @param string[] $values
+     */
+    private function assertNoPartInAnyError(
+        string $name,
+        callable $call,
+        array $values
+    ): void {
+        foreach (self::ERROR_STATUSES as $status) {
+            foreach (self::echoingBodies($values) as $kind => $body) {
+                $case = "{$name} {$status} {$kind}";
+                $this->responses = [];
+                for ($i = 0; $i < 4; $i++) {
+                    $this->queue($status, $body);
+                }
+                $raised = [];
+                set_error_handler(
+                    static function (int $level, string $message) use (&$raised): bool {
+                        $raised[] = $message;
+                        return true;
+                    }
+                );
+                $thrown = null;
+                try {
+                    $call($this->client(self::SECRET_LICENCE));
+                } catch (Throwable $exception) {
+                    $thrown = $exception;
+                } finally {
+                    restore_error_handler();
+                }
+                $this->assertNotNull($thrown, "{$case} threw nothing.");
+                $texts = $raised;
+                for ($e = $thrown; $e !== null; $e = $e->getPrevious()) {
+                    $texts[] = $e->getMessage();
+                    if ($e instanceof CloudException) {
+                        $texts[] = $e->getBody();
+                    }
+                }
+                $this->assertNoPartOf($values, implode("\n", $texts), $case);
+            }
+        }
+    }
+
+    public function testNoErrorFromRedeemHoldsAnyPartOfTheLicenceKeySealedResultOrTransaction(): void
+    {
+        $values = [
+            self::SECRET_LICENCE,
+            self::SECRET_SEALED,
+            self::SECRET_TRANSACTION,
+        ];
+        $this->assertNoPartInAnyError(
+            'redeem',
+            fn (DidClient $client) => $client->redeem(
+                $this->someId(),
+                self::SECRET_SEALED,
+                self::SECRET_TRANSACTION
+            ),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'redeem by the obsolete names',
+            fn (DidClient $client) => $client->redeem(
+                $this->someId(),
+                result: self::SECRET_SEALED,
+                challenge: self::SECRET_TRANSACTION
+            ),
+            $values
+        );
+    }
+
+    public function testNoErrorFromVerifyOrTheKeyListHoldsAnyPartOfTheLicenceKey(): void
+    {
+        $values = [self::SECRET_LICENCE];
+        $this->assertNoPartInAnyError(
+            'verify',
+            fn (DidClient $client) => $client->verify($this->someId()),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'verifyDetailed',
+            fn (DidClient $client) => $client->verifyDetailed($this->someId()),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'publicKeys',
+            fn (DidClient $client) => $client->publicKeys(),
+            $values
+        );
+    }
+
+    public function testATransportFailureHoldsNoPartOfTheSealedResultOrTransaction(): void
+    {
+        $values = [
+            self::SECRET_LICENCE,
+            self::SECRET_SEALED,
+            self::SECRET_TRANSACTION,
+        ];
+        $client = new DidClient(
+            self::RESOURCE,
+            self::SECRET_LICENCE,
+            self::ENDPOINT,
+            static function (
+                string $method,
+                string $url,
+                array $headers,
+                string $body
+            ): array {
+                parse_str($body, $form);
+                throw new RuntimeException(
+                    'Could not send license=' . $form['license']
+                    . ' sealedResult=' . rawurlencode($form['sealedResult'])
+                    . ' transaction=' . json_encode($form['transaction'])
+                );
+            },
+            fn (): int => $this->now
+        );
+        try {
+            $client->redeem(
+                $this->someId(),
+                self::SECRET_SEALED,
+                self::SECRET_TRANSACTION
+            );
+            $this->fail('The redeem was accepted.');
+        } catch (RuntimeException $exception) {
+            $this->assertNoPartOf(
+                $values,
+                $exception->getMessage(),
+                'transport failure'
+            );
+            $this->assertStringContainsString(
+                self::HIDDEN,
+                $exception->getMessage()
+            );
         }
     }
 }

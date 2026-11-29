@@ -1048,7 +1048,7 @@ final class DidClient
         }
         if (isset($response['warning']) && is_string($response['warning'])) {
             trigger_error(
-                $this->maskLicence($response['warning']),
+                $this->hide($response['warning']),
                 E_USER_WARNING
             );
         }

@@ -70,7 +70,7 @@ class WarningThenAnswerStream
 
 /**
  * The warning the default transport gives back for a request that was
- * answered is raised with the licence key masked.
+ * answered is raised with the licence key hidden.
  */
 class MaskedWarningTest extends TestCase
 {
@@ -79,7 +79,7 @@ class MaskedWarningTest extends TestCase
     // A made up key, never a real one.
     private const KEY = 'MADEUPKEY0000TEST1234';
 
-    public function testTheWarningRaisedAgainHasTheKeyMasked(): void
+    public function testTheWarningRaisedAgainHasTheKeyHidden(): void
     {
         $this->assertTrue(stream_wrapper_register(self::SCHEME, WarningThenAnswerStream::class));
         $raised = [];
@@ -106,6 +106,6 @@ class MaskedWarningTest extends TestCase
         $this->assertSame('{}', $answer['body']);
         $this->assertCount(1, $raised);
         $this->assertStringNotContainsString(self::KEY, $raised[0]);
-        $this->assertStringContainsString('license=*', $raised[0]);
+        $this->assertStringContainsString('license=(hidden)', $raised[0]);
     }
 }

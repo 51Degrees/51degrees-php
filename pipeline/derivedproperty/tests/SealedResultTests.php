@@ -157,6 +157,35 @@ class SealedResultTests extends TestCase
         }
     }
 
+    /**
+     * A query.humanconfidence that is only white space, as .NET's
+     * String.IsNullOrWhiteSpace sees it, carries no sealed result, so the
+     * script's own answer is given. A real sealed result still gives Medium
+     * and Active.
+     */
+    public function testABlankHumanConfidenceIsNotASealedResult(): void
+    {
+        $script = self::script('HumanConfidence');
+        $blanks = [
+            'one space' => ' ',
+            'a tab and a space' => "\t ",
+            'other Unicode white space' => "\u{00A0}\u{2003}\u{3000}\u{0085}\u{2028}",
+        ];
+        foreach (self::highAndLowCases() as $name => [$expected, $properties]) {
+            foreach ($blanks as $blank => $value) {
+                $flowData = self::process([$script], $properties, ['query.humanconfidence' => $value]);
+                $this->assertSame([], $flowData->errors, "$name $blank");
+                $this->assertSame(['humanconfidence' => $expected], self::values($flowData), "$name $blank");
+            }
+            $sealed = self::process([$script], $properties, ['query.humanconfidence' => self::SEALED]);
+            $this->assertSame(
+                ['humanconfidence' => 'Medium', 'humanconfidencesource' => 'Active'],
+                self::values($sealed),
+                $name
+            );
+        }
+    }
+
     public function testAnElementThatWritesNoHumanConfidenceIsUnchanged(): void
     {
         $script = self::script('IsGdpr');

@@ -63,6 +63,15 @@ class DerivedPropertyElement extends FlowElement
     /** The Evidence that carries a sealed Human Confidence result. */
     private const SEALED_RESULT_EVIDENCE = 'query.humanconfidence';
 
+    /**
+     * Matches text that is empty or only white space, as .NET's
+     * String.IsNullOrWhiteSpace, which the cloud service uses, sees it:
+     * the Unicode space, line and paragraph separators, U+0009 to U+000D,
+     * and U+0085. The Cloud Request Engine's SealedHumanConfidence uses the
+     * same pattern.
+     */
+    private const BLANK = '/^[\p{Z}\x{0009}-\x{000D}\x{0085}]*\z/u';
+
     private const HUMAN_CONFIDENCE = 'HumanConfidence';
 
     private const HUMAN_CONFIDENCE_SOURCE = 'HumanConfidenceSource';
@@ -198,7 +207,8 @@ class DerivedPropertyElement extends FlowElement
 
     /**
      * Whether the request carries a sealed Human Confidence result, being
-     * a query.humanconfidence, in any letter case, that isn't empty. This
+     * a query.humanconfidence, in any letter case, that isn't empty or only
+     * white space. This
      * element can't redeem one, so HumanConfidence is then Medium and
      * HumanConfidenceSource is Active, never a High or Low worked out here.
      *
@@ -211,7 +221,7 @@ class DerivedPropertyElement extends FlowElement
             : $flowData->evidence->getAll();
         foreach ($evidence as $key => $value) {
             if (strcasecmp((string) $key, self::SEALED_RESULT_EVIDENCE) === 0 &&
-                is_scalar($value) && (string) $value !== '') {
+                is_scalar($value) && preg_match(self::BLANK, (string) $value) !== 1) {
                 return true;
             }
         }

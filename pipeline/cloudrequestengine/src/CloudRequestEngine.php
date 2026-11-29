@@ -333,6 +333,8 @@ class CloudRequestEngine extends Engine
             $sealedResultSent = $this->redeemFields($flowData, $fields, $requested, $transaction);
         } elseif (SealedHumanConfidence::elsewhereIn($flowData)) {
             self::leaveOutUnredeemable($fields);
+        } else {
+            self::leaveOutBlank($fields);
         }
         if ($this->resourceKey !== '') {
             $fields[Constants::RESOURCE_PARAMETER] = $this->resourceKey;
@@ -481,6 +483,25 @@ class CloudRequestEngine extends Engine
             if (
                 SealedHumanConfidence::isTransactionField($name) ||
                 strcasecmp($name, SealedHumanConfidence::FIELD) === 0
+            ) {
+                unset($fields[$name]);
+            }
+        }
+    }
+
+    /**
+     * Leaves a humanconfidence that is empty or only white space out of a
+     * call. It carries no sealed result, so the call is otherwise made as
+     * for a request without one, and no kept transaction is taken.
+     *
+     * @param array<string, int|string> $fields The call's fields so far
+     */
+    private static function leaveOutBlank(array &$fields): void
+    {
+        foreach ($fields as $name => $value) {
+            if (
+                strcasecmp((string) $name, SealedHumanConfidence::FIELD) === 0 &&
+                SealedHumanConfidence::isBlank((string) $value)
             ) {
                 unset($fields[$name]);
             }

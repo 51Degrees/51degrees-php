@@ -32,6 +32,7 @@ use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidencePage;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
+use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\LicenseKey;
 use fiftyone\pipeline\core\Logger;
@@ -952,7 +953,7 @@ PHP
 
     /**
      * An empty humanconfidence under another key is no sealed result, so
-     * the call is made as before.
+     * the call is made as before, without the empty humanconfidence.
      */
     public function testAnEmptyHumanConfidenceUnderAnotherKeyChangesNothing(): void
     {
@@ -965,7 +966,128 @@ PHP
         $flowData->process();
         $this->assertSame('T', $this->calls[0]['transaction']);
         $this->assertSame('C', $this->calls[0]['challenge']);
-        $this->assertSame('', $this->calls[0]['humanconfidence']);
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
+    }
+
+    /**
+     * Values of query.humanconfidence that are empty or only white space,
+     * as .NET's String.IsNullOrWhiteSpace sees them, by name.
+     *
+     * @return array<string, string>
+     */
+    private static function blankValues(): array
+    {
+        return [
+            'one space' => ' ',
+            'a tab and a space' => "\t ",
+            'other Unicode white space' => "\u{00A0}\u{2003}\u{3000}\u{0085}\u{2028}",
+        ];
+    }
+
+    /**
+     * A blank humanconfidence carries no sealed result. It is not sent, the
+     * page's transaction is neither sent nor taken, and the two Properties
+     * read as for a request without a sealed result. A real sealed result
+     * on the same page then redeems with that transaction.
+     */
+    public function testABlankHumanConfidenceIsNotASealedResult(): void
+    {
+        $answer = self::answer([
+            'humanconfidence' => 'High',
+            'humanconfidencesource' => 'Passive',
+        ]);
+        $pipeline = $this->pipeline($answer);
+        $without = $this->process($pipeline, ['query.humanconfidence' => null]);
+        $this->assertSame(['High', 'Passive'], self::read($without));
+
+        foreach (self::blankValues() as $case => $blank) {
+            $pipeline = $this->pipeline($answer);
+            $page = $this->newPage();
+            $flowData = $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
+            $this->assertCount(1, $this->calls, $case);
+            $this->assertArrayNotHasKey('humanconfidence', $this->calls[0], $case);
+            $this->assertArrayNotHasKey('transaction', $this->calls[0], $case);
+            $this->assertArrayNotHasKey('values', $this->calls[0], $case);
+            $this->assertSame(self::read($without), self::read($flowData), $case);
+            $this->assertSame([], $flowData->errors, $case);
+
+            // The page's transaction is still kept, so its sealed result
+            // redeems.
+            $sealed = $this->process($pipeline, [], $page->pageId());
+            $this->assertSame(self::SEALED, $this->calls[1]['humanconfidence'], $case);
+            $this->assertSame(self::transactionOf($page), $this->calls[1]['transaction'], $case);
+            $this->assertSame(['High', 'Active'], self::read($sealed), $case);
+        }
+    }
+
+    /**
+     * White space is what .NET's Char.IsWhiteSpace gives true for, so a
+     * zero width space, a byte order mark, and a NUL are not white space.
+     */
+    public function testBlankIsDecidedAsTheCloudServiceDecidesIt(): void
+    {
+        foreach (self::blankValues() + ['empty' => ''] as $case => $blank) {
+            $this->assertTrue(SealedHumanConfidence::isBlank($blank), $case);
+        }
+        $notBlank = [
+            'a sealed result' => self::SEALED,
+            'a zero width space' => "\u{200B}",
+            'a byte order mark' => "\u{FEFF}",
+            'a NUL' => "\0",
+            'a letter in white space' => " \tx ",
+        ];
+        foreach ($notBlank as $case => $value) {
+            $this->assertFalse(SealedHumanConfidence::isBlank($value), $case);
+        }
+    }
+
+    /**
+     * A real sealed result is sent with the page's transaction, which is
+     * then no longer kept, and gives the redeemed Value and Active.
+     */
+    public function testARealSealedResultIsSentAndTakesThePagesTransaction(): void
+    {
+        $pipeline = $this->pipeline(self::answer([
+            'humanconfidence' => 'High',
+            'humanconfidencesource' => 'Passive',
+        ]));
+        $page = $this->newPage();
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(self::SEALED, $this->calls[0]['humanconfidence']);
+        $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
+        $this->assertNull(HumanConfidenceTransactionsTests::take($this->transactions, $page->pageId()));
+        $this->assertSame(['High', 'Active'], self::read($flowData));
+    }
+
+    /**
+     * A blank humanconfidence makes no request bypass the cache, as for a
+     * request without a sealed result.
+     */
+    public function testARequestWithABlankHumanConfidenceUsesTheCache(): void
+    {
+        foreach (self::blankValues() as $case => $blank) {
+            $cache = new class extends DataKeyedCache {
+                /** @var array<string, mixed> */
+                public array $entries = [];
+
+                public function get($cacheKey)
+                {
+                    return $this->entries[json_encode($cacheKey)] ?? null;
+                }
+
+                public function set($cacheKey, $value): void
+                {
+                    $this->entries[json_encode($cacheKey)] = $value;
+                }
+            };
+            $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']), [], $cache);
+            $page = $this->newPage();
+            $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
+            $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
+            $this->assertCount(1, $this->calls, $case);
+            $this->assertNotSame([], $cache->entries, $case);
+        }
     }
 
     /**

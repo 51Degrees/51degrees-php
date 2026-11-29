@@ -93,19 +93,37 @@ final class SealedHumanConfidence
     public const VALUES = ['High', 'Medium', 'Low', 'Unknown'];
 
     /**
+     * Matches text that is empty or only white space, as .NET's
+     * String.IsNullOrWhiteSpace, which the cloud service uses, sees it:
+     * the Unicode space, line and paragraph separators, U+0009 to U+000D,
+     * and U+0085.
+     */
+    private const BLANK = '/^[\p{Z}\x{0009}-\x{000D}\x{0085}]*\z/u';
+
+    /**
      * The sealed result the request carries, or null where its Evidence
-     * holds no `query.humanconfidence` or holds an empty one.
+     * holds no `query.humanconfidence` or holds one that is blank.
      */
     public static function in(FlowData $flowData): ?string
     {
         $value = self::evidence($flowData, self::EVIDENCE);
 
-        return $value === '' ? null : $value;
+        return self::isBlank($value) ? null : $value;
+    }
+
+    /**
+     * Whether a humanconfidence value is empty or only white space, as the
+     * cloud service decides it, and so carries no sealed result. Text that
+     * isn't valid UTF-8 is not blank.
+     */
+    public static function isBlank(string $value): bool
+    {
+        return preg_match(self::BLANK, $value) === 1;
     }
 
     /**
      * Whether the request's Evidence holds a humanconfidence that isn't
-     * empty under a key other than query.humanconfidence, such as a header,
+     * blank under a key other than query.humanconfidence, such as a header,
      * a cookie, a server value, or a key with no prefix. Only
      * query.humanconfidence carries a sealed result, so such a value is
      * never redeemed.
@@ -121,7 +139,7 @@ final class SealedHumanConfidence
                 strcasecmp((string) end($parts), self::FIELD) === 0 &&
                 strcasecmp((string) $key, self::EVIDENCE) !== 0 &&
                 is_scalar($value) &&
-                (string) $value !== ''
+                !self::isBlank((string) $value)
             ) {
                 return true;
             }
@@ -131,7 +149,7 @@ final class SealedHumanConfidence
     }
 
     /**
-     * Every humanconfidence the request's Evidence holds that isn't empty,
+     * Every humanconfidence the request's Evidence holds that isn't blank,
      * under query.humanconfidence or any other key, in any letter case.
      * None may be written to a message.
      *
@@ -148,7 +166,7 @@ final class SealedHumanConfidence
             if (
                 strcasecmp((string) end($parts), self::FIELD) === 0 &&
                 is_scalar($value) &&
-                (string) $value !== ''
+                !self::isBlank((string) $value)
             ) {
                 $values[] = (string) $value;
             }

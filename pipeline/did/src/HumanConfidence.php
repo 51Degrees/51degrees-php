@@ -60,11 +60,13 @@ enum HumanConfidence: string
     /**
      * The reason given where an answer that verified or redeemed a 51Did
      * holds neither `humanConfidence` nor `humanConfidenceNullReason`, as
-     * an answer from a cloud from before the Value was added does.
+     * an answer from a remote server that predates the Value does. The
+     * message is the specification's, word for word.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#where-the-value-is-returned
      */
     public const NOT_RETURNED =
-        'The cloud did not return a Human Confidence Value. A cloud from '
-        . 'before the Value was added returns none.';
+        'No value: the remote server returned no Human Confidence Value. Check that the cloud endpoint supports Human Confidence.';
 
     /**
      * Maps the cloud's `humanConfidence` string without regard to case,

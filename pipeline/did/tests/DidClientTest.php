@@ -1581,6 +1581,80 @@ class DidClientTest extends TestCase
         );
     }
 
+    /**
+     * A client built with the arguments given by name, and the test's
+     * endpoint, transport and clock.
+     *
+     * @param array<string, string|null> $arguments
+     */
+    private function clientNamed(array $arguments): DidClient
+    {
+        return new DidClient(self::RESOURCE, ...array_merge($arguments, [
+            'endpoint' => self::ENDPOINT,
+            'transport' => function (
+                string $method,
+                string $url,
+                array $headers,
+                string $body
+            ): array {
+                $this->requests[] = compact('method', 'url', 'headers', 'body');
+                if ($this->responses === []) {
+                    throw new RuntimeException("No response queued for {$url}.");
+                }
+                return array_shift($this->responses);
+            },
+            'clock' => fn (): int => $this->now,
+        ]));
+    }
+
+    /**
+     * The License Key given by name as licenseKey is held and sent with
+     * redeem as `license`.
+     */
+    public function testTheLicenseKeyIsGivenByNameAsLicenseKey(): void
+    {
+        $client = $this->clientNamed(['licenseKey' => self::LICENCE]);
+        $this->assertTrue($client->hasLicenseKey());
+        $this->queueJson(200, ['context' => 'unreadable']);
+        $client->redeem($this->someId(), 'SEALED', 'TRANSACTION');
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame(self::LICENCE, $form['license'] ?? null);
+    }
+
+    /**
+     * The deprecated name licenceKey still gives the License Key, which
+     * is held and sent with redeem as `license`, and the deprecated
+     * hasLicenceKey() still answers.
+     */
+    public function testTheDeprecatedNameLicenceKeyStillGivesTheLicenseKey(): void
+    {
+        $client = $this->clientNamed(['licenceKey' => self::LICENCE]);
+        $this->assertTrue($client->hasLicenseKey());
+        $this->assertTrue($client->hasLicenceKey());
+        $this->queueJson(200, ['context' => 'unreadable']);
+        $client->redeem($this->someId(), 'SEALED', 'TRANSACTION');
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame(self::LICENCE, $form['license'] ?? null);
+    }
+
+    public function testHasLicenceKeyAnswersAsHasLicenseKey(): void
+    {
+        $this->assertTrue($this->client()->hasLicenseKey());
+        $this->assertTrue($this->client()->hasLicenceKey());
+        $this->assertFalse($this->client(null)->hasLicenseKey());
+        $this->assertFalse($this->client(null)->hasLicenceKey());
+        $this->assertFalse($this->client('')->hasLicenseKey());
+    }
+
+    public function testALicenseKeyGivenUnderBothNamesIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->clientNamed([
+            'licenseKey' => self::LICENCE,
+            'licenceKey' => self::LICENCE,
+        ]);
+    }
+
     public function testRedeemOmitsLicenceWhenNoneGiven(): void
     {
         $this->queueJson(200, ['context' => 'unreadable']);
@@ -1966,6 +2040,81 @@ class DidClientTest extends TestCase
         }
     }
 
+    /**
+     * Each call the client makes, with the endpoint its errors name.
+     *
+     * @return array<string, array{string, callable(DidClient): mixed}>
+     */
+    private function everyCall(): array
+    {
+        $id = $this->someId();
+        return [
+            'key list' => [
+                self::ENDPOINT . 'id/key',
+                static fn (DidClient $client) => $client->publicKeys(),
+            ],
+            'verify' => [
+                self::ENDPOINT . 'id/verify',
+                static fn (DidClient $client) => $client->verify($id),
+            ],
+            'detailed verify' => [
+                self::ENDPOINT . 'id/verify',
+                static fn (DidClient $client) => $client->verifyDetailed($id),
+            ],
+            'redeem' => [
+                self::ENDPOINT . 'id/redeem',
+                static fn (DidClient $client) => $client->redeem(
+                    $id,
+                    'SEALEDRESULTVALUE',
+                    'TRANSACTIONVALUE'
+                ),
+            ],
+        ];
+    }
+
+    public function testARedirectIsAFailureNamingTheEndpointAndStatus(): void
+    {
+        foreach ([301, 302, 303, 307, 308] as $status) {
+            foreach ($this->everyCall() as $name => [$endpoint, $call]) {
+                $this->requests = [];
+                // A body that repeats what was sent, as a redirect page can.
+                $this->queue(
+                    $status,
+                    'Moved: ' . self::ENDPOINT . 'id/verify/' . self::RESOURCE
+                    . ' ' . self::LICENCE
+                    . ' SEALEDRESULTVALUE TRANSACTIONVALUE'
+                );
+                try {
+                    $call($this->client());
+                    $this->fail("Expected a CloudException for {$name}.");
+                } catch (CloudException $exception) {
+                    $message = $exception->getMessage();
+                    $this->assertSame($status, $exception->getStatusCode());
+                    $this->assertStringContainsString(
+                        "The endpoint {$endpoint} answered {$status}, "
+                        . 'a redirect',
+                        $message,
+                        $name
+                    );
+                    foreach ([
+                        self::RESOURCE,
+                        self::LICENCE,
+                        'SEALEDRESULTVALUE',
+                        'TRANSACTIONVALUE',
+                    ] as $secret) {
+                        $this->assertStringNotContainsString(
+                            $secret,
+                            $message,
+                            $name
+                        );
+                    }
+                    $this->assertSame('', $exception->getBody(), $name);
+                }
+                $this->assertCount(1, $this->requests, $name);
+            }
+        }
+    }
+
     public function testTransportFailurePropagatesAsRuntimeException(): void
     {
         $client = new DidClient(
@@ -1997,6 +2146,14 @@ class DidClientTest extends TestCase
         . 'need a License Key valid for Human Confidence, presented on '
         . 'this call, to retrieve it. Visit https://51degrees.com/pricing '
         . 'for details';
+
+    /**
+     * The specification's message where an answer that verified or redeemed
+     * a 51Did holds neither `humanConfidence` nor
+     * `humanConfidenceNullReason`.
+     */
+    private const NOT_RETURNED =
+        'No value: the remote server returned no Human Confidence Value. Check that the cloud endpoint supports Human Confidence.';
 
     /**
      * Recorded redeem answers, each as the cloud wrote it before `status`
@@ -2139,7 +2296,7 @@ class DidClientTest extends TestCase
             // the client says so where the sealed result redeemed.
             $this->assertSame(
                 $before->status === RedeemStatus::Success
-                    ? HumanConfidence::NOT_RETURNED
+                    ? self::NOT_RETURNED
                     : null,
                 $before->humanConfidenceNullReason,
                 $name
@@ -2465,6 +2622,16 @@ class DidClientTest extends TestCase
         $this->assertNull($notAString->rawHumanConfidence);
     }
 
+    /**
+     * The message where an answer holds neither `humanConfidence` nor
+     * `humanConfidenceNullReason` is the specification's, character for
+     * character.
+     */
+    public function testTheNotReturnedMessageIsTheSpecificationsWording(): void
+    {
+        $this->assertSame(self::NOT_RETURNED, HumanConfidence::NOT_RETURNED);
+    }
+
     public function testRedeemReadsAMissingHumanConfidenceAsNotSent(): void
     {
         $this->queueJson(200, [
@@ -2490,7 +2657,7 @@ class DidClientTest extends TestCase
         $this->assertNull($null->humanConfidence);
         $this->assertNull($null->rawHumanConfidence);
         $this->assertSame(
-            HumanConfidence::NOT_RETURNED,
+            self::NOT_RETURNED,
             $null->humanConfidenceNullReason
         );
     }
@@ -2800,7 +2967,7 @@ class DidClientTest extends TestCase
         // A service from before the Value sends neither field, and the
         // client says so.
         $this->assertSame(
-            HumanConfidence::NOT_RETURNED,
+            self::NOT_RETURNED,
             $none->humanConfidenceNullReason
         );
 

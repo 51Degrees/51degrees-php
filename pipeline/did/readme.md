@@ -363,8 +363,8 @@ key (for `idproblic`) or across all callers (for `idprobglobal`).
 
 `DidClient` handles every manipulation of a 51Did a server needs against
 the cloud. Build one at start-up with the page's resource key, the
-account's licence key (server side only, needed to redeem where the
-account holds licence keys) and, optionally, the API base. When the base
+account's License Key (server side only, needed to redeem where the
+account holds License Keys) and, optionally, the API base. When the base
 is not given the client reads `_51DEGREES_CLOUD_ENDPOINT`, the same variable the
 cloud request engine honours, and falls back to
 `https://cloud.51degrees.com/api/v4/`. A value with or without a trailing
@@ -372,8 +372,15 @@ slash is accepted. Credentials never travel in a URL. The key list and
 verify calls carry the resource key in the route, and redeem is a POST
 whose form body carries the resource key, the identifier, the sealed
 result and the transaction, each under its current and its older name,
-and the licence key. A fourth constructor argument
+and the License Key. No call follows a redirect. An answer from 300 to
+399 is thrown as a `CloudException` whose message names the endpoint and
+the status, with no key in it, and whose body is empty, so nothing is
+sent to the address the redirect names. A fourth constructor argument
 takes an HTTP transport callable so tests can run without the network.
+The License Key is the second argument, or `licenseKey:` by name. The
+earlier name `licenceKey:` is still accepted by name, and
+`hasLicenceKey()` still answers as `hasLicenseKey()` does, but both are
+deprecated.
 
 ```php
 use fiftyone\pipeline\did\ContextOutcome;
@@ -382,7 +389,7 @@ use fiftyone\pipeline\did\FodId;
 use fiftyone\pipeline\did\NotSupportedException;
 use fiftyone\pipeline\did\RedeemStatus;
 
-$client = new DidClient($resourceKey, $licenceKey);
+$client = new DidClient($resourceKey, $licenseKey);
 
 // 1. Read. The identifier arrives from a page in the URL-safe alphabet,
 //    and a value that is not a 51Did is an answer rather than an error.
@@ -409,10 +416,10 @@ $outcome = $client->verifySignatureDetailed($fodId);
 //    SignatureCheck::Verified | Invalid | NoKeyForDate
 //                  | UnsupportedVersion | InvalidLength
 
-// 3. Verify the signature through the cloud (one use, no licence key).
+// 3. Verify the signature through the cloud (one use, no License Key).
 $valid = $client->verify($fodId);
 
-//    verifyDetailed() makes the same call, presents the licence key in a
+//    verifyDetailed() makes the same call, presents the License Key in a
 //    header where the client holds one, and also reads the Human
 //    Confidence Value the 51Did carries.
 $verified = $client->verifyDetailed($fodId);
@@ -556,6 +563,54 @@ than client methods, because the context describes the browser's own
 connection, and creation is the cloud `json` endpoint for the same
 reason. The demo below shows both.
 
+## Redeeming a sealed Human Confidence result
+
+`HumanConfidenceClient`, beside `DidClient` in this package, is the Human
+Confidence class library. It redeems a sealed Human Confidence result on
+the server, outside a Pipeline, as `DidClient::redeem()` redeems a sealed
+creator context result. Through a Pipeline, the Cloud Request Engine
+redeems a sealed result itself.
+
+The page hands the sealed result to its server with the page id. The server
+looks up the transaction it issued for that page and redeems.
+
+```php
+use fiftyone\pipeline\did\HumanConfidenceClient;
+use fiftyone\pipeline\did\RedeemStatus;
+
+$client = new HumanConfidenceClient($licenseKey);
+$result = $client->redeem($sealedResult, $transaction);
+
+if ($result->status === RedeemStatus::Success) {
+    // $result->humanConfidence is High, Medium or Low, and
+    // $result->humanConfidenceSource is Passive or Active.
+}
+```
+
+`redeem()` makes one POST to `hc/redeem` under the cloud endpoint, with
+`sealedResult`, `transaction` and `license` in the form body and none in the
+URL. The endpoint is the one given to the constructor, or else the one in
+`_51DEGREES_CLOUD_ENDPOINT`, or else `https://cloud.51degrees.com/api/v4/`.
+It goes through the same transport as `DidClient`, and a third constructor
+argument takes the same HTTP transport callable for tests. Like every
+`DidClient` call, it follows no redirect, and a redirect answer is thrown
+as a `CloudException` naming the endpoint and the status.
+
+| **Member**              | **Value**                                                                                        |
+|-------------------------|--------------------------------------------------------------------------------------------------|
+| `status`                | The Redemption outcome, the same `RedeemStatus` as `DidClient::redeem()` gives                   |
+| `humanConfidence`       | `High`, `Medium` or `Low`, and `Medium` wherever `status` is not `Success`                       |
+| `humanConfidenceSource` | `Passive` or `Active`, as the sealed result carries it, where `status` is `Success`, else `null` |
+
+A 503 is `Unconfirmed`, whatever its body holds, and the caller may redeem
+again. A body that is not a JSON object, or holds no `status`, is
+`Unreadable`, and so is a `success` whose `humanConfidence` is not `High`,
+`Medium` or `Low`, or whose `humanConfidenceSource` is not `Passive` or
+`Active`. Any other status code throws, as `DidClient::redeem()` does, and
+no error message holds the License Key, the sealed result or the
+transaction. The specification is
+[the Human Confidence class library](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library).
+
 ## Non-goals
 
 - **No signature verification on reading.** A parsed 51Did is not
@@ -612,14 +667,14 @@ The flow has three steps.
    the service compares this browser against the creator from those
    values and gives no verdict without them.
 3. **Redeem** the encrypted result with `redeem`, presenting the 51Did,
-   the encrypted result and the account's licence key, and receive the
+   the encrypted result and the account's License Key, and receive the
    signature outcome, the true creator context verdict, when the
    verification happened (`verifiedAt`) and how long ago that was
    (`secondsSinceVerified`).
 
 In production step 2 runs in the visitor's browser (the page relays the
 encrypted result to your server) and step 3 runs on your server, which is
-the party holding the licence key. The demo passes a single-use
+the party holding the License Key. The demo passes a single-use
 `challenge`, binding the encrypted result to one transaction.
 
 A verdict of `nocontext` is a normal outcome rather than an error,
@@ -639,7 +694,7 @@ status and the start of the body.
 serving `page.html`, that runs the flow the way production does. The
 browser creates the 51Did and calls `verify-full`, so the cloud observes
 the browser's live connection, then the page hands the encrypted result
-to its own server, which redeems it with the licence key. A fresh
+to its own server, which redeems it with the License Key. A fresh
 challenge is issued per page load and bound through both steps by the
 cloud. A production server would also remember the value it issued and
 reject a redemption carrying any other, which the demo keeps out of
@@ -649,15 +704,15 @@ and the page shows all six in a table, the probabilistic pair
 deterministic hashed-email pair (`IdHemGlobal` and `IdHemLic`) derived
 from the `id.email` evidence (the demo sends `demo@51did.example`), and
 the random pair (`IdRandGlobal` and `IdRandLic`). Global identifiers are
-shared across customers, licensed ones are scoped to the licence key.
+shared across customers, licensed ones are scoped to the License Key.
 
 ### The server-side step, which you copy into your own server
 
 The one part of the demo that belongs on your server is the redeem call,
-because it adds the licence key the browser never sees. The `/redeem`
+because it adds the License Key the browser never sees. The `/redeem`
 branch of `examples/creator-context-web/server.php` is that call, and
 these are its essential lines. The 51Did, the encrypted result and the
-challenge arrive from the page, the licence key is the client's, and the
+challenge arrive from the page, the License Key is the client's, and the
 answer goes back to the page in the cloud's own shape with one extra
 field, `serverSignature`, from the offline signature check.
 
@@ -700,7 +755,7 @@ carrying any other.
 | Variable | Meaning |
 | --- | --- |
 | `_51DEGREES_RESOURCE_KEY` | Required. The resource key of your account, public by nature |
-| `_51DEGREES_LICENSE_KEY` | Optional. A licence key of the same account, server side only. Only an account that holds licence keys needs one to redeem, so an account holding none runs without it |
+| `_51DEGREES_LICENSE_KEY` | Optional. A License Key of the same account, server side only. Only an account that holds License Keys needs one to redeem, so an account holding none runs without it |
 | `_51DEGREES_CLOUD_ENDPOINT` | Optional. The cloud API base including the `/api/v4/` segment, defaulting to `https://cloud.51degrees.com/api/v4/`. This is the same variable the cloud request engine honours. A host other than `cloud.51degrees.com` would be used to (a) use an on premise web server, or (b) use a privately hosted version of the 51Degrees cloud for performance reasons. This is the private hosting option of the cloud service. Both run the same service, so the demo works unchanged against either |
 
 ### How to run

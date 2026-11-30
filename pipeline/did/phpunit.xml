@@ -34,7 +34,9 @@
     <testsuite name="Unit">
       <file>tests/FodIdTest.php</file>
       <file>tests/DidClientTest.php</file>
+      <file>tests/HumanConfidenceClientTest.php</file>
       <file>tests/MaskedWarningTest.php</file>
+      <file>tests/RedirectTest.php</file>
       <file>tests/CreatorContextPageTest.php</file>
       <file>tests/EnvironmentVariableTest.php</file>
       <file>tests/ExamplesTest.php</file>

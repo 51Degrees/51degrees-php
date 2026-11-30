@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\derivedproperty\tests;
 
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElement;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElementBuilder;
@@ -36,8 +37,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * This element can't redeem a sealed Human Confidence result. On a request
- * that carries one, HumanConfidence is Medium and HumanConfidenceSource is
- * Active, never the High or Low the script works out. Other requests are
+ * that carries one, HumanConfidence is Medium and HumanConfidenceSource has
+ * no value, with the message that says why, never the High or Low the
+ * script works out, and never a source the element chose. Other requests are
  * unchanged.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
@@ -45,6 +47,10 @@ use PHPUnit\Framework\TestCase;
 class SealedResultTests extends TestCase
 {
     private const SEALED = 'SEALED-RESULT-abcdefghijklmnopqrstuvwxyz0123456789';
+
+    /** The specification's message: Nothing in the Pipeline redeems. */
+    private const NOTHING_REDEEMS =
+        'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
 
     private static function script(string $name): DerivedScript
     {
@@ -77,14 +83,20 @@ class SealedResultTests extends TestCase
 
     /**
      * Runs the scripts after source elements giving a case's properties,
-     * with the Evidence given, where exceptions aren't suppressed.
+     * with the Evidence given, where exceptions aren't suppressed. With
+     * `$cloudRequestEngine`, the Pipeline also holds an element with the
+     * Cloud Request Engine's element data key, which makes no request.
      *
      * @param array<DerivedScript> $scripts
      * @param mixed $properties
      * @param array<string, string> $evidence
      */
-    private static function process(array $scripts, $properties, array $evidence): FlowData
-    {
+    private static function process(
+        array $scripts,
+        $properties,
+        array $evidence,
+        bool $cloudRequestEngine = false
+    ): FlowData {
         $builder = new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
@@ -92,6 +104,11 @@ class SealedResultTests extends TestCase
         ]);
         foreach (SharedCasesTests::sources($scripts[0], $properties) as $source) {
             $builder->add($source);
+        }
+        if ($cloudRequestEngine) {
+            $builder->add(new class () extends FlowElement {
+                public string $dataKey = 'cloud-response';
+            });
         }
         $builder->add(new DerivedPropertyElement([], $scripts));
         $flowData = $builder->build()->createFlowData();
@@ -115,7 +132,7 @@ class SealedResultTests extends TestCase
         );
     }
 
-    public function testEveryHighAndLowCaseGivesMediumAndActiveWithASealedResult(): void
+    public function testEveryHighAndLowCaseGivesMediumAndNoSourceWithASealedResult(): void
     {
         $script = self::script('HumanConfidence');
         $cases = self::highAndLowCases();
@@ -130,12 +147,12 @@ class SealedResultTests extends TestCase
                 $flowData = self::process([$script], $properties, [$key => self::SEALED]);
                 $this->assertSame([], $flowData->errors, "$name $key");
                 $this->assertSame(
-                    ['humanconfidence' => 'Medium', 'humanconfidencesource' => 'Active'],
+                    ['humanconfidence' => 'Medium', 'humanconfidencesource' => self::NOTHING_REDEEMS],
                     self::values($flowData),
                     "$name $key"
                 );
                 $this->assertSame('Medium', $flowData->derived->humanconfidence->value, "$name $key");
-                $this->assertSame('Active', $flowData->derived->HumanConfidenceSource->value, "$name $key");
+                $this->assertFalse($flowData->derived->HumanConfidenceSource->hasValue, "$name $key");
             }
         }
     }
@@ -161,7 +178,7 @@ class SealedResultTests extends TestCase
      * A query.humanconfidence that is only white space, as .NET's
      * String.IsNullOrWhiteSpace sees it, carries no sealed result, so the
      * script's own answer is given. A real sealed result still gives Medium
-     * and Active.
+     * and no source.
      */
     public function testABlankHumanConfidenceIsNotASealedResult(): void
     {
@@ -179,11 +196,40 @@ class SealedResultTests extends TestCase
             }
             $sealed = self::process([$script], $properties, ['query.humanconfidence' => self::SEALED]);
             $this->assertSame(
-                ['humanconfidence' => 'Medium', 'humanconfidencesource' => 'Active'],
+                ['humanconfidence' => 'Medium', 'humanconfidencesource' => self::NOTHING_REDEEMS],
                 self::values($sealed),
                 $name
             );
         }
+    }
+
+    /**
+     * Where the Pipeline has a Cloud Request Engine but this element writes
+     * HumanConfidence, nothing redeems the sealed result, so the message is
+     * the one for nothing in the Pipeline redeeming it, word for word, and
+     * never the one for a recovery period.
+     */
+    public function testWithACloudRequestEngineTheMessageSaysNothingRedeems(): void
+    {
+        $script = self::script('HumanConfidence');
+        foreach (self::highAndLowCases() as $name => [$expected, $properties]) {
+            $flowData = self::process([$script], $properties, ['query.humanconfidence' => self::SEALED], true);
+            $this->assertSame([], $flowData->errors, $name);
+            $this->assertSame(
+                ['humanconfidence' => 'Medium', 'humanconfidencesource' => self::NOTHING_REDEEMS],
+                self::values($flowData),
+                $name
+            );
+        }
+    }
+
+    /**
+     * Each message the element gives is the specification's, character for
+     * character.
+     */
+    public function testTheMessagesAreTheSpecificationsWording(): void
+    {
+        $this->assertSame(self::NOTHING_REDEEMS, DerivedPropertyElement::MESSAGE_NOTHING_REDEEMS);
     }
 
     public function testAnElementThatWritesNoHumanConfidenceIsUnchanged(): void

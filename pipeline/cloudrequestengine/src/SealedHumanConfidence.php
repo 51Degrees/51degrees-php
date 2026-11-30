@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\cloudrequestengine;
 
+use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\FlowData;
 
 /**
@@ -65,8 +66,14 @@ final class SealedHumanConfidence
      */
     public const TRANSACTION_FIELDS = ['transaction', 'challenge'];
 
-    /** The Property the call names so the response gives the Value. */
-    public const REQUESTED_PROPERTY = 'derived.HumanConfidence';
+    /**
+     * The Properties a call that holds the sealed result names, so the
+     * response gives the Value and its source.
+     */
+    public const REQUESTED_PROPERTIES = [
+        'derived.HumanConfidence',
+        'derived.HumanConfidenceSource',
+    ];
 
     /** The Data Key of the Element Data that holds the two Properties. */
     public const DATA_KEY = 'derived';
@@ -77,11 +84,81 @@ final class SealedHumanConfidence
     /** The Property that says how the Value was worked out. */
     public const SOURCE_PROPERTY = 'humanconfidencesource';
 
-    /** The source of every request that carries a sealed result. */
-    public const SOURCE = 'Active';
+    /** The suffix of the member that gives why a Property has no value. */
+    public const NULL_REASON_SUFFIX = 'nullreason';
+
+    /** The sources a redeemed sealed result gives, as the response holds them. */
+    public const SOURCES = ['Passive', 'Active'];
 
     /** The Value wherever the sealed result was not redeemed. */
     public const NOT_REDEEMED = 'Medium';
+
+    /**
+     * Why HumanConfidenceSource has no value where nothing in the Pipeline
+     * redeems the sealed result, as where it has no Cloud Request Engine,
+     * or has one that has not run for the Flow Data. Each message is the
+     * specification's, word for word, and the same in every language.
+     */
+    public const MESSAGE_NOTHING_REDEEMS =
+        'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the Cloud Request Engine
+     * has no License Key.
+     */
+    public const MESSAGE_NO_LICENSE_KEY =
+        'No value: the Cloud Request Engine has no License Key. Give it a License Key valid for Human Confidence.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the package holds no
+     * transaction for the page the request came from.
+     */
+    public const MESSAGE_NO_TRANSACTION =
+        'No value: no transaction is kept for this page. Send the sealed result once, with its page id, to the server that served the page.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the Cloud Request Engine
+     * made no request because it is in a recovery period. This Cloud
+     * Request Engine has no recovery period, so it never gives this
+     * message. It is held here with the others so the list is whole.
+     */
+    public const MESSAGE_NO_REQUEST =
+        'No value: the Cloud Request Engine made no request, because it is in a recovery period. Try again later.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the request failed or
+     * did not complete within TimeoutSeconds.
+     */
+    public const MESSAGE_REQUEST_FAILED =
+        'No value: the request to the remote server failed or timed out. Check the connection to the remote server and try again.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the response's errors
+     * say the credential does not cover HumanConfidence.
+     */
+    public const MESSAGE_NOT_COVERED =
+        'No value: the License Key does not cover HumanConfidence. Use a License Key valid for Human Confidence.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the response has no
+     * derived member, or one with no humanconfidence.
+     */
+    public const MESSAGE_NO_VALUE =
+        'No value: the remote server returned no HumanConfidence. Check that the cloud endpoint supports Human Confidence.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the response's
+     * humanconfidence is null or not High, Medium, or Low.
+     */
+    public const MESSAGE_NOT_A_LEVEL =
+        'No value: the remote server returned a HumanConfidence this package does not know. Update the package.';
+
+    /**
+     * Why HumanConfidenceSource has no value where the response's
+     * humanconfidencesource is not Passive or Active, and gives no reason.
+     */
+    public const MESSAGE_NOT_A_SOURCE =
+        'No value: the remote server returned a HumanConfidenceSource this package does not know. Update the package.';
 
     /** The only Values a redeemed sealed result gives. */
     public const LEVELS = ['High', 'Medium', 'Low'];
@@ -186,32 +263,78 @@ final class SealedHumanConfidence
     }
 
     /**
-     * The Value to give for a response to a call that carried the sealed
-     * result: the response's `derived.humanconfidence` where it is High,
-     * Medium, or Low and the response's errors do not name HumanConfidence,
-     * and Medium otherwise.
+     * HumanConfidence and HumanConfidenceSource for a response to a call
+     * that carried the sealed result. Where it redeemed, they are the
+     * response's `derived.humanconfidence` and
+     * `derived.humanconfidencesource`, as it gives them. Otherwise they are
+     * Medium and no value, with the response's null reason for
+     * `humanconfidencesource` where it holds one, and the package's own
+     * message for the case otherwise.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     *
+     * @return array<string, AspectPropertyValue> The two Properties, keyed
+     *   by lower case name
      */
-    public static function valueFrom(?string $response): string
+    public static function redeemedFrom(?string $response): array
     {
         $json = json_decode((string) $response, true);
         if (!is_array($json)) {
-            return self::NOT_REDEEMED;
+            return self::notRedeemed(self::MESSAGE_NO_VALUE);
         }
         $json = array_change_key_case($json);
         foreach ((array) ($json['errors'] ?? []) as $error) {
             if (is_string($error) && stripos($error, 'humanconfidence') !== false) {
-                return self::NOT_REDEEMED;
+                return self::notRedeemed(self::MESSAGE_NOT_COVERED);
             }
         }
         $derived = $json[self::DATA_KEY] ?? null;
         if (!is_array($derived)) {
-            return self::NOT_REDEEMED;
+            return self::notRedeemed(self::MESSAGE_NO_VALUE);
         }
-        $value = array_change_key_case($derived)[self::VALUE_PROPERTY] ?? null;
+        $derived = array_change_key_case($derived);
+        if (!array_key_exists(self::VALUE_PROPERTY, $derived)) {
+            return self::notRedeemed(self::MESSAGE_NO_VALUE);
+        }
+        $source = $derived[self::SOURCE_PROPERTY] ?? null;
+        $nullReason = $derived[self::SOURCE_PROPERTY . self::NULL_REASON_SUFFIX] ?? null;
+        if (
+            array_key_exists(self::SOURCE_PROPERTY, $derived) &&
+            $source === null &&
+            is_string($nullReason) &&
+            $nullReason !== ''
+        ) {
+            return self::notRedeemed($nullReason);
+        }
+        $value = $derived[self::VALUE_PROPERTY];
+        if (!is_string($value) || !in_array($value, self::LEVELS, true)) {
+            return self::notRedeemed(self::MESSAGE_NOT_A_LEVEL);
+        }
+        if (!is_string($source) || !in_array($source, self::SOURCES, true)) {
+            return self::notRedeemed(self::MESSAGE_NOT_A_SOURCE);
+        }
 
-        return is_string($value) && in_array($value, self::LEVELS, true)
-            ? $value
-            : self::NOT_REDEEMED;
+        return [
+            self::VALUE_PROPERTY => new AspectPropertyValue(null, $value),
+            self::SOURCE_PROPERTY => new AspectPropertyValue(null, $source),
+        ];
+    }
+
+    /**
+     * HumanConfidence and HumanConfidenceSource where the sealed result was
+     * not redeemed: Medium, and no value with the message given.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     *
+     * @return array<string, AspectPropertyValue> The two Properties, keyed
+     *   by lower case name
+     */
+    public static function notRedeemed(string $message): array
+    {
+        return [
+            self::VALUE_PROPERTY => new AspectPropertyValue(null, self::NOT_REDEEMED),
+            self::SOURCE_PROPERTY => new AspectPropertyValue($message),
+        ];
     }
 
     /**

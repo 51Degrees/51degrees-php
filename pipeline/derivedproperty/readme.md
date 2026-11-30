@@ -73,8 +73,9 @@ none raises the no value message, as for any other element.
 
 This element can't redeem a sealed Human Confidence result. On a request
 whose `query.humanconfidence` isn't empty, `HumanConfidence` is `Medium`
-and the element adds `HumanConfidenceSource` as `Active`, whatever the
-script works out. You don't need to add anything for this. To get the
+and the element adds `HumanConfidenceSource` with no value, whatever the
+script works out. Its no value message says that the sealed result was not
+redeemed, and why. You don't need to add anything for this. To get the
 redeemed value, use the Cloud Request Engine's `DerivedCloudEngine`
 instead, as its readme describes.
 

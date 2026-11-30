@@ -102,6 +102,17 @@ class Constants
     // the certificate cannot be checked or the request times out.
     public const MESSAGE_REQUEST_FAILED = "The request to the cloud service at '%s' could not be made: %s";
 
+    // Message when the cloud service answers a request with a redirect,
+    // which the request does not follow. It names the endpoint and the
+    // status, and nothing from the answer.
+    public const MESSAGE_REDIRECT =
+        "The cloud service at '%s' answered with the redirect status %d. " .
+        'Requests to the cloud service do not follow a redirect, so the ' .
+        'request failed.';
+
+    // Stands in for the Resource Key in the endpoint a message names.
+    public const RESOURCE_KEY_IN_ENDPOINT = '{resource key}';
+
     // The names the cloud service reads the keys and the requested
     // properties from, in the query string of a GET and the body of a POST.
     public const RESOURCE_PARAMETER = 'resource';

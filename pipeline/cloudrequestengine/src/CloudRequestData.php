@@ -41,16 +41,23 @@ class CloudRequestData extends AspectDataDictionary
 {
     private bool $sealedResultSent;
 
+    private ?string $sealedResultNotSent;
+
     /**
      * @param bool $sealedResultSent Whether the call carried a sealed Human
      *   Confidence result for the remote server to redeem
+     * @param null|string $sealedResultNotSent Why the call left out the
+     *   sealed result the request carries, in the form a read of
+     *   HumanConfidenceSource gives
      */
     public function __construct(
         CloudRequestEngine $engine,
         string $jsonResponse,
-        bool $sealedResultSent = false
+        bool $sealedResultSent = false,
+        ?string $sealedResultNotSent = null
     ) {
         $this->sealedResultSent = $sealedResultSent;
+        $this->sealedResultNotSent = $sealedResultNotSent;
 
         parent::__construct(
             $engine,
@@ -67,6 +74,17 @@ class CloudRequestData extends AspectDataDictionary
     public function sealedResultSent(): bool
     {
         return $this->sealedResultSent;
+    }
+
+    /**
+     * Why the call left out the sealed result the request carries, or null
+     * where it held it or the request carries none.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public function sealedResultNotSent(): ?string
+    {
+        return $this->sealedResultNotSent;
     }
 
     /**

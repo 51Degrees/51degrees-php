@@ -38,8 +38,8 @@ use fiftyone\pipeline\core\Pipeline;
  * nothing between requests and reads no evidence, apart from looking for
  * a sealed Human Confidence result in query.humanconfidence. On a request
  * that carries one, a HumanConfidence script gives Medium, and
- * HumanConfidenceSource is Active, as only the Cloud Request Engine can
- * redeem it.
+ * HumanConfidenceSource has no value, with a message saying why, as only
+ * the Cloud Request Engine can redeem it.
  *
  * A script runs where every source property it names can be read, and
  * otherwise has no value, with a message naming every property that could
@@ -79,8 +79,16 @@ class DerivedPropertyElement extends FlowElement
     /** HumanConfidence where a sealed result isn't redeemed. */
     private const NOT_REDEEMED = 'Medium';
 
-    /** HumanConfidenceSource on every request with a sealed result. */
-    private const ACTIVE = 'Active';
+    /**
+     * Why HumanConfidenceSource has no value on a request with a sealed
+     * result. This element can't redeem one, so nothing in the Pipeline
+     * redeems it, whether or not the Pipeline also has a Cloud Request
+     * Engine. The message is the specification's, word for word.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public const MESSAGE_NOTHING_REDEEMS =
+        'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
 
     public string $dataKey = self::DATA_KEY;
 
@@ -194,7 +202,10 @@ class DerivedPropertyElement extends FlowElement
         foreach ($this->scripts as $index => $script) {
             if ($sealed && strcasecmp($script->outputName(), self::HUMAN_CONFIDENCE) === 0) {
                 $data->setValue($script->outputName(), new AspectPropertyValue(null, self::NOT_REDEEMED));
-                $data->setValue(self::HUMAN_CONFIDENCE_SOURCE, new AspectPropertyValue(null, self::ACTIVE));
+                $data->setValue(
+                    self::HUMAN_CONFIDENCE_SOURCE,
+                    new AspectPropertyValue(self::MESSAGE_NOTHING_REDEEMS)
+                );
                 continue;
             }
             $slots = [];
@@ -208,9 +219,9 @@ class DerivedPropertyElement extends FlowElement
     /**
      * Whether the request carries a sealed Human Confidence result, being
      * a query.humanconfidence, in any letter case, that isn't empty or only
-     * white space. This
-     * element can't redeem one, so HumanConfidence is then Medium and
-     * HumanConfidenceSource is Active, never a High or Low worked out here.
+     * white space. This element can't redeem one, so HumanConfidence is
+     * then Medium and HumanConfidenceSource has no value, never a High or
+     * Low worked out here.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
      */

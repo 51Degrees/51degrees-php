@@ -35,22 +35,43 @@ php examples/CloudEngine.php
 
 Add a `DerivedCloudEngine` after the Cloud Request Engine and read
 `HumanConfidence` and `HumanConfidenceSource` from its `derived` Element
-Data. Where the browser ran the 51Degrees browser tests, the page gets a
-sealed result, and the engine redeems it. Your code never redeems one.
+Data. Through the web browser, HumanConfidence always reaches the page as a
+sealed result, whether it is `Passive` or `Active`, and the engine redeems
+it. Your code never redeems one.
 
 1. For each page, call `newPage()` on a `HumanConfidenceTransactions`.
    Load the client script from the page's `scriptUrl()`, which carries a
    new transaction, and give the page its `pageId()`.
 2. Have the page send the sealed result back as the parameter
-   `humanconfidence`, with its page id as `humanconfidencepage`.
-3. Process that request with the Pipeline as usual. HumanConfidenceSource
-   is `Active`, and HumanConfidence is the redeemed `High`, `Medium`,
-   or `Low`, or `Medium` where the sealed result could not be redeemed.
+   `humanconfidence`, with its page id as `humanconfidencepage`, every
+   time the client script completes. The page never reads
+   HumanConfidenceSource to decide whether to send it. These are the lines
+   the page needs, with `$page` the page from step 1:
+
+   ```php
+   <script src="<?= htmlspecialchars($page->scriptUrl($api, $resourceKey)) ?>"></script>
+   <script>
+   fod.complete(function (data) {
+     var body = new URLSearchParams();
+     body.set("humanconfidence", (data.derived || {}).humanconfidence || "");
+     body.set("humanconfidencepage", <?= json_encode($page->pageId(), JSON_HEX_TAG) ?>);
+     fetch("humanconfidence", { method: "POST", body: body });
+   });
+   </script>
+   ```
+
+   Here `humanconfidence` is the address on your server that processes
+   the request with the Pipeline.
+3. Process that request with the Pipeline as usual. HumanConfidence is the
+   redeemed `High`, `Medium`, or `Low`, and HumanConfidenceSource is the
+   `Passive` or `Active` the sealed result carries. Where the sealed result
+   could not be redeemed, HumanConfidence is `Medium` and
+   HumanConfidenceSource has no value, with a message that says why.
 
 Redeeming needs a License Key in the engine's `licenseKey` setting. Each
 page id redeems once. Where the request has no page id, or one with no
-transaction kept for it, the sealed result isn't sent and HumanConfidence
-is `Medium`. Only a query parameter or form field carries a sealed result.
+transaction kept for it, the sealed result isn't sent, HumanConfidence
+is `Medium`, and HumanConfidenceSource has no value. Only a query parameter or form field carries a sealed result.
 One sent as a header or a cookie is never sent on or cached, and no
 transaction from that request is sent either. A sealed result redeems within 10 seconds
 of being made. The transactions are kept in files in the system's
@@ -69,7 +90,7 @@ checked, and the default folder is in the user's own temporary folder.
 
 A `DerivedCloudEngine` can also go in a Pipeline with no Cloud Request
 Engine. Nothing is redeemed then. A request with a sealed result reads
-`Medium` and `Active`, and any other request gives both Properties with no
+`Medium`, and HumanConfidenceSource has no value, and any other request gives both Properties with no
 value and the reason. To get the redeemed value, add the Cloud Request
 Engine before it.
 

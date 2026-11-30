@@ -121,6 +121,9 @@ class CloudRequestEngine extends Engine
      */
     private array $secretsInFlight = [];
 
+    /** The object id of the Flow Data whose JSON call was last made. */
+    private ?int $requestMadeFor = null;
+
     /**
      * Warnings to log once the engine is added to a pipeline, which has the
      * logger.
@@ -293,6 +296,7 @@ class CloudRequestEngine extends Engine
      */
     public function processInternal(FlowData $flowData): void
     {
+        $this->requestMadeFor = null;
         if (!$this->propertiesLoaded) {
             $this->flowElementProperties = $this->getEngineProperties();
         }
@@ -328,9 +332,9 @@ class CloudRequestEngine extends Engine
         }
         $requested = $this->requestedProperties;
         $transaction = null;
-        $sealedResultSent = false;
+        $sealedResultNotSent = null;
         if ($sealedResult !== null) {
-            $sealedResultSent = $this->redeemFields($flowData, $fields, $requested, $transaction);
+            $sealedResultNotSent = $this->redeemFields($flowData, $fields, $requested, $transaction);
         } elseif (SealedHumanConfidence::elsewhereIn($flowData)) {
             self::leaveOutUnredeemable($fields);
         } else {
@@ -351,13 +355,19 @@ class CloudRequestEngine extends Engine
         $this->secretsInFlight = $transaction === null
             ? $humanConfidences
             : array_merge($humanConfidences, [$transaction]);
+        $this->requestMadeFor = spl_object_id($flowData);
         try {
             $result = $this->request('POST', $url, $content);
         } finally {
             $this->secretsInFlight = [];
         }
 
-        $data = new CloudRequestData($this, $result, $sealedResultSent);
+        $data = new CloudRequestData(
+            $this,
+            $result,
+            $sealedResult !== null && $sealedResultNotSent === null,
+            $sealedResultNotSent
+        );
 
         $flowData->setElementData($data);
 
@@ -389,9 +399,20 @@ class CloudRequestEngine extends Engine
     }
 
     /**
+     * Whether the engine made its JSON call for the Flow Data, whether or
+     * not the call succeeded.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public function requestMadeFor(FlowData $flowData): bool
+    {
+        return $this->requestMadeFor === spl_object_id($flowData);
+    }
+
+    /**
      * Makes the fields of a call that carries a sealed result into the
-     * fields that redeem it, and says whether the call holds the sealed
-     * result.
+     * fields that redeem it, and gives why the call does not hold the
+     * sealed result, or null where it does.
      *
      * No transaction from the request goes in the call, under either name,
      * and nor does the page id, which only the package uses. The sealed
@@ -401,7 +422,8 @@ class CloudRequestEngine extends Engine
      * is kept for the page, as when the request has no page id, an unknown
      * one, or one whose transaction was taken or has expired, the sealed
      * result is left out and reads Medium. A call that holds the sealed
-     * result names derived.HumanConfidence.
+     * result names derived.HumanConfidence and
+     * derived.HumanConfidenceSource.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
      *
@@ -414,7 +436,7 @@ class CloudRequestEngine extends Engine
         array &$fields,
         array &$requested,
         ?string &$transaction
-    ): bool {
+    ): ?string {
         $transaction = null;
         // The kept transaction is taken only where it is sent, so a request
         // without a License Key leaves it for the page.
@@ -431,19 +453,25 @@ class CloudRequestEngine extends Engine
                 unset($fields[$name]);
             }
         }
+        if ($this->licenseKey === '') {
+            return SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY;
+        }
         if ($transaction === null) {
-            return false;
+            return SealedHumanConfidence::MESSAGE_NO_TRANSACTION;
         }
 
         $fields[SealedHumanConfidence::TRANSACTION_FIELD] = $transaction;
-        foreach ($requested as $name) {
-            if (strcasecmp($name, SealedHumanConfidence::REQUESTED_PROPERTY) === 0) {
-                return true;
+        foreach (SealedHumanConfidence::REQUESTED_PROPERTIES as $property) {
+            $named = false;
+            foreach ($requested as $name) {
+                $named = $named || strcasecmp($name, $property) === 0;
+            }
+            if (!$named) {
+                $requested[] = $property;
             }
         }
-        $requested[] = SealedHumanConfidence::REQUESTED_PROPERTY;
 
-        return true;
+        return null;
     }
 
     /**

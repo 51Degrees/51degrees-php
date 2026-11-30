@@ -34,6 +34,7 @@ use fiftyone\pipeline\cloudrequestengine\HumanConfidencePage;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
 use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\LicenseKey;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
@@ -56,6 +57,54 @@ class HumanConfidenceRedeemTests extends TestCase
     private const SEALED = 'SEALED-RESULT-abcdefghijklmnopqrstuvwxyz0123456789';
 
     private const LICENSE = 'LICENSE-KEY-0123456789ABCDEF';
+
+    /** The specification's message: Nothing in the Pipeline redeems. */
+    private const NOTHING_REDEEMS =
+        'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
+
+    /** The specification's message: No License Key. */
+    private const NO_LICENSE_KEY =
+        'No value: the Cloud Request Engine has no License Key. Give it a License Key valid for Human Confidence.';
+
+    /** The specification's message: No transaction kept for the page. */
+    private const NO_TRANSACTION =
+        'No value: no transaction is kept for this page. Send the sealed result once, with its page id, to the server that served the page.';
+
+    /** The specification's message: No request made. */
+    private const NO_REQUEST =
+        'No value: the Cloud Request Engine made no request, because it is in a recovery period. Try again later.';
+
+    /** The specification's message: The request failed or timed out. */
+    private const REQUEST_FAILED =
+        'No value: the request to the remote server failed or timed out. Check the connection to the remote server and try again.';
+
+    /** The specification's message: HumanConfidence not covered. */
+    private const NOT_COVERED =
+        'No value: the License Key does not cover HumanConfidence. Use a License Key valid for Human Confidence.';
+
+    /** The specification's message: No `humanconfidence` in the response. */
+    private const NO_VALUE =
+        'No value: the remote server returned no HumanConfidence. Check that the cloud endpoint supports Human Confidence.';
+
+    /** The specification's message: `humanconfidence` not High, Medium, or Low. */
+    private const NOT_A_LEVEL =
+        'No value: the remote server returned a HumanConfidence this package does not know. Update the package.';
+
+    /** The specification's message: `humanconfidencesource` not Passive or Active. */
+    private const NOT_A_SOURCE =
+        'No value: the remote server returned a HumanConfidenceSource this package does not know. Update the package.';
+
+    /** The remote server's null reason for each status, as the specification gives it. */
+    private const NULL_REASONS = [
+        'expired' =>
+            'No value: the sealed result expired. Redeem it within 10 seconds of it being made.',
+        'replayed' =>
+            'No value: the sealed result was replayed. Each one redeems once, so get a new one from the page.',
+        'unreadable' =>
+            'No value: the sealed result was unreadable. Send it exactly as the page received it, with its transaction.',
+        'unconfirmed' =>
+            'No value: the redemption was unconfirmed. Try again.',
+    ];
 
     /** @var array<array<string, string>> The JSON calls made, as form fields */
     private array $calls = [];
@@ -215,28 +264,58 @@ class HumanConfidenceRedeemTests extends TestCase
 
     /**
      * @return array{0: mixed, 1: mixed} HumanConfidence and
-     *   HumanConfidenceSource as read
+     *   HumanConfidenceSource as read, each its no value message where it
+     *   has no value
      */
     private static function read(FlowData $flowData): array
     {
-        return [
-            $flowData->derived->humanconfidence->value,
-            $flowData->derived->humanconfidencesource->value,
-        ];
+        $read = [];
+        foreach (['humanconfidence', 'humanconfidencesource'] as $property) {
+            $value = $flowData->derived->{$property};
+            $read[] = $value->hasValue ? $value->value : $value->noValueMessage;
+        }
+
+        return $read;
     }
 
-    public function testASealedResultThatRedeemsGivesTheValueAndActive(): void
+    /**
+     * A sealed result that redeems as Passive gives the Value and Passive,
+     * as the response gives them.
+     */
+    public function testASealedResultThatRedeemsAsPassiveGivesTheValueAndPassive(): void
+    {
+        $this->assertRedeemsAs('Passive');
+    }
+
+    /**
+     * A sealed result that redeems as Active gives the Value and Active,
+     * as the response gives them.
+     */
+    public function testASealedResultThatRedeemsAsActiveGivesTheValueAndActive(): void
+    {
+        $this->assertRedeemsAs('Active');
+    }
+
+    /**
+     * Each Value with the source given redeems as the response gives it,
+     * through a call that names the two Properties.
+     */
+    private function assertRedeemsAs(string $source): void
     {
         foreach (['High', 'Medium', 'Low'] as $level) {
             $pipeline = $this->pipeline(self::answer([
                 'humanconfidence' => $level,
-                // The package sets Active itself, whatever the response says.
-                'humanconfidencesource' => 'Passive',
+                'humanconfidencesource' => $source,
             ]));
             $page = $this->newPage();
             $flowData = $this->process($pipeline, [], $page->pageId());
-            $this->assertSame([$level, 'Active'], self::read($flowData), $level);
+            $this->assertSame([$level, $source], self::read($flowData), $level);
             $this->assertCount(1, $this->calls, $level);
+            $this->assertSame(
+                'derived.HumanConfidence,derived.HumanConfidenceSource',
+                $this->calls[0]['values'],
+                $level
+            );
             $this->assertSame(self::SEALED, $this->calls[0]['humanconfidence'], $level);
             $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction'], $level);
             $this->assertSame(self::LICENSE, $this->calls[0]['license'], $level);
@@ -246,58 +325,111 @@ class HumanConfidenceRedeemTests extends TestCase
         }
     }
 
-    public function testEachCaseWhereTheSealedResultIsNotRedeemedGivesMediumAndActive(): void
+    /**
+     * Each of the package's own messages for a sealed result that is not
+     * redeemed is the specification's, character for character, so every
+     * language gives the same text.
+     */
+    public function testTheMessagesAreTheSpecificationsWording(): void
     {
-        $high = self::answer(['humanconfidence' => 'High']);
+        $this->assertSame([
+            self::NOTHING_REDEEMS,
+            self::NO_LICENSE_KEY,
+            self::NO_TRANSACTION,
+            self::NO_REQUEST,
+            self::REQUEST_FAILED,
+            self::NOT_COVERED,
+            self::NO_VALUE,
+            self::NOT_A_LEVEL,
+            self::NOT_A_SOURCE,
+        ], [
+            SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS,
+            SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY,
+            SealedHumanConfidence::MESSAGE_NO_TRANSACTION,
+            SealedHumanConfidence::MESSAGE_NO_REQUEST,
+            SealedHumanConfidence::MESSAGE_REQUEST_FAILED,
+            SealedHumanConfidence::MESSAGE_NOT_COVERED,
+            SealedHumanConfidence::MESSAGE_NO_VALUE,
+            SealedHumanConfidence::MESSAGE_NOT_A_LEVEL,
+            SealedHumanConfidence::MESSAGE_NOT_A_SOURCE,
+        ]);
+    }
+
+    /**
+     * Each case where the sealed result is not redeemed gives Medium, and
+     * HumanConfidenceSource no value with the message for that case. The
+     * read adds no error of its own.
+     */
+    public function testEachCaseWhereTheSealedResultIsNotRedeemedGivesMediumAndNoSource(): void
+    {
+        $high = self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']);
         $cases = [
-            'no License Key' => [$high, ['licenseKey' => '', 'requestedProperties' => 'derived.Other'], []],
-            'no request made' => [$high, ['evidenceKeys' => static function (): string {
+            'no License Key' => [$high, ['licenseKey' => '', 'requestedProperties' => 'derived.Other'], [],
+                self::NO_LICENSE_KEY],
+            'the Evidence keys call failed' => [$high, ['evidenceKeys' => static function (): string {
                 throw new CloudRequestException('The evidence keys were not given.', 503);
-            }], []],
+            }], [], self::REQUEST_FAILED],
             'the request failed' => [static function (): string {
                 throw new CloudRequestException('The cloud service failed.', 500);
-            }, [], []],
+            }, [], [], self::REQUEST_FAILED],
             'the request timed out' => [static function (): string {
                 throw new \Exception('Operation timed out after 2000 milliseconds');
-            }, [], []],
+            }, [], [], self::REQUEST_FAILED],
             'errors say not covered' => [self::answer(
-                ['humanconfidence' => 'High'],
+                ['humanconfidence' => 'High', 'humanconfidencesource' => 'Active'],
                 ['errors' => ['HumanConfidence is not covered by the credential.']]
-            ), [], []],
-            'no derived member' => [static fn (): string => '{"device":{}}', [], []],
-            'no humanconfidence' => [self::answer(['other' => 'x']), [], []],
+            ), [], [], self::NOT_COVERED],
+            'no derived member' => [static fn (): string => '{"device":{}}', [], [],
+                self::NO_VALUE],
+            'no humanconfidence' => [self::answer(['other' => 'x']), [], [],
+                self::NO_VALUE],
             'null humanconfidence' => [self::answer([
                 'humanconfidence' => null,
                 'humanconfidencenullreason' => 'Not in the credential.',
-            ]), [], []],
-            'Unknown' => [self::answer(['humanconfidence' => 'Unknown']), [], []],
-            'a word not known' => [self::answer(['humanconfidence' => 'VeryHigh']), [], []],
-            'not a string' => [self::answer(['humanconfidence' => 3]), [], []],
-            'not JSON' => [static fn (): string => '<html>', [], []],
+            ]), [], [], self::NOT_A_LEVEL],
+            'Unknown' => [self::answer(['humanconfidence' => 'Unknown', 'humanconfidencesource' => 'Active']), [], [],
+                self::NOT_A_LEVEL],
+            'a word not known' => [self::answer(['humanconfidence' => 'VeryHigh', 'humanconfidencesource' => 'Active']),
+                [], [], self::NOT_A_LEVEL],
+            'not a string' => [self::answer(['humanconfidence' => 3, 'humanconfidencesource' => 'Active']), [], [],
+                self::NOT_A_LEVEL],
+            'no source' => [self::answer(['humanconfidence' => 'High']), [], [],
+                self::NOT_A_SOURCE],
+            'a source not known' => [self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Unknown']),
+                [], [], self::NOT_A_SOURCE],
+            'a null source with no reason' => [self::answer(['humanconfidence' => 'Medium', 'humanconfidencesource' => null]),
+                [], [], self::NOT_A_SOURCE],
+            'not JSON' => [static fn (): string => '<html>', [], [], self::NO_VALUE],
         ];
-        foreach ($cases as $name => [$answer, $settings, $evidence]) {
+        foreach ($cases as $name => [$answer, $settings, $evidence, $message]) {
             $evidenceKeys = $settings['evidenceKeys'] ?? null;
             unset($settings['evidenceKeys']);
             $pipeline = $this->pipeline($answer, $settings, null, $evidenceKeys);
             $flowData = $this->process($pipeline, $evidence);
-            $this->assertSame(['Medium', 'Active'], self::read($flowData), $name);
+            $this->assertSame(['Medium', $message], self::read($flowData), $name);
+            $this->assertFalse($flowData->derived->humanconfidencesource->hasValue, $name);
             // Only the Cloud Request Engine's own failure is an error.
-            $failed = in_array($name, ['no request made', 'the request failed', 'the request timed out'], true);
+            $failed = in_array(
+                $name,
+                ['the Evidence keys call failed', 'the request failed', 'the request timed out'],
+                true
+            );
             $this->assertSame($failed ? ['cloud-response'] : [], array_keys($flowData->errors), $name);
         }
     }
 
     /**
-     * Where the Cloud Request Engine makes no request for the Flow Data, as
-     * when the accepted Evidence keys can't be had at build time or again
-     * while processing, the reads give Medium and Active, and the only
-     * error is the engine's own.
+     * Where the Cloud Request Engine makes no JSON call for the Flow Data
+     * because its call for the accepted Evidence keys failed, at build time
+     * and again while processing, the reads give Medium and no source, with
+     * the message that the request to the remote server failed, never the
+     * one for a recovery period, and the only error is the engine's own.
      */
-    public function testNoRequestMadeForTheFlowDataGivesMediumAndActive(): void
+    public function testAFailedEvidenceKeysCallGivesMediumAndTheRequestFailedMessage(): void
     {
         $asked = 0;
         $pipeline = $this->pipeline(
-            self::answer(['humanconfidence' => 'High']),
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             [],
             null,
             static function () use (&$asked): string {
@@ -309,8 +441,30 @@ class HumanConfidenceRedeemTests extends TestCase
         $flowData = $this->process($pipeline);
         $this->assertSame(2, $asked);
         $this->assertSame([], $this->calls);
-        $this->assertSame(['Medium', 'Active'], self::read($flowData));
+        $this->assertSame(['Medium', self::REQUEST_FAILED], self::read($flowData));
         $this->assertSame(['cloud-response'], array_keys($flowData->errors));
+    }
+
+    /**
+     * Where the Pipeline has an element under the Cloud Request Engine's
+     * Data Key that gives no response and adds no error, nothing in the
+     * Pipeline redeems the sealed result. The reads give Medium and no
+     * source, with the message that nothing redeems it, never the one for
+     * a recovery period, and no error.
+     */
+    public function testACloudRequestEngineThatGivesNoResponseGivesTheNothingRedeemsMessage(): void
+    {
+        $pipeline = (new PipelineBuilder([
+            'addJavaScriptBuilder' => false,
+            'useSetHeaderProperties' => false,
+            'suppressProcessExceptions' => true,
+        ]))->add(new class () extends FlowElement {
+            public string $dataKey = 'cloud-response';
+        })->add(new DerivedCloudEngine())->build();
+        $flowData = $this->process($pipeline);
+        $this->assertSame(['Medium', self::NOTHING_REDEEMS], self::read($flowData));
+        $this->assertFalse($flowData->derived->humanconfidencesource->hasValue);
+        $this->assertSame([], $flowData->errors);
     }
 
     /**
@@ -329,7 +483,8 @@ class HumanConfidenceRedeemTests extends TestCase
     /**
      * Without a Cloud Request Engine nothing is redeemed. The derived cloud
      * engine can still be added, and a request that carries a sealed
-     * result reads Medium and Active through every way of reading, with no
+     * result reads Medium, and HumanConfidenceSource no value with the
+     * message that says so, through every way of reading, with no
      * error and no cloud request.
      */
     public function testThePipelineHasNoCloudRequestEngine(): void
@@ -349,22 +504,24 @@ class HumanConfidenceRedeemTests extends TestCase
 
             $this->assertSame([], $flowData->errors, $key);
             $this->assertNull($flowData->tryGet(Constants::DATA_KEY), $key);
-            $this->assertSame(['Medium', 'Active'], self::read($flowData), $key);
+            $message = self::NOTHING_REDEEMS;
+            $this->assertSame(['Medium', $message], self::read($flowData), $key);
             $data = $flowData->get('derived');
             $this->assertSame('Medium', $data->get('HumanConfidence')->value, $key);
-            $this->assertSame('Active', $data->get('HumanConfidenceSource')->value, $key);
+            $this->assertSame($message, $data->get('HumanConfidenceSource')->noValueMessage, $key);
             $this->assertSame('Medium', $data->getAsString('humanconfidence'), $key);
-            $this->assertSame('Active', $data->getAsString('humanconfidencesource'), $key);
             $this->assertSame('Medium', $flowData->getFromElement($engine)->humanconfidence->value, $key);
             $this->assertSame(
-                ['humanconfidence' => 'Medium', 'humanconfidencesource' => 'Active'],
-                array_map(static fn ($value) => $value->value, $data->asDictionary()),
+                ['humanconfidence' => 'Medium', 'humanconfidencesource' => $message],
+                array_map(
+                    static fn ($value) => $value->hasValue ? $value->value : $value->noValueMessage,
+                    $data->asDictionary()
+                ),
                 $key
             );
             $this->assertSame('Medium', $flowData->getWhere('name', 'HumanConfidence')['humanconfidence']->value, $key);
-            $this->assertSame(
-                'Active',
-                $flowData->getWhere('name', 'HumanConfidenceSource')['humanconfidencesource']->value,
+            $this->assertFalse(
+                $flowData->getWhere('name', 'HumanConfidenceSource')['humanconfidencesource']->hasValue,
                 $key
             );
         }
@@ -418,13 +575,13 @@ class HumanConfidenceRedeemTests extends TestCase
         } catch (CloudRequestException $e) {
             // The Cloud Request Engine's error, raised as for any request.
         }
-        $this->assertSame(['Medium', 'Active'], self::read($flowData));
+        $this->assertSame(['Medium', self::REQUEST_FAILED], self::read($flowData));
         $this->assertSame(['cloud-response'], array_keys($flowData->errors));
     }
 
     public function testTheEvidenceKeysAreMatchedInAnyCase(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));
         $flowData = $this->process($pipeline, [
             'query.humanconfidence' => null,
             'query.HumanConfidence' => self::SEALED,
@@ -436,7 +593,7 @@ class HumanConfidenceRedeemTests extends TestCase
     public function testWithoutALicenseKeyTheSealedResultIsNotSent(): void
     {
         $pipeline = $this->pipeline(
-            self::answer(['humanconfidence' => 'High']),
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             ['licenseKey' => '']
         );
         $this->process($pipeline);
@@ -447,19 +604,19 @@ class HumanConfidenceRedeemTests extends TestCase
     public function testTheLicenseKeyIsNeverTakenFromEvidence(): void
     {
         $pipeline = $this->pipeline(
-            self::answer(['humanconfidence' => 'High']),
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             ['licenseKey' => '']
         );
         $flowData = $this->process($pipeline, [
             'query.license' => 'FROM-THE-QUERY',
             'header.licence' => 'FROM-A-HEADER',
         ]);
-        $this->assertSame(['Medium', 'Active'], self::read($flowData));
+        $this->assertSame(['Medium', self::NO_LICENSE_KEY], self::read($flowData));
         $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
         $this->assertArrayNotHasKey('license', $this->calls[0]);
         $this->assertArrayNotHasKey('licence', $this->calls[0]);
 
-        $configured = $this->pipeline(self::answer(['humanconfidence' => 'High']));
+        $configured = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
         $this->process($configured, ['query.license' => 'FROM-THE-QUERY']);
         $this->assertSame(self::LICENSE, $this->calls[0]['license']);
     }
@@ -482,14 +639,14 @@ class HumanConfidenceRedeemTests extends TestCase
         ];
         foreach ($cases as $name => [$pageId, $transactions]) {
             $pipeline = $this->pipeline(
-                self::answer(['humanconfidence' => 'High']),
+                self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
                 ['humanConfidenceTransactions' => $transactions]
             );
             $flowData = $this->process($pipeline, [
                 'query.humanconfidencepage' => $pageId === '' ? null : $pageId,
                 'query.transaction' => 'FROM-THE-PAGE',
             ], $pageId);
-            $this->assertSame(['Medium', 'Active'], self::read($flowData), $name);
+            $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($flowData), $name);
             $this->assertCount(1, $this->calls, $name);
             foreach (array_keys($this->calls[0]) as $field) {
                 $this->assertNotContains(
@@ -510,7 +667,7 @@ class HumanConfidenceRedeemTests extends TestCase
 
     public function testAKeptTransactionRedeemsOnceAndThePageIdThenReadsMedium(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
         $page = $this->newPage();
         $first = $this->process($pipeline, [], $page->pageId());
         $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
@@ -519,7 +676,7 @@ class HumanConfidenceRedeemTests extends TestCase
         $second = $this->process($pipeline, [], $page->pageId());
         $this->assertArrayNotHasKey('humanconfidence', $this->calls[1]);
         $this->assertArrayNotHasKey('transaction', $this->calls[1]);
-        $this->assertSame(['Medium', 'Active'], self::read($second));
+        $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($second));
     }
 
     public function testTwoPagesInOneSessionEachRedeemTheirOwnSealedResult(): void
@@ -531,6 +688,9 @@ class HumanConfidenceRedeemTests extends TestCase
                 'humanconfidence' => ($fields['humanconfidence'] ?? '') === 'SEALED-FOR-' . ($fields['transaction'] ?? '')
                     ? 'High'
                     : 'Medium',
+                'humanconfidencesource' => ($fields['humanconfidence'] ?? '') === 'SEALED-FOR-' . ($fields['transaction'] ?? '')
+                    ? 'Active'
+                    : null,
             ],
         ]));
         $older = $this->newPage();
@@ -551,7 +711,7 @@ class HumanConfidenceRedeemTests extends TestCase
 
     public function testTwoReadsMakeOneRequest(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
         $flowData = $this->process($pipeline);
         $this->assertSame(['High', 'Active'], self::read($flowData));
         $this->assertSame(['High', 'Active'], self::read($flowData));
@@ -574,7 +734,7 @@ class HumanConfidenceRedeemTests extends TestCase
                 $this->entries[json_encode($cacheKey)] = $value;
             }
         };
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High']), [], $cache);
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']), [], $cache);
         // The Evidence the engine accepts is the same both times, so a cache
         // would serve the second.
         $first = $this->process($pipeline);
@@ -615,7 +775,7 @@ class HumanConfidenceRedeemTests extends TestCase
         };
         $pipeline = $this->pipeline(static fn (array $fields): string => (string) json_encode([
             'derived' => isset($fields['humanconfidence'])
-                ? ['humanconfidence' => 'High']
+                ? ['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']
                 : ['humanconfidence' => 'Low', 'humanconfidencesource' => 'Passive'],
         ]));
         foreach ($pipeline->flowElements as $element) {
@@ -630,7 +790,7 @@ class HumanConfidenceRedeemTests extends TestCase
 
         // No transaction is kept for this page, so nothing is redeemed.
         $notKept = $this->process($pipeline, [], 'a page with nothing kept');
-        $this->assertSame(['Medium', 'Active'], self::read($notKept));
+        $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($notKept));
 
         // A request without a sealed result is cached as before.
         $flowData = $pipeline->createFlowData();
@@ -646,7 +806,7 @@ class HumanConfidenceRedeemTests extends TestCase
 
     public function testTheCallHoldsOnlyTheKeptTransaction(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
         $page = $this->newPage();
         // One prefix other than query for each name, as two would raise
         // the engine's warning about conflicting Evidence.
@@ -669,11 +829,14 @@ class HumanConfidenceRedeemTests extends TestCase
     public function testTheCallNamesHumanConfidenceAndTheReportIsForTheConfiguredList(): void
     {
         $pipeline = $this->pipeline(
-            self::answer(['humanconfidence' => 'High']),
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             ['requestedProperties' => ['derived.Other']]
         );
         $this->process($pipeline);
-        $this->assertSame('derived.Other,derived.HumanConfidence', $this->calls[0]['values']);
+        $this->assertSame(
+            'derived.Other,derived.HumanConfidence,derived.HumanConfidenceSource',
+            $this->calls[0]['values']
+        );
         $reported = array_filter(
             $this->logged,
             static fn (array $entry): bool => stripos($entry['message'], 'derived.') !== false
@@ -684,11 +847,11 @@ class HumanConfidenceRedeemTests extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('HumanConfidence', reset($reported)['message']);
 
         $named = $this->pipeline(
-            self::answer(['humanconfidence' => 'High']),
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             ['requestedProperties' => 'derived.humanconfidence']
         );
         $this->process($named);
-        $this->assertSame('derived.humanconfidence', $this->calls[0]['values']);
+        $this->assertSame('derived.humanconfidence,derived.HumanConfidenceSource', $this->calls[0]['values']);
     }
 
     /**
@@ -745,7 +908,7 @@ class HumanConfidenceRedeemTests extends TestCase
         }
 
         $this->assertNotEmpty($texts);
-        $this->assertSame(['Medium', 'Active'], self::read($flowData));
+        $this->assertSame(['Medium', self::REQUEST_FAILED], self::read($flowData));
         // The refusal and the echoed warnings were logged, so the file holds
         // what the cloud service sent back.
         $this->assertStringContainsString('[error]', $log);
@@ -886,7 +1049,7 @@ PHP
             'humanconfidence',
         ];
         foreach ($keys as $key) {
-            $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High']));
+            $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
             $page = $this->newPage();
             $flowData = $this->process($pipeline, [
                 'query.humanconfidence' => null,
@@ -957,7 +1120,7 @@ PHP
      */
     public function testAnEmptyHumanConfidenceUnderAnotherKeyChangesNothing(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', 'agent');
         $flowData->evidence->set('cookie.humanconfidence', '');
@@ -1016,7 +1179,7 @@ PHP
             $sealed = $this->process($pipeline, [], $page->pageId());
             $this->assertSame(self::SEALED, $this->calls[1]['humanconfidence'], $case);
             $this->assertSame(self::transactionOf($page), $this->calls[1]['transaction'], $case);
-            $this->assertSame(['High', 'Active'], self::read($sealed), $case);
+            $this->assertSame(['High', 'Passive'], self::read($sealed), $case);
         }
     }
 
@@ -1043,7 +1206,7 @@ PHP
 
     /**
      * A real sealed result is sent with the page's transaction, which is
-     * then no longer kept, and gives the redeemed Value and Active.
+     * then no longer kept, and gives the redeemed Value and source.
      */
     public function testARealSealedResultIsSentAndTakesThePagesTransaction(): void
     {
@@ -1057,7 +1220,7 @@ PHP
         $this->assertSame(self::SEALED, $this->calls[0]['humanconfidence']);
         $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
         $this->assertNull(HumanConfidenceTransactionsTests::take($this->transactions, $page->pageId()));
-        $this->assertSame(['High', 'Active'], self::read($flowData));
+        $this->assertSame(['High', 'Passive'], self::read($flowData));
     }
 
     /**
@@ -1081,7 +1244,7 @@ PHP
                     $this->entries[json_encode($cacheKey)] = $value;
                 }
             };
-            $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']), [], $cache);
+            $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']), [], $cache);
             $page = $this->newPage();
             $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
             $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
@@ -1190,7 +1353,7 @@ PHP
     public function testNoMessageHoldsAHumanConfidenceUnderAnotherKey(): void
     {
         $sealed = 'SEALED-UNDER-A-HEADER-0123456789';
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));
         $texts = [];
         set_error_handler(static function (int $level, string $message) use (&$texts): bool {
             $texts[] = $message;
@@ -1240,7 +1403,7 @@ PHP
      */
     public function testTheEvidenceConflictWarningHidesTheLicenseKey(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low']));
+        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));
         $texts = [];
         set_error_handler(static function (int $level, string $message) use (&$texts): bool {
             $texts[] = $message;
@@ -1300,7 +1463,7 @@ PHP
         foreach (self::notValues() + ['Unknown' => 'Unknown'] as $case => $given) {
             $pipeline = $this->pipeline(self::answer(['humanconfidence' => $given]));
             $flowData = $this->process($pipeline);
-            $this->assertSame(['Medium', 'Active'], self::read($flowData), $case);
+            $this->assertSame(['Medium', self::NOT_A_LEVEL], self::read($flowData), $case);
             $this->assertSame([], $flowData->errors, $case);
         }
     }
@@ -1339,6 +1502,42 @@ PHP
             $flowData->process();
             $this->assertSame([$level, 'Passive'], self::read($flowData), $level);
             $this->assertSame([], $flowData->errors, $level);
+        }
+    }
+
+    /**
+     * Where the response holds humanconfidencesource as null, its null
+     * reason, which names the redemption's status, reaches
+     * HumanConfidenceSource unchanged, HumanConfidence is Medium, and no
+     * status Property is added or named in the call.
+     */
+    public function testTheNullReasonOfTheSourceReachesItUnchangedAndNoStatusPropertyIsAdded(): void
+    {
+        foreach (self::NULL_REASONS as $status => $reason) {
+            $pipeline = $this->pipeline(self::answer([
+                'humanconfidence' => 'Medium',
+                'humanconfidencesource' => null,
+                'humanconfidencesourcenullreason' => $reason,
+            ]));
+            $flowData = $this->process($pipeline);
+            $this->assertSame(['Medium', $reason], self::read($flowData), $status);
+            $this->assertSame([], $flowData->errors, $status);
+            $this->assertSame(
+                ['humanconfidence', 'humanconfidencesource'],
+                array_keys($flowData->get('derived')->asDictionary()),
+                $status
+            );
+            $this->assertSame(
+                'derived.HumanConfidence,derived.HumanConfidenceSource',
+                $this->calls[0]['values'],
+                $status
+            );
+            foreach ($pipeline->flowElements as $element) {
+                $this->assertSame([], array_filter(
+                    array_keys($element->getProperties()),
+                    static fn ($name): bool => stripos((string) $name, 'status') !== false
+                ), $status);
+            }
         }
     }
 

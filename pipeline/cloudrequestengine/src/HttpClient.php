@@ -94,6 +94,9 @@ class HttpClient
         // Without signals, a timeout below one second works too.
         curl_setopt($ch, CURLOPT_NOSIGNAL, true);
         curl_setopt($ch, CURLOPT_TIMEOUT_MS, (int) ceil($this->timeoutSeconds * 1000));
+        // A redirect is answered as it is, and validateResponse() makes it
+        // a failure.
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
         if (!empty($originHeader)) {
             curl_setopt($ch, CURLOPT_HTTPHEADER, [
                 $headerText
@@ -184,10 +187,18 @@ class HttpClient
      */
     private function requestWithStreams(string $type, string $url, ?string $content, string $headerText): string
     {
+        if (strcasecmp($type, 'POST') === 0) {
+            // The body is a form, sent with the Content-Type curl gives it.
+            $headerText .= ($headerText === '' ? '' : "\r\n") .
+                'Content-Type: application/x-www-form-urlencoded';
+        }
         $context = stream_context_create([
             'http' => [
                 'method' => $type,
                 'ignore_errors' => true,
+                // A redirect is answered as it is, and validateResponse()
+                // makes it a failure.
+                'follow_location' => 0,
                 'header' => $headerText,
                 'content' => $content,
                 'timeout' => $this->timeoutSeconds
@@ -271,6 +282,15 @@ class HttpClient
      */
     private function validateResponse(string $cloudResponse, int $httpStatusCode, array $httpResponseHeaders, string $url): void
     {
+        if ($httpStatusCode >= 300 && $httpStatusCode < 400) {
+            // A redirect is a failure. The message names the endpoint and
+            // the status, and nothing from the answer.
+            throw new CloudRequestException(
+                sprintf(Constants::MESSAGE_REDIRECT, self::endpointOf($url), $httpStatusCode),
+                $httpStatusCode
+            );
+        }
+
         $message = null;
         $errors = [];
         $warnings = [];
@@ -311,6 +331,22 @@ class HttpClient
                 array_map([LicenseKey::class, 'maskQuery'], $warnings)
             );
         }
+    }
+
+    /**
+     * The endpoint a URL calls, being the URL without its query or
+     * fragment, and with a Resource Key in the path of a JSON call named
+     * rather than written.
+     */
+    private static function endpointOf(string $url): string
+    {
+        $endpoint = (string) preg_replace('/[?#].*$/s', '', $url);
+
+        return (string) preg_replace(
+            '~/[^/]+\.json$~',
+            '/' . Constants::RESOURCE_KEY_IN_ENDPOINT . '.json',
+            $endpoint
+        );
     }
 
     /**

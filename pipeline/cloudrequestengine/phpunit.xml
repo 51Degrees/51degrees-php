@@ -44,6 +44,7 @@
       <file>tests/KeyFormatTests.php</file>
       <file>tests/HumanConfidenceTransactionsTests.php</file>
       <file>tests/HumanConfidenceRedeemTests.php</file>
+      <file>tests/RedirectTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/CloudRequestTests.php</file>

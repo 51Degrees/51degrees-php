@@ -31,7 +31,8 @@ use fiftyone\pipeline\engines\Engine;
 /**
  * The Element Data of the derived cloud engine where the cloud request
  * failed on a request that carries a sealed Human Confidence result.
- * HumanConfidence and HumanConfidenceSource read as Medium and Active, and
+ * HumanConfidence reads as Medium and HumanConfidenceSource has no value,
+ * with the message that the request failed, and
  * any other property throws as {@see CloudRequestFailedData} does.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed

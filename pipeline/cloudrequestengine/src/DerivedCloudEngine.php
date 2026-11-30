@@ -40,8 +40,8 @@ use fiftyone\pipeline\engines\AspectDataDictionary;
  *
  * Unlike the other cloud engines, it can be added to a Pipeline that has
  * no Cloud Request Engine. It then gives only the two Properties: Medium
- * and Active on a request that carries a sealed result, and no value, with
- * the reason, on any other request.
+ * and no value, with the reason, on a request that carries a sealed
+ * result, and both with no value, with the reason, on any other request.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#when-humanconfidence-arrives-sealed
  */
@@ -112,8 +112,9 @@ class DerivedCloudEngine extends CloudEngine
 
     /**
      * Reads the `derived` member, and on a request that carries a sealed
-     * result gives HumanConfidenceSource Active and HumanConfidence the
-     * redeemed Value, or Medium wherever the sealed result was not
+     * result gives HumanConfidence and HumanConfidenceSource as the
+     * response gives them where it redeemed, or Medium and no value, with
+     * the message for the case, wherever the sealed result was not
      * redeemed. Neither read throws then, even after a failed request.
      *
      * @throws \Exception for a response that can't be read, as any cloud
@@ -140,12 +141,7 @@ class DerivedCloudEngine extends CloudEngine
             // held, and the read adds no error of its own.
         }
 
-        $given = [
-            SealedHumanConfidence::VALUE_PROPERTY =>
-                new AspectPropertyValue(null, $this->redeemedValue($flowData)),
-            SealedHumanConfidence::SOURCE_PROPERTY =>
-                new AspectPropertyValue(null, SealedHumanConfidence::SOURCE),
-        ];
+        $given = $this->redeemed($flowData);
 
         $data = $flowData->tryGet($this->dataKey);
         if ($data instanceof CloudRequestFailedData) {
@@ -168,7 +164,8 @@ class DerivedCloudEngine extends CloudEngine
 
     /**
      * With no Cloud Request Engine nothing is redeemed. A request that
-     * carries a sealed result gives Medium and Active, and any other gives
+     * carries a sealed result gives Medium and no value, with the message
+     * that nothing in the Pipeline redeems it, and any other gives
      * the two Properties with no value and the reason. Neither adds an
      * error.
      *
@@ -177,12 +174,9 @@ class DerivedCloudEngine extends CloudEngine
     private function processWithoutCloudRequestEngine(FlowData $flowData): void
     {
         if (SealedHumanConfidence::in($flowData) !== null) {
-            $given = [
-                SealedHumanConfidence::VALUE_PROPERTY =>
-                    new AspectPropertyValue(null, SealedHumanConfidence::NOT_REDEEMED),
-                SealedHumanConfidence::SOURCE_PROPERTY =>
-                    new AspectPropertyValue(null, SealedHumanConfidence::SOURCE),
-            ];
+            $given = SealedHumanConfidence::notRedeemed(
+                SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS
+            );
         } else {
             $given = [];
             foreach ($this->properties as $key => $property) {
@@ -195,22 +189,45 @@ class DerivedCloudEngine extends CloudEngine
     }
 
     /**
-     * The Value the response gives for the sealed result, or Medium where
-     * the call didn't carry it or the response gives none.
+     * HumanConfidence and HumanConfidenceSource for the sealed result: as
+     * the response gives them where it redeemed, and otherwise Medium and
+     * no value, with the message for the case that applied.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     *
+     * @return array<string, AspectPropertyValue>
      */
-    private function redeemedValue(FlowData $flowData): string
+    private function redeemed(FlowData $flowData): array
     {
         $cloudRequestEngine = self::cloudRequestEngine($flowData->pipeline);
-        $request = $cloudRequestEngine === null
-            ? null
-            : $flowData->tryGet($cloudRequestEngine->dataKey);
-        if (!($request instanceof CloudRequestData) || !$request->sealedResultSent()) {
-            return SealedHumanConfidence::NOT_REDEEMED;
+        if ($cloudRequestEngine === null) {
+            return SealedHumanConfidence::notRedeemed(
+                SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS
+            );
+        }
+        $request = $flowData->tryGet($cloudRequestEngine->dataKey);
+        if (!($request instanceof CloudRequestData)) {
+            // The engine's JSON call, or a call it makes first for the
+            // Evidence keys or Properties, failed. Otherwise the engine has
+            // not run for the Flow Data, so nothing redeems the sealed
+            // result.
+            $failed = isset($flowData->errors[$cloudRequestEngine->dataKey]) ||
+                ($cloudRequestEngine instanceof CloudRequestEngine &&
+                    $cloudRequestEngine->requestMadeFor($flowData));
+
+            return SealedHumanConfidence::notRedeemed(
+                $failed
+                    ? SealedHumanConfidence::MESSAGE_REQUEST_FAILED
+                    : SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS
+            );
+        }
+        if (!$request->sealedResultSent()) {
+            return SealedHumanConfidence::notRedeemed(
+                $request->sealedResultNotSent() ?? SealedHumanConfidence::MESSAGE_NO_TRANSACTION
+            );
         }
 
-        return SealedHumanConfidence::valueFrom(
+        return SealedHumanConfidence::redeemedFrom(
             (string) CloudRequestData::jsonResponseOf($request)
         );
     }

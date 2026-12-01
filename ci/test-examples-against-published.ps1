@@ -123,6 +123,11 @@ function Get-ExampleTestFiles([xml]$Config) {
         Sort-Object -Unique)
 }
 
+# The line PHP prints for a warning, notice, deprecation or fatal error, after
+# the time the built-in web server puts before it.
+$phpMessage = '^(\[[^]]*\] )?(PHP )?(Warning|Notice|Deprecated|Strict Standards|' +
+    'Fatal error|Parse error|Recoverable fatal error):'
+
 $phpVersion = (php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
 Assert-Success 'Reading the PHP version'
 $results = @()
@@ -258,11 +263,25 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
     $report = Join-Path $WorkFolder "$name.xml"
     Push-Location $project
     try {
-        # --verbose prints the reason for each skip.
-        php vendor/bin/phpunit --verbose --log-junit $report
+        # --verbose prints the reason for each skip. The output is kept as
+        # well as shown, for the PHP messages PHPUnit does not handle.
+        php vendor/bin/phpunit --verbose --log-junit $report 2>&1 |
+            Tee-Object -Variable output | Out-Host
         $status = $LASTEXITCODE
     } finally {
         Pop-Location
+    }
+
+    # A warning, notice, deprecation or fatal error that PHP printed rather
+    # than PHPUnit handled, such as one from a PHP a test starts, or one
+    # raised while a test file was compiled, fails the run as well.
+    $messages = @($output | ForEach-Object { "$_" } |
+        Where-Object { $_ -match $phpMessage })
+    if ($messages) {
+        Write-Host ("::error title=PHP messages::The examples of $vendor/$name " +
+            "$($release.Version) printed $($messages.Count) PHP messages that " +
+            'PHPUnit did not handle, which the log above shows.')
+        if ($status -eq 0) { $status = 1 }
     }
     Write-Host '::endgroup::'
 
@@ -272,6 +291,7 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
         Tests    = 0
         Failed   = 0
         Skipped  = 0
+        Messages = $messages.Count
         Status   = $status
     }
     if (Test-Path $report) {
@@ -289,11 +309,12 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
 $summary = @(
     "## Examples against the published packages on PHP $phpVersion"
     ''
-    '| Package | Version | Tests | Passed | Failed | Skipped |'
-    '| --- | --- | --- | --- | --- | --- |'
+    '| Package | Version | Tests | Passed | Failed | Skipped | PHP messages |'
+    '| --- | --- | --- | --- | --- | --- | --- |'
     $results | ForEach-Object {
         "| $($_.Package) | $($_.Version) | $($_.Tests) | " +
-        "$($_.Tests - $_.Failed - $_.Skipped) | $($_.Failed) | $($_.Skipped) |"
+        "$($_.Tests - $_.Failed - $_.Skipped) | $($_.Failed) | $($_.Skipped) | " +
+        "$($_.Messages) |"
     }
 )
 if ($withoutTests) {

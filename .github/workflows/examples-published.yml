@@ -44,7 +44,7 @@ jobs:
       # The whole history, for the release tags the examples are taken from.
       # The submodules hold the C code and the data files, which the
       # published packages do not use.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false

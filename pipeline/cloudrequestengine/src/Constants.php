@@ -179,6 +179,15 @@ class Constants
         'session-id', 'sequence', 'ja4', 'h2',
     ];
 
+    // A page's scripts send their answers as query and cookie values whose
+    // name starts with this, in any letter case. The rest of the name changes
+    // with each script, so the service cannot list it among its evidence
+    // keys. See CloudRequestEvidenceKeyFilter.
+    public const ANSWER_NAME_START = '51d_';
+
+    // The Evidence prefixes the answers arrive under.
+    public const ANSWER_PREFIXES = ['query', 'cookie'];
+
     // The HumanConfidence Values the service gives when it does not seal
     // the Value, with letter case ignored. Any other text that is not
     // blank, Unknown included, is a sealed result. See

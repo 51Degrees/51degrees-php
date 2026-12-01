@@ -234,12 +234,14 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Instance of EvidenceKeyFilter of the evidence keys the cloud service
-     * lists. The keys are asked for when the engine is built. Where that
-     * failed, they are asked for again the first time they are needed,
-     * which is when the first Evidence is set, so that the Evidence the
-     * cloud service uses is kept. A failed request leaves the list empty,
-     * and processInternal reports the failure.
+     * The Evidence the engine accepts, being the evidence keys the cloud
+     * service lists and the page scripts' answers, as
+     * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
+     * them in the cache key. The keys are asked for when the engine is
+     * built. Where that failed, they are asked for again the first time
+     * they are needed, which is when the first Evidence is set, so that the
+     * Evidence the cloud service uses is kept. A failed request leaves the
+     * list empty, and processInternal reports the failure.
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
@@ -251,7 +253,7 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
     }
 
     /**

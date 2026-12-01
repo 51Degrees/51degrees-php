@@ -63,17 +63,15 @@ jobs:
           build device-detection/onpremise/on-premise ''
           build ip-intelligence/on-premise --enable-FiftyOneDegreesIpIntelligenceEngine
 
-      # The free data files come from the asset cache, or, when this run can
-      # read no entry for them, from github.com/51Degrees/data, never the
-      # Distributor. Only the Nightly Pipeline on the default branch saved the
-      # cache before, so the check failed on every day that run did not.
-      - name: Fetch the free data files
+      # The free data files come from the one shared copy that common-ci's
+      # Nightly Shared Assets workflow downloads each day, never from a
+      # download of this run.
+      - name: Restore the free data files
         uses: 51Degrees/common-ci/actions/fetch-assets@main
         with:
           assets: |
             51Degrees-LiteV4.1.hash
             51Degrees-LiteIpiV41.ipi
-          cache: true
 
       - run: ls -lL assets/51Degrees-LiteV4.1.hash assets/51Degrees-LiteIpiV41.ipi
 

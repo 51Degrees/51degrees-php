@@ -340,8 +340,9 @@ class CloudRequestEngine extends Engine
      * service waits for before it makes a 51Did, would be answered from the
      * cache and never reach the service. So a request carrying any of
      * {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any prefix and in any
-     * letter case, bypasses the cache, and every other request is cached as
-     * before.
+     * letter case, bypasses the cache. Any other request is cached unless
+     * its response is made for one visitor, as
+     * {@see CloudRequestEngine::holdsValueForOneRequest()} decides.
      */
     public static function bypassesCache(Evidence $evidence): bool
     {
@@ -357,8 +358,13 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * A response whose JSON has a top-level member named fodid, in any case,
-     * holds a 51Did created for the one request.
+     * Whether a response was made for one visitor, so is neither stored in
+     * the cache nor served from it. That is a response with a top-level
+     * member named fodid, which holds a 51Did, a browserderived member whose
+     * browsertestsjavascript holds the browser tests' script, or a derived
+     * member whose humanconfidence is a sealed result, as
+     * {@see CloudRequestEngine::isSealedHumanConfidence()} decides. Names are
+     * matched in any case.
      */
     protected function holdsValueForOneRequest(ElementData $data): bool
     {
@@ -368,13 +374,53 @@ class CloudRequestEngine extends Engine
             return false;
         }
 
-        foreach (array_keys($json) as $member) {
-            if (strcasecmp((string) $member, 'fodid') === 0) {
+        foreach ($json as $member => $value) {
+            $name = strtolower((string) $member);
+            if ($name === 'fodid') {
                 return true;
+            }
+            if (!is_array($value)) {
+                continue;
+            }
+            foreach ($value as $property => $propertyValue) {
+                $property = strtolower((string) $property);
+                if ($name === 'browserderived'
+                    && $property === 'browsertestsjavascript'
+                    && is_string($propertyValue)
+                    && $propertyValue !== ''
+                ) {
+                    return true;
+                }
+                if ($name === 'derived'
+                    && $property === 'humanconfidence'
+                    && self::isSealedHumanConfidence($propertyValue)
+                ) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether a HumanConfidence Value from a response is a sealed result,
+     * being text that is not blank and is not one of
+     * {@see Constants::HUMAN_CONFIDENCE_VALUES}. The route a call takes
+     * decides whether the service seals the Value, so a sealed result can be
+     * Passive or Active, and HumanConfidenceSource says nothing about it.
+     *
+     * @param mixed $value The derived member's humanconfidence.
+     */
+    public static function isSealedHumanConfidence($value): bool
+    {
+        if (!is_string($value)
+            || in_array($value, Constants::HUMAN_CONFIDENCE_VALUES, true)
+        ) {
+            return false;
+        }
+
+        return preg_match(Constants::BLANK_PATTERN, $value) !== 1;
     }
 
     /**

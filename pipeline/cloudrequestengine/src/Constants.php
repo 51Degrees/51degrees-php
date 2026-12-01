@@ -179,6 +179,19 @@ class Constants
         'session-id', 'sequence', 'ja4', 'h2',
     ];
 
+    // The HumanConfidence Values the service gives when it does not seal
+    // the Value. Any other text that is not blank is a sealed result. See
+    // CloudRequestEngine::isSealedHumanConfidence().
+    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low'];
+
+    // A value that is empty or white space only, as .NET's
+    // Char.IsWhiteSpace decides, which is how the service decides that a
+    // value is blank. Written out so it stays the service's test whatever
+    // Unicode version PCRE moves to.
+    public const BLANK_PATTERN = '/\A[\x{0009}-\x{000D}\x{0020}\x{0085}'
+        . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
+        . '\x{205F}\x{3000}]*\z/u';
+
     // warning message to be shown for conflicted evidences
     public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
 

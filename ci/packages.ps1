@@ -548,14 +548,49 @@ function Invoke-PackageScript {
     }
 }
 
+# Moves a package's test results to the repository's test-results, where
+# common-ci collects them. common-ci compares one performance summary for each
+# configuration, so a summary another package already wrote gets this
+# package's figures added rather than being replaced.
 function Move-TestResults ([string]$RepoName, [string]$Package) {
     $from = Join-Path $RepoName $Package 'test-results'
     if (-not (Test-Path $from)) { return }
     $from = (Resolve-Path $from).Path
     $to = Join-Path $RepoName 'test-results'
     foreach ($file in Get-ChildItem -Recurse -File $from) {
-        $target = Join-Path $to ([IO.Path]::GetRelativePath($from, $file.FullName))
+        $relative = [IO.Path]::GetRelativePath($from, $file.FullName)
+        $target = Join-Path $to $relative
         New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-        Move-Item -Force $file.FullName $target
+        if ((Split-Path $relative -Parent) -eq 'performance-summary' -and
+                $file.Extension -eq '.json' -and
+                (Test-Path -LiteralPath $target -PathType Leaf)) {
+            Add-PerformanceFigures $file.FullName $target
+            Remove-Item -LiteralPath $file.FullName
+        } else {
+            Move-Item -Force $file.FullName $target
+        }
     }
+}
+
+# Adds the HigherIsBetter and LowerIsBetter figures of the summary at $Source
+# to the one at $Destination. A figure already in $Destination fails, because
+# one of the two would be lost.
+function Add-PerformanceFigures ([string]$Source, [string]$Destination) {
+    $from = Get-Content -Raw $Source | ConvertFrom-Json -AsHashtable
+    $into = Get-Content -Raw $Destination | ConvertFrom-Json -AsHashtable
+    foreach ($section in 'HigherIsBetter', 'LowerIsBetter') {
+        if ($null -eq $from[$section]) {
+            continue
+        }
+        if ($null -eq $into[$section]) {
+            $into[$section] = [ordered]@{}
+        }
+        foreach ($metric in $from[$section].Keys) {
+            if ($into[$section].Contains($metric)) {
+                throw "$section.$metric is in both '$Source' and '$Destination'"
+            }
+            $into[$section][$metric] = $from[$section][$metric]
+        }
+    }
+    $into | ConvertTo-Json -Depth 10 | Set-Content $Destination
 }

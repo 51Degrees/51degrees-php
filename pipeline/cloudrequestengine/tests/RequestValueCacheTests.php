@@ -146,9 +146,9 @@ class RequestValueCacheTests extends TestCase
     }
 
     /**
-     * A sealed result is text that is not blank and is not High, Medium or
-     * Low. The route a call takes decides sealing, so a sealed result can
-     * be Passive.
+     * A sealed result is text that is not blank and is not High, Medium,
+     * Low or Unknown in any letter case. The route a call takes decides
+     * sealing, so a sealed result can be Passive.
      */
     public function testASealedPassiveResultIsNotCached()
     {
@@ -178,6 +178,24 @@ class RequestValueCacheTests extends TestCase
         ));
     }
 
+    public function testAnUnknownValueIsCached()
+    {
+        $this->assertSame(1, $this->requestsSent(
+            '{"derived":{"humanconfidence":"Unknown",'
+            . '"humanconfidencesource":"Passive"}}'
+        ));
+    }
+
+    public function testAValueInAnotherLetterCaseIsCached()
+    {
+        $this->assertSame(1, $this->requestsSent(
+            '{"derived":{"humanconfidence":"uNKNOWN"}}'
+        ));
+        $this->assertSame(1, $this->requestsSent(
+            '{"derived":{"humanconfidence":"medium"}}'
+        ));
+    }
+
     public function testANullValueIsCached()
     {
         $this->assertSame(1, $this->requestsSent(
@@ -196,7 +214,10 @@ class RequestValueCacheTests extends TestCase
     public function testAValueOfWhiteSpaceOnlyIsCached()
     {
         $this->assertSame(1, $this->requestsSent(
-            '{"derived":{"humanconfidence":"\u0085 　\t"}}'
+            '{"derived":{"humanconfidence":"' . implode('', array_map(
+                fn ($code) => sprintf('\\u%04x', $code),
+                [0x85, 0xA0, 0x3000, 0x09]
+            )) . '"}}'
         ));
     }
 

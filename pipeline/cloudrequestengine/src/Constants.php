@@ -180,9 +180,9 @@ class Constants
     ];
 
     // The HumanConfidence Values the service gives when it does not seal
-    // the Value. Any other text that is not blank is a sealed result. See
-    // CloudRequestEngine::isSealedHumanConfidence().
-    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low'];
+    // the Value. Any other text that is not blank is a sealed result, with
+    // letter case ignored. See CloudRequestEngine::isSealedHumanConfidence().
+    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low', 'Unknown'];
 
     // A value that is empty or white space only, as .NET's
     // Char.IsWhiteSpace decides, which is how the service decides that a

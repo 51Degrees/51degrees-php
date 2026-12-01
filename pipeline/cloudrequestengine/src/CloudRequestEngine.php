@@ -406,18 +406,22 @@ class CloudRequestEngine extends Engine
     /**
      * Whether a HumanConfidence Value from a response is a sealed result,
      * being text that is not blank and is not one of
-     * {@see Constants::HUMAN_CONFIDENCE_VALUES}. The route a call takes
-     * decides whether the service seals the Value, so a sealed result can be
-     * Passive or Active, and HumanConfidenceSource says nothing about it.
+     * {@see Constants::HUMAN_CONFIDENCE_VALUES} in any letter case. The
+     * route a call takes decides whether the service seals the Value, so a
+     * sealed result can be Passive or Active, and HumanConfidenceSource says
+     * nothing about it.
      *
      * @param mixed $value The derived member's humanconfidence.
      */
     public static function isSealedHumanConfidence($value): bool
     {
-        if (!is_string($value)
-            || in_array($value, Constants::HUMAN_CONFIDENCE_VALUES, true)
-        ) {
+        if (!is_string($value)) {
             return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $published) {
+            if (strcasecmp($value, $published) === 0) {
+                return false;
+            }
         }
 
         return preg_match(Constants::BLANK_PATTERN, $value) !== 1;

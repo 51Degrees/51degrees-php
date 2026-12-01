@@ -28,16 +28,22 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\engines\DataKeyedCache;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A cache that keeps every entry in memory.
+ * A cache that keeps every entry in memory and counts its reads and writes.
  */
 class MemoryResultsCache extends DataKeyedCache
 {
+    /**
+     * The reads and writes made.
+     */
+    public int $calls = 0;
+
     /**
      * @var array<string, mixed>
      */
@@ -45,11 +51,14 @@ class MemoryResultsCache extends DataKeyedCache
 
     public function get($cacheKey)
     {
+        ++$this->calls;
+
         return $this->entries[serialize($cacheKey)] ?? null;
     }
 
     public function set($cacheKey, $value): void
     {
+        ++$this->calls;
         $this->entries[serialize($cacheKey)] = $value;
     }
 }
@@ -57,8 +66,8 @@ class MemoryResultsCache extends DataKeyedCache
 /**
  * A cloud engine takes its results from the Cloud Request Engine and uses
  * no Evidence, so the cache goes on the Cloud Request Engine. A cloud
- * engine refuses a cache, and each request gets the result made for its own
- * Evidence.
+ * engine ignores a cache with one warning, and each request gets the result
+ * made for its own Evidence.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md#configuration-options
  */
@@ -79,38 +88,80 @@ class CloudEngineCacheTests extends TestCase
      */
     private int $dataRequests = 0;
 
-    public function testSetCacheOnACloudEngineIsRefused(): void
+    /**
+     * The messages the Pipeline logged.
+     *
+     * @var array<string>
+     */
+    private array $logged = [];
+
+    /**
+     * Records a message the Pipeline logged.
+     *
+     * @param array<string, string> $log
+     */
+    public function record(array $log): void
     {
-        $engine = self::deviceEngine();
-
-        // The error says where the cache goes.
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('CloudRequestEngine');
-
-        $engine->setCache(new MemoryResultsCache());
+        $this->logged[] = $log['message'];
     }
 
     /**
-     * A cloud engine asked for a cache, whatever it does with the request,
-     * gives each of two requests with different Evidence its own result.
+     * Exactly one message says the cache is ignored, naming the engine and
+     * where the cache goes.
      */
-    public function testDifferentRequestsWithACacheAskedOfTheCloudEngineEachGetTheirOwnResult(): void
+    private function assertOneCacheWarning(): void
+    {
+        $warnings = array_values(array_filter(
+            $this->logged,
+            fn (string $message): bool =>
+                strpos($message, 'ignores the cache') !== false
+        ));
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString(CloudEngine::class, $warnings[0]);
+        $this->assertStringContainsString('CloudRequestEngine', $warnings[0]);
+    }
+
+    /**
+     * A cache given to a cloud engine before it is in a Pipeline is ignored
+     * with one warning, logged when the engine is added to the Pipeline, the
+     * engine never reads from or stores in it, and each request gets its
+     * own result.
+     */
+    public function testACacheGivenBeforeThePipelineIsIgnoredWithOneWarning(): void
     {
         $engine = self::deviceEngine();
+        $cache = new MemoryResultsCache();
 
-        try {
-            $engine->setCache(new MemoryResultsCache());
-        } catch (\Exception $e) {
-            // The refusal is tested above. Either way, each request must
-            // get its own result.
-        }
+        $engine->setCache($cache);
         $pipeline = $this->pipeline($engine, null);
+        $engine->setCache($cache);
 
         $this->assertTrue(self::isMobile($pipeline, self::MOBILE_USER_AGENT));
         $this->assertFalse(
             self::isMobile($pipeline, self::DESKTOP_USER_AGENT),
             'The second request gets the result for its own Evidence.'
         );
+        $this->assertOneCacheWarning();
+        $this->assertSame(0, $cache->calls, 'The cache is never used.');
+    }
+
+    /**
+     * A cache given to a cloud engine already in a Pipeline is ignored with
+     * one warning, logged to that Pipeline, and is never used.
+     */
+    public function testACacheGivenInThePipelineIsIgnoredWithOneWarning(): void
+    {
+        $engine = self::deviceEngine();
+        $pipeline = $this->pipeline($engine, null);
+        $cache = new MemoryResultsCache();
+
+        $engine->setCache($cache);
+        $engine->setCache($cache);
+
+        $this->assertTrue(self::isMobile($pipeline, self::MOBILE_USER_AGENT));
+        $this->assertFalse(self::isMobile($pipeline, self::DESKTOP_USER_AGENT));
+        $this->assertOneCacheWarning();
+        $this->assertSame(0, $cache->calls, 'The cache is never used.');
     }
 
     /**
@@ -181,10 +232,19 @@ class CloudEngineCacheTests extends TestCase
             $cloud->setCache($cache);
         }
 
+        $test = $this;
+        $logger = new class ('trace', ['test' => $test]) extends Logger {
+            public function logInternal(array $log): void
+            {
+                $this->settings['test']->record($log);
+            }
+        };
+
         return (new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
         ]))
+            ->addLogger($logger)
             ->add($cloud)
             ->add($engine)
             ->build();

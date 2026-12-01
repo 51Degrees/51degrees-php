@@ -201,12 +201,12 @@ class Constants
     public const CLOUDREQUESTENGINE_EXCEPTION_MESSAGE =
         'CloudRequestEngine needs to be placed before cloud elements in Pipeline';
 
-    // Refused when a cloud engine is given a cache. The placeholder is the
-    // engine's class.
+    // Logged once when a cloud engine is given a cache, which it ignores.
+    // The placeholder is the engine's class.
     public const MESSAGE_CLOUD_ENGINE_CACHE =
-        "'%s' cannot have a cache, because a cloud engine takes its results " .
-        'from the Cloud Request Engine. Give the cache to the ' .
-        'CloudRequestEngine with setCache instead.';
+        "'%s' ignores the cache it was given, because a cloud engine takes " .
+        'its results from the Cloud Request Engine and has no cache of its ' .
+        'own. Give the cache to the CloudRequestEngine with setCache instead.';
 
     // The timeout of a request to the cloud service unless the
     // timeoutSeconds setting gives one.

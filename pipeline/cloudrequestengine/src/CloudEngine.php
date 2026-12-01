@@ -33,6 +33,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
 use fiftyone\pipeline\engines\CloudEngineBase;
+use fiftyone\pipeline\engines\DataKeyedCache;
 
 /**
  * This is a template for all 51Degrees cloud engines.
@@ -40,7 +41,8 @@ use fiftyone\pipeline\engines\CloudEngineBase;
  *  pipeline before it. It takes that raw JSON response and
  * parses it to extract the device part.
  * It also uses this data to generate a list of properties. It reads no
- * Evidence, so it accepts none.
+ * Evidence, so it accepts none, and it has no cache of its own. The cache
+ * goes on the Cloud Request Engine.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md
  */
@@ -104,6 +106,22 @@ class CloudEngine extends CloudEngineBase
         }
 
         throw new \Exception(Constants::CLOUDREQUESTENGINE_EXCEPTION_MESSAGE);
+    }
+
+    /**
+     * Refused, because this engine uses no Evidence, so a cache would have
+     * no key to tell one request from another. The cache goes on the Cloud
+     * Request Engine instead, which caches the cloud service's responses.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md#configuration-options
+     * @throws \Exception always
+     */
+    public function setCache(DataKeyedCache $cache): void
+    {
+        throw new \Exception(sprintf(
+            Constants::MESSAGE_CLOUD_ENGINE_CACHE,
+            static::class
+        ));
     }
 
     /**

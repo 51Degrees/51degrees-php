@@ -146,9 +146,9 @@ class RequestValueCacheTests extends TestCase
     }
 
     /**
-     * A sealed result is text that is not blank and is not High, Medium,
-     * Low or Unknown in any letter case. The route a call takes decides
-     * sealing, so a sealed result can be Passive.
+     * A sealed result is text that is not blank and is not High, Medium or
+     * Low in any letter case. The route a call takes decides sealing, so a
+     * sealed result can be Passive.
      */
     public function testASealedPassiveResultIsNotCached()
     {
@@ -178,18 +178,25 @@ class RequestValueCacheTests extends TestCase
         ));
     }
 
-    public function testAnUnknownValueIsCached()
+    /**
+     * HumanConfidence's Values are High, Medium and Low, so any other text,
+     * Unknown in any letter case included, is a sealed result.
+     */
+    public function testUnknownIsNotCached()
     {
-        $this->assertSame(1, $this->requestsSent(
+        $this->assertSame(2, $this->requestsSent(
             '{"derived":{"humanconfidence":"Unknown",'
             . '"humanconfidencesource":"Passive"}}'
+        ));
+        $this->assertSame(2, $this->requestsSent(
+            '{"derived":{"humanconfidence":"uNKNOWN"}}'
         ));
     }
 
     public function testAValueInAnotherLetterCaseIsCached()
     {
         $this->assertSame(1, $this->requestsSent(
-            '{"derived":{"humanconfidence":"uNKNOWN"}}'
+            '{"derived":{"humanconfidence":"hIGH"}}'
         ));
         $this->assertSame(1, $this->requestsSent(
             '{"derived":{"humanconfidence":"medium"}}'

@@ -1,7 +1,6 @@
 param (
     [Parameter(Mandatory=$true)]
-    [string]$RepoName,
-    [hashtable]$Keys = @{}
+    [string]$RepoName
 )
 $ErrorActionPreference = 'Stop'
 
@@ -14,5 +13,5 @@ $ErrorActionPreference = 'Stop'
 Write-CheckoutComposer -RepoName $RepoName -Package 'device-detection/cloud' `
     -Pipeline 'core', 'engines', 'cloudrequestengine'
 
-Invoke-PackageScript -RepoName $RepoName -Script run-integration-tests -Parameters @{ Keys = $Keys } `
+Invoke-PackageScript -RepoName $RepoName -Script run-integration-tests `
     -Environment @{ 'device-detection/cloud' = @{ COMPOSER = 'composer.ci.json' } }

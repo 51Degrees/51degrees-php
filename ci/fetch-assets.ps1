@@ -1,12 +1,7 @@
-param (
-    # The prefetch_assets action calls this with the workflow secrets and
-    # nothing else, so every parameter must be optional and named after a
-    # secret.
-    [string]$DeviceDetection,
-    [string]$DeviceDetectionUrl,
-    [string]$CsvUrl,
-    [string]$IpIntelligenceUrl
-)
+# Takes no key or address. common-ci exports _51DEGREES_LICENSE_KEY before
+# this runs, and its steps/fetch-assets.ps1 downloads every licensed file
+# from the Distributor with it, failing with the variable named when it is
+# not set.
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot/packages.ps1"
@@ -16,4 +11,4 @@ $ErrorActionPreference = 'Stop'
 # device detection packages.
 # There is no -RepoName here, and the package scripts take none, so the
 # packages are found from this script's own folder.
-Invoke-PackageScript -RepoName (Resolve-Path "$PSScriptRoot/..").Path -Script fetch-assets -Parameters ([hashtable]$PSBoundParameters)
+Invoke-PackageScript -RepoName (Resolve-Path "$PSScriptRoot/..").Path -Script fetch-assets

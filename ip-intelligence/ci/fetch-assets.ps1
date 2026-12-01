@@ -1,11 +1,6 @@
-param (
-    # The prefetch_assets action calls this with the workflow secrets and nothing
-    # else, so every parameter must be optional and named after a secret. A
-    # mandatory one makes PowerShell prompt and fails the Configure job.
-    [string]$IpIntelligenceUrl,
-    [string]$DeviceDetection,
-    [string]$DeviceDetectionUrl
-)
+# common-ci's step downloads the Enterprise data file from the Distributor
+# with the license key in _51DEGREES_LICENSE_KEY, which it exports before
+# this runs.
 $ErrorActionPreference = 'Stop'
 
 # PreBuild is a job from the nightly-publish-main workflow
@@ -14,12 +9,9 @@ if ($env:GITHUB_JOB -eq "PreBuild") {
     exit 0
 }
 
-$assets = @('51Degrees-LiteIpiV41.ipi')
-if ($IpIntelligenceUrl) {
-    $assets += '51Degrees-EnterpriseIpiV41.ipi'
-}
+$assets = @('51Degrees-LiteIpiV41.ipi', '51Degrees-EnterpriseIpiV41.ipi')
 
-./steps/fetch-assets.ps1 -IpIntelligenceUrl:$IpIntelligenceUrl -Assets $assets
+./steps/fetch-assets.ps1 -Assets $assets
 
 # The tests look for the data file under the repository, but the shared step
 # fetches into ./assets at the workspace root. Link rather than copy - the

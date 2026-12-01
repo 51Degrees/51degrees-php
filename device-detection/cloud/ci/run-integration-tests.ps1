@@ -1,11 +1,13 @@
 param (
     [Parameter(Mandatory=$true)]
-    [string]$RepoName,
-    [Parameter(Mandatory=$true)]
-    [hashtable]$Keys
+    [string]$RepoName
 )
 
-if (!$Keys.TestResourceKey) {
+# The key that carries every property, which the shared workflow exports under
+# its own name before this runs.
+$TestResourceKey = $env:_51DEGREES_RESOURCE_KEY_BESPOKE
+
+if (!$TestResourceKey) {
     Write-Output "::warning file=$($MyInvocation.ScriptName),line=$($MyInvocation.ScriptLineNumber),title=No Resource Key::No resource key was provided, so integration tests will not run."
     return
 } elseif (!(Test-Path $RepoName/tests/51Degrees.csv)) {
@@ -15,11 +17,11 @@ if (!$Keys.TestResourceKey) {
 
 # Resource key environment variables follow the 51Degrees convention, which
 # is that every one of them starts with '_51DEGREES_RESOURCE_KEY'.
-$env:_51DEGREES_RESOURCE_KEY = $Keys.TestResourceKey
-$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_PLATFORM = $Keys.TestResourceKey
-$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_HARDWARE = $Keys.TestResourceKey
-$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_BROWSER = $Keys.TestResourceKey
-$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_NONE = $Keys.TestResourceKey
+$env:_51DEGREES_RESOURCE_KEY = $TestResourceKey
+$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_PLATFORM = $TestResourceKey
+$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_HARDWARE = $TestResourceKey
+$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_BROWSER = $TestResourceKey
+$env:_51DEGREES_RESOURCE_KEY_ACCEPTCH_NONE = $TestResourceKey
 
 ./php/run-integration-tests.ps1 -RepoName $RepoName
 $status = $LASTEXITCODE
@@ -31,7 +33,7 @@ try {
     try {
         composer install --working-dir=..
         $env:PORT = 8096
-        $env:_51DEGREES_RESOURCE_KEY = $Keys.TestResourceKey
+        $env:_51DEGREES_RESOURCE_KEY = $TestResourceKey
         $env:_51DEGREES_CLOUD_ENDPOINT = "https://cloud.51degrees.com/api/v4/"
         $example = php -S "localhost:$env:PORT" cloud/gettingStartedWeb.php 2>&1 &
     } finally { Pop-Location }
@@ -54,7 +56,7 @@ try {
     }
 
     $env:CLOUD_ROOT_URL = "https://cloud.51degrees.com/"
-    $env:PAID_RESOURCE_KEY = $Keys.TestResourceKey
+    $env:PAID_RESOURCE_KEY = $TestResourceKey
     $env:EXAMPLE_URL = "http://localhost:$env:PORT"
     $env:EXAMPLE_LANG = 'php'
     dotnet test selenium-api-tests -c Release --filter TestCategory=Contract

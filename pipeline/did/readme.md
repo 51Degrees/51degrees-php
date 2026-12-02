@@ -380,7 +380,9 @@ takes an HTTP transport callable so tests can run without the network.
 The License Key is the second argument, or `licenseKey:` by name. The
 earlier name `licenceKey:` is still accepted by name, and
 `hasLicenceKey()` still answers as `hasLicenseKey()` does, but both are
-deprecated.
+deprecated and raise an `E_USER_DEPRECATED` warning. Neither the License
+Key nor the resource key appears in the message or body of an exception
+or warning the client raises.
 
 ```php
 use fiftyone\pipeline\did\ContextOutcome;

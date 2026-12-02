@@ -1716,9 +1716,21 @@ class DidClientTest extends TestCase
      */
     public function testTheDeprecatedNameLicenceKeyStillGivesTheLicenseKey(): void
     {
-        $client = $this->clientNamed(['licenceKey' => self::LICENCE]);
+        $client = null;
+        $this->assertSame(
+            ['The licenceKey parameter of DidClient::__construct() is '
+                . 'obsolete. Use licenseKey.'],
+            self::deprecations(function () use (&$client): void {
+                $client = $this->clientNamed(['licenceKey' => self::LICENCE]);
+            })
+        );
         $this->assertTrue($client->hasLicenseKey());
-        $this->assertTrue($client->hasLicenceKey());
+        $this->assertSame(
+            ['DidClient::hasLicenceKey() is obsolete. Use hasLicenseKey().'],
+            self::deprecations(function () use ($client): void {
+                $this->assertTrue($client->hasLicenceKey());
+            })
+        );
         $this->queueJson(200, ['context' => 'unreadable']);
         $client->redeem($this->someId(), 'SEALED', 'TRANSACTION');
         parse_str($this->lastRequest()['body'], $form);
@@ -1728,10 +1740,62 @@ class DidClientTest extends TestCase
     public function testHasLicenceKeyAnswersAsHasLicenseKey(): void
     {
         $this->assertTrue($this->client()->hasLicenseKey());
-        $this->assertTrue($this->client()->hasLicenceKey());
         $this->assertFalse($this->client(null)->hasLicenseKey());
-        $this->assertFalse($this->client(null)->hasLicenceKey());
         $this->assertFalse($this->client('')->hasLicenseKey());
+        $this->assertCount(2, self::deprecations(function (): void {
+            $this->assertTrue($this->client()->hasLicenceKey());
+            $this->assertFalse($this->client(null)->hasLicenceKey());
+        }));
+    }
+
+    /**
+     * Neither the resource key nor the License Key appears in the message
+     * when the cloud cannot be reached, or in a message or body that
+     * carries the cloud's answer.
+     */
+    public function testTheKeysAreHiddenInMessages(): void
+    {
+        $unreachable = new DidClient(
+            self::RESOURCE,
+            self::LICENCE,
+            self::ENDPOINT,
+            static function (string $method, string $url): array {
+                throw new RuntimeException(
+                    "No response from {$url}. Failed to open {$url}."
+                );
+            }
+        );
+        try {
+            $unreachable->publicKeys();
+            $this->fail('Expected a RuntimeException.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getMessage()
+            );
+            $this->assertStringContainsString(
+                'id/key/(hidden)',
+                $exception->getMessage()
+            );
+        }
+
+        $this->queue(400, json_encode([
+            'errors' => ["'" . self::RESOURCE . "' could not be read."],
+        ]));
+        try {
+            $this->client()->publicKeys();
+            $this->fail('Expected a CloudException.');
+        } catch (CloudException $exception) {
+            $this->assertSame(400, $exception->getStatusCode());
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getMessage()
+            );
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getBody()
+            );
+        }
     }
 
     public function testALicenseKeyGivenUnderBothNamesIsRefused(): void

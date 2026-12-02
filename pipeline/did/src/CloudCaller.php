@@ -35,8 +35,8 @@ use Throwable;
  * Sends the requests of {@see DidClient} and {@see HumanConfidenceClient}
  * to the cloud through one transport, which follows no redirect, reads a
  * redeem answer or throws as its status says, and replaces the license
- * key, sealed result and transaction whole in every message and body an
- * exception carries.
+ * key, resource key, sealed result and transaction whole in every message
+ * and body an exception carries.
  *
  * @internal Used by {@see DidClient} and {@see HumanConfidenceClient}.
  */
@@ -46,8 +46,8 @@ final class CloudCaller
     private const TIMEOUT_SECONDS = 30;
 
     /**
-     * Stands in for the whole of each license key, sealed result or
-     * transaction in a message or a body carried by an exception.
+     * Stands in for the whole of each license key, resource key, sealed
+     * result or transaction in a message or a body carried by an exception.
      */
     private const HIDDEN = '(hidden)';
 
@@ -64,7 +64,8 @@ final class CloudCaller
     private array $sentSecrets = [];
 
     /**
-     * The path segments left out of an endpoint a message names.
+     * The path segments, such as a resource key, left out of an endpoint a
+     * message names and hidden wherever else they appear.
      *
      * @var string[]
      */
@@ -81,7 +82,8 @@ final class CloudCaller
      *     `file_get_contents` with a stream context that follows no
      *     redirect.
      * @param string[] $unnamed Path segments, such as a resource key, left
-     *     out of an endpoint a message names.
+     *     out of an endpoint a message names and hidden in every message and
+     *     body an exception carries.
      */
     public function __construct(
         string $endpoint,
@@ -253,7 +255,7 @@ final class CloudCaller
 
     /**
      * The endpoint's URL for a message, being the API base and the path
-     * with no unnamed segment and no query, and the license key hidden.
+     * with no unnamed segment and no query, and the keys hidden.
      */
     private function named(string $path): string
     {
@@ -391,9 +393,10 @@ final class CloudCaller
     }
 
     /**
-     * The text with the license key, if one was given, and the sealed
-     * result and transaction of the redeem call being made, each replaced
-     * whole by {@see CloudCaller::HIDDEN}. Each is replaced as it is, as
+     * The text with the license key, if one was given, the unnamed path
+     * segments such as the resource key, and the sealed result and
+     * transaction of the redeem call being made, each replaced whole by
+     * {@see CloudCaller::HIDDEN}. Each is replaced as it is, as
      * rawurlencode() and urlencode() write it, and as JSON writes it, with
      * and without escaped slashes and Unicode. The longest form is replaced
      * first, so a value that is part of another can't leave the rest of
@@ -401,7 +404,7 @@ final class CloudCaller
      */
     public function hide(string $text): string
     {
-        $values = $this->sentSecrets;
+        $values = [...$this->sentSecrets, ...$this->unnamed];
         if ($this->licenseKey !== null) {
             $values[] = $this->licenseKey;
         }

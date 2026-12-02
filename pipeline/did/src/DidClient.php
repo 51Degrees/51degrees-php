@@ -180,7 +180,7 @@ final class DidClient
      *     Unix timestamp. The default is `time()`.
      * @param string|null $licenceKey Deprecated: use `$licenseKey`. The
      *     earlier name of the License Key, still accepted as a named
-     *     argument.
+     *     argument with an `E_USER_DEPRECATED` warning.
      *
      * @throws InvalidArgumentException when the resource key is empty, or
      *     when a License Key is given as both `licenseKey` and `licenceKey`.
@@ -204,6 +204,13 @@ final class DidClient
         ) {
             throw new InvalidArgumentException(
                 'Give the License Key as licenseKey only.'
+            );
+        }
+        if ($licenceKey !== null && $licenceKey !== '') {
+            trigger_error(
+                'The licenceKey parameter of DidClient::__construct() is '
+                . 'obsolete. Use licenseKey.',
+                E_USER_DEPRECATED
             );
         }
         $licenseKey = ($licenseKey === null || $licenseKey === '')
@@ -288,6 +295,10 @@ final class DidClient
      */
     public function hasLicenceKey(): bool
     {
+        trigger_error(
+            'DidClient::hasLicenceKey() is obsolete. Use hasLicenseKey().',
+            E_USER_DEPRECATED
+        );
         return $this->hasLicenseKey();
     }
 

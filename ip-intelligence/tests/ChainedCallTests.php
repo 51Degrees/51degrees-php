@@ -86,6 +86,42 @@ for ($round = 0; $round < (int) $rounds; ++$round) {
 echo "same\n";
 PHP;
 
+    // Reads a collection's configuration from a configuration nothing else
+    // holds, after configurations made later have had the chance to take
+    // that configuration's memory.
+    private const CONFIG_SCRIPT = <<<'PHP'
+<?php
+$rounds = (int) $argv[1];
+$getters = ['getStrings', 'getComponents', 'getMaps', 'getProperties',
+    'getValues', 'getProfiles', 'getGraphs', 'getProfileGroups',
+    'getProfileOffsets', 'getPropertyTypes', 'getGraph'];
+for ($round = 0; $round < $rounds; ++$round) {
+    foreach ($getters as $getter) {
+        $collection = (function () use ($getter) {
+            $config = new \FiftyOneDegreesIpiConfigIpiSwig();
+            $config->$getter()->setCapacity(12345);
+            return $config->$getter();
+        })();
+        $later = [];
+        for ($i = 0; $i < 8; ++$i) {
+            $other = new \FiftyOneDegreesIpiConfigIpiSwig();
+            $other->$getter()->setCapacity(7);
+            $later[] = $other;
+        }
+        $capacity = $collection->getCapacity();
+        $chained = (new \FiftyOneDegreesIpiConfigIpiSwig())->$getter()
+            ->getConcurrency();
+        if ($capacity !== 12345 || $chained < 1) {
+            echo "{$getter} round {$round}: capacity {$capacity}, concurrency {$chained}\n";
+            exit(1);
+        }
+    }
+}
+$config = new \FiftyOneDegreesIpiConfigIpiSwig();
+$config->getStrings()->setCapacity(99);
+echo $config->getStrings()->getCapacity() === 99 ? "same\n" : "not changed\n";
+PHP;
+
     protected function setUp(): void
     {
         if (!extension_loaded('FiftyOneDegreesIpIntelligenceEngine')) {
@@ -116,6 +152,22 @@ PHP;
         foreach (self::PROPERTIES as $name) {
             $this->assertStringContainsString("{$name}: ", $printed);
         }
+    }
+
+    public function testACollectionConfigurationKeepsItsConfiguration(): void
+    {
+        $script = tempnam(sys_get_temp_dir(), 'config');
+        file_put_contents($script, self::CONFIG_SCRIPT);
+        try {
+            $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) .
+                ' ' . self::ROUNDS . ' 2>&1';
+            exec($command, $lines, $status);
+        } finally {
+            unlink($script);
+        }
+        $printed = implode("\n", $lines);
+        $this->assertSame(0, $status, $printed);
+        $this->assertSame('same', end($lines), $printed);
     }
 
     /**

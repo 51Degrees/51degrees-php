@@ -58,6 +58,31 @@ IPI_RETURN_COPY(WeightedValue< bool >)
 IPI_RETURN_COPY(WeightedValue< int >)
 IPI_RETURN_COPY(WeightedValue< double >)
 
+/*
+ * A collection's configuration, from a getter such as getStrings, is part of
+ * the configuration it comes from, and a change made through it changes that
+ * configuration. So the returned object holds the configuration, which PHP
+ * then frees only after the returned object, as in
+ * (new FiftyOneDegreesIpiConfigIpiSwig())->getStrings()->getCapacity().
+ * The configuration is held in the returned object's own property table,
+ * under a protected name, as the class takes no properties from PHP code.
+ */
+%{
+    static void ipi_hold_owner(zval *result, zval *owner) {
+        if (Z_TYPE_P(result) != IS_OBJECT || Z_TYPE_P(owner) != IS_OBJECT) {
+            return;
+        }
+        HashTable *properties = Z_OBJPROP_P(result);
+        Z_ADDREF_P(owner);
+        zend_hash_str_update(properties, "\0*\0owner", sizeof("\0*\0owner") - 1,
+            owner);
+    }
+%}
+%typemap(out, phptype="SWIGTYPE") const CollectionConfig & {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  ipi_hold_owner($result, ZEND_THIS);
+}
+
 %include "cxx/src/ipi/ipi.i"
 
 /*

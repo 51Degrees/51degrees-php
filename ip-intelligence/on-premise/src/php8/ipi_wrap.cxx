@@ -999,6 +999,17 @@ template <typename T> T SwigValueInit() {
 #endif
 
 
+    static void ipi_hold_owner(zval *result, zval *owner) {
+        if (Z_TYPE_P(result) != IS_OBJECT || Z_TYPE_P(owner) != IS_OBJECT) {
+            return;
+        }
+        HashTable *properties = Z_OBJPROP_P(result);
+        Z_ADDREF_P(owner);
+        zend_hash_str_update(properties, "\0*\0owner", sizeof("\0*\0owner") - 1,
+            owner);
+    }
+
+
 #include "cxx/src/ipi/EngineIpi.hpp"
 
 using namespace FiftyoneDegrees::Common;
@@ -22822,9 +22833,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getStrings) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -22871,9 +22883,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getComponents) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -22920,9 +22933,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getMaps) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -22969,9 +22983,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProperties) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23018,9 +23033,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getValues) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23067,9 +23083,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfiles) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23116,9 +23133,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getGraphs) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23165,9 +23183,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfileGroups) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23214,9 +23233,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfileOffsets) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23263,9 +23283,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getPropertyTypes) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }
@@ -23312,9 +23333,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getGraph) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  
-  SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
-  
+  {
+    SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionConfig, 0);
+    ipi_hold_owner(return_value, ZEND_THIS);
+  }
   fail: SWIGUNUSED;
   return;
 }

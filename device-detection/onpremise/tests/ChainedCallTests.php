@@ -25,7 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\devicedetection\tests;
 
-use fiftyone\pipeline\devicedetection\examples\classes\ExampleUtils;
+use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
 use PHPUnit\Framework\TestCase;
 
 /**

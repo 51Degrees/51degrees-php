@@ -63,37 +63,6 @@ class ElementData
     }
 
     /**
-     * A copy holds copies of the objects set through the data, so a value
-     * changed on one copy never changes another. An Engine's cache stores
-     * and gives out copies.
-     */
-    public function __clone()
-    {
-        $this->properties = self::copyObjects($this->properties);
-    }
-
-    /**
-     * The values given, with each object they hold, in an array at any
-     * depth, replaced by a copy. An object that cannot be copied is kept.
-     *
-     * @param array<mixed> $values
-     * @return array<mixed>
-     */
-    protected static function copyObjects(array $values): array
-    {
-        foreach ($values as $key => $value) {
-            if (is_array($value)) {
-                $values[$key] = self::copyObjects($value);
-            } elseif (is_object($value) &&
-                (new \ReflectionClass($value))->isCloneable()) {
-                $values[$key] = clone $value;
-            }
-        }
-
-        return $values;
-    }
-
-    /**
      * A property set through the data, or else the value of that name.
      *
      * @return mixed

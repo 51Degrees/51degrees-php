@@ -27,7 +27,9 @@ namespace fiftyone\pipeline\engines\tests;
 
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
@@ -91,6 +93,94 @@ class CountingEngine extends Engine
                 'aspects' => [new AspectPropertyValue(null, 'original')],
             ]
         ));
+    }
+}
+
+/**
+ * Data written for earlier releases in ways a copy must not break: a
+ * private __clone, a copyObjects method of its own, and a constructor that
+ * does not call its parent's.
+ */
+class PrivateCloneData extends ElementDataDictionary
+{
+    private function __clone()
+    {
+    }
+}
+
+class OwnCopyObjectsData extends ElementDataDictionary
+{
+    public function copyObjects(): string
+    {
+        return 'own';
+    }
+}
+
+class NoParentConstructorData extends ElementDataDictionary
+{
+    /** @var array<string, mixed> */
+    private array $own;
+
+    public function __construct(FlowElement $flowElement, array $own)
+    {
+        $this->flowElement = $flowElement;
+        $this->own = $own;
+    }
+
+    public function getInternal(string $key)
+    {
+        return $this->own[$key] ?? null;
+    }
+}
+
+/** A value object that frees what it holds when it is destroyed. */
+class HandleValue
+{
+    /** @var resource */
+    public $handle;
+
+    public function __construct()
+    {
+        $this->handle = fopen('php://memory', 'r+');
+    }
+
+    public function __destruct()
+    {
+        fclose($this->handle);
+    }
+}
+
+/**
+ * An Engine whose results are made by the function given, so a test can
+ * give it any kind of data.
+ */
+class ShapedEngine extends Engine
+{
+    public string $dataKey = 'shaped';
+
+    public array $properties = ['value' => ['type' => 'string']];
+
+    public int $processed = 0;
+
+    /** @var callable */
+    private $make;
+
+    public function __construct(callable $make)
+    {
+        parent::__construct();
+        $this->make = $make;
+        $this->setCache(new MemoryKeyedCache());
+    }
+
+    public function getEvidenceKeyFilter(): EvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter(['header.user-agent']);
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        ++$this->processed;
+        $flowData->setElementData(($this->make)($this));
     }
 }
 
@@ -240,6 +330,78 @@ class CacheKeyTests extends TestCase
         foreach ([$first, $second, $third] as $flowData) {
             $flowData->close();
         }
+    }
+
+    /**
+     * Data of a class written for earlier releases, with a private
+     * __clone, a copyObjects method of its own or a constructor that does
+     * not call its parent's, loads and is served from the cache.
+     */
+    public function testDataWrittenForEarlierReleasesIsServedFromTheCache()
+    {
+        $makers = [
+            static fn (Engine $engine) => new PrivateCloneData(
+                $engine,
+                ['value' => new AspectPropertyValue(null, 'original')]
+            ),
+            static fn (Engine $engine) => new OwnCopyObjectsData(
+                $engine,
+                ['value' => new AspectPropertyValue(null, 'original')]
+            ),
+            static fn (Engine $engine) => new NoParentConstructorData(
+                $engine,
+                ['value' => new AspectPropertyValue(null, 'original')]
+            ),
+        ];
+        foreach ($makers as $make) {
+            $engine = new ShapedEngine($make);
+            $pipeline = new Pipeline([$engine], []);
+            $evidence = ['header.user-agent' => 'Agent A'];
+            $first = self::processed($pipeline, $evidence);
+            $second = self::processed($pipeline, $evidence);
+
+            $this->assertSame(1, $engine->processed);
+            $this->assertSame(
+                'original',
+                $second->get('shaped')->get('value')->value
+            );
+            $first->close();
+            $second->close();
+        }
+    }
+
+    /**
+     * An object a value holds is copied for each FlowData, unless it has a
+     * destructor, which may free what the copies would share, and an
+     * object held inside another object is shared, as in earlier releases.
+     */
+    public function testWhichObjectsInAResultAreCopied()
+    {
+        $engine = new ShapedEngine(static fn (Engine $engine) =>
+            new AspectDataDictionary($engine, [
+                'plain' => (object) ['field' => 'original'],
+                'handle' => new HandleValue(),
+                'outer' => (object) [
+                    'inner' => (object) ['field' => 'original'],
+                ],
+            ]));
+        $pipeline = new Pipeline([$engine], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $first->get('shaped')->get('plain')->field = 'first';
+        $first->get('shaped')->get('outer')->inner->field = 'first';
+        $first->close();
+        unset($first);
+
+        $second = self::processed($pipeline, $evidence);
+        $data = $second->get('shaped');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame('original', $data->get('plain')->field);
+        $this->assertSame('first', $data->get('outer')->inner->field);
+        $this->assertIsResource($data->get('handle')->handle);
+        $second->close();
     }
 
     /**

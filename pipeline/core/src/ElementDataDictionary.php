@@ -52,16 +52,6 @@ class ElementDataDictionary extends ElementData
     }
 
     /**
-     * A copy holds copies of the objects its values hold, so a value
-     * changed on one copy never changes another.
-     */
-    public function __clone()
-    {
-        parent::__clone();
-        $this->contents = self::copyObjects($this->contents);
-    }
-
-    /**
      * Get the values contained in the ElementData instance as a dictionary
      * of keys and values.
      *

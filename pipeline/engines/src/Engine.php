@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\engines;
 
 use fiftyone\pipeline\core\ElementData;
+use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 
@@ -90,7 +91,7 @@ class Engine extends FlowElement
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $flowData->setElementData(clone $cached);
+            $flowData->setElementData(self::copyOf($cached));
 
             return true;
         }
@@ -121,9 +122,111 @@ class Engine extends FlowElement
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->cache->set($keys, clone $data);
+                $this->cache->set($keys, self::copyOf($data));
             }
         }
+    }
+
+    /**
+     * A copy of the ElementData for the cache or for one FlowData, so a
+     * value code sets on one copy after processing stays with that copy.
+     * Each object its values hold, at any depth of their arrays, is copied
+     * too, an ElementData such as a profile in a list in the same way. An
+     * object PHP cannot copy, one with a destructor, which may free what
+     * the copies would share, and one whose __clone throws, are shared
+     * between the copies, as in earlier releases, and so is any object
+     * held inside another object, such as an AspectPropertyValue's value.
+     * Data of a class that cannot be copied, such as one with a private
+     * __clone, is shared.
+     *
+     * The copy is made here, not by a method of ElementData, so a subclass
+     * written for earlier releases, with its own __clone or a constructor
+     * that does not call its parent's, loads and works as before.
+     */
+    private static function copyOf(ElementData $data): ElementData
+    {
+        if (!self::cloneable($data)) {
+            return $data;
+        }
+        $copy = clone $data;
+        $copyValues = static fn (array $values): array =>
+            self::copyValues($values);
+        $holders = [
+            ElementData::class => 'properties',
+            ElementDataDictionary::class => 'contents',
+            AspectDataDictionary::class => 'contents',
+        ];
+        foreach ($holders as $class => $name) {
+            if ($copy instanceof $class) {
+                \Closure::bind(
+                    function () use ($name, $copyValues): void {
+                        if (isset($this->$name) && is_array($this->$name)) {
+                            $this->$name = $copyValues($this->$name);
+                        }
+                    },
+                    $copy,
+                    $class
+                )();
+            }
+        }
+
+        return $copy;
+    }
+
+    /**
+     * The values given, with each object they hold, in an array at any
+     * depth, replaced by a copy where {@see Engine::copyOf()} says so.
+     *
+     * @param array<mixed> $values
+     * @return array<mixed>
+     */
+    private static function copyValues(array $values): array
+    {
+        foreach ($values as $key => $value) {
+            if (is_array($value)) {
+                $values[$key] = self::copyValues($value);
+            } elseif ($value instanceof ElementData) {
+                $values[$key] = self::copyOf($value);
+            } elseif (is_object($value) && self::copiable($value)) {
+                try {
+                    $values[$key] = clone $value;
+                } catch (\Throwable $exception) {
+                    // Shared, as the class does not allow a copy.
+                }
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Whether PHP can copy the object, remembered for each class.
+     */
+    private static function cloneable(object $value): bool
+    {
+        static $byClass = [];
+        $class = get_class($value);
+        if (!array_key_exists($class, $byClass)) {
+            $byClass[$class] = (new \ReflectionClass($class))->isCloneable();
+        }
+
+        return $byClass[$class];
+    }
+
+    /**
+     * Whether a value object is copied, being one PHP can copy that has no
+     * destructor, remembered for each class.
+     */
+    private static function copiable(object $value): bool
+    {
+        static $byClass = [];
+        $class = get_class($value);
+        if (!array_key_exists($class, $byClass)) {
+            $byClass[$class] = self::cloneable($value) &&
+                !method_exists($value, '__destruct');
+        }
+
+        return $byClass[$class];
     }
 
     /**

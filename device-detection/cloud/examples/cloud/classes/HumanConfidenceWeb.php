@@ -226,7 +226,9 @@ class HumanConfidenceWeb
     /**
      * Passive: this server asks the cloud for the visitor, with the
      * visitor's headers and IP address, naming the two properties it reads,
-     * and reads the source and the plain level from the answer.
+     * and passes on the source and HumanConfidence from the answer. The
+     * call carries the Resource Key alone, so HumanConfidence is a sealed
+     * result for the page to send back to be redeemed.
      *
      * @return array<string, null|string>
      */
@@ -313,13 +315,15 @@ class HumanConfidenceWeb
 
     /**
      * Redeem: the page sends the sealed value, and this server redeems it
-     * with the License Key. The answer goes back to the page as the cloud
-     * gave it.
+     * with the License Key. The cloud answers a status, being success,
+     * expired, replayed, unreadable or unconfirmed, and HumanConfidence,
+     * which is Medium whenever the status is not success. The answer goes
+     * back to the page as the cloud gave it.
      */
     private function redeem(callable $output)
     {
-        $value = $_POST['value'] ?? '';
-        $fields = ['value' => is_string($value) ? $value : ''];
+        $value = $_POST['sealedResult'] ?? '';
+        $fields = ['sealedResult' => is_string($value) ? $value : ''];
         if ($this->licenseKey !== '') {
             $fields['license'] = $this->licenseKey;
         }

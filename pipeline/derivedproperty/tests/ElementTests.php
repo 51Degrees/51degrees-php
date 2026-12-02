@@ -199,6 +199,71 @@ class ElementTests extends TestCase
         $this->assertSame('no', $flowData->derived->demo->value);
     }
 
+    /**
+     * A source holding a boolean as text, as a data file does, whose typed
+     * read gives false for the text Unknown. The derived property reads the
+     * stored text, so Unknown makes the source absent and the script gives
+     * no value, while True and False are read as booleans.
+     */
+    public function testABooleanIsReadFromTheTextTheSourceStores(): void
+    {
+        $script = "Format: 1\nName: Flag\nVersion: 1.0.0\nOutput:\n" .
+            "  Name: Flag\n  Description: A demonstration.\n  ValueType: string\n" .
+            "  IsList: false\nRules:\n  - When: { Property: src.B, Eq: true }\n" .
+            "    Then: \"yes\"\n  - Else: \"no\"\n";
+        foreach (['Unknown' => null, 'True' => 'yes', 'False' => 'no'] as $stored => $expected) {
+            $source = new class($stored) extends FlowElement {
+                public string $dataKey = 'src';
+
+                public array $properties = ['b' => ['name' => 'B', 'type' => 'Boolean']];
+
+                private string $stored;
+
+                public function __construct(string $stored)
+                {
+                    parent::__construct();
+                    $this->stored = $stored;
+                }
+
+                public function processInternal(FlowData $flowData): void
+                {
+                    $flowData->setElementData(new class($this, $this->stored) extends ElementData {
+                        private string $stored;
+
+                        public function __construct(FlowElement $element, string $stored)
+                        {
+                            parent::__construct($element);
+                            $this->stored = $stored;
+                        }
+
+                        protected function getInternal(string $key)
+                        {
+                            return new AspectPropertyValue(null, $this->stored === 'True');
+                        }
+
+                        public function getValueAsString(string $key): AspectPropertyValue
+                        {
+                            return new AspectPropertyValue(null, $this->stored);
+                        }
+                    });
+                }
+            };
+            $element = (new DerivedPropertyElementBuilder())->addScript('Flag', $script)->build();
+            $flowData = self::process([$source, $element]);
+            $value = $flowData->derived->flag;
+            if ($expected === null) {
+                $this->assertFalse($value->hasValue, $stored);
+                $this->assertStringContainsString(
+                    "'src.B' (held 'Unknown' which cannot be read as",
+                    (string) $value->noValueMessage
+                );
+            } else {
+                $this->assertTrue($value->hasValue, $stored);
+                $this->assertSame($expected, $value->value, $stored);
+            }
+        }
+    }
+
     public function testAListThatIsNotWeightedCannotBeRead(): void
     {
         $flowData = self::process([
@@ -430,7 +495,7 @@ class ElementTests extends TestCase
         $this->assertFalse($metadata['isList']);
         $this->assertTrue($metadata['isPopular']);
         $this->assertSame(
-            ['High', 'Medium', 'Low', 'Unknown'],
+            ['High', 'Medium', 'Low'],
             array_map(fn (array $value) => $value['name'], $metadata['values'])
         );
         $this->assertContains('device.IsCrawler', $metadata['dependencies']);

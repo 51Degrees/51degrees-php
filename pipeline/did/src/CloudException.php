@@ -50,7 +50,11 @@ class CloudException extends RuntimeException
         return $this->statusCode;
     }
 
-    /** The response body exactly as received. */
+    /**
+     * The response body as received, except that {@see DidClient} replaces
+     * the license key, and the sealed result and transaction of a redeem
+     * call, with `(hidden)` wherever the body holds one.
+     */
     public function getBody(): string
     {
         return $this->body;

@@ -234,12 +234,14 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Instance of EvidenceKeyFilter of the evidence keys the cloud service
-     * lists. The keys are asked for when the engine is built. Where that
-     * failed, they are asked for again the first time they are needed,
-     * which is when the first Evidence is set, so that the Evidence the
-     * cloud service uses is kept. A failed request leaves the list empty,
-     * and processInternal reports the failure.
+     * The Evidence the engine accepts, being the evidence keys the cloud
+     * service lists and the page scripts' answers, as
+     * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
+     * them in the cache key. The keys are asked for when the engine is
+     * built. Where that failed, they are asked for again the first time
+     * they are needed, which is when the first Evidence is set, so that the
+     * Evidence the cloud service uses is kept. A failed request leaves the
+     * list empty, and processInternal reports the failure.
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
@@ -251,7 +253,7 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
     }
 
     /**
@@ -311,8 +313,60 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * A response whose JSON has a top-level member named fodid, in any case,
-     * holds a 51Did created for the one request.
+     * Processes as any Engine does, the cache included, except for a
+     * request that {@see CloudRequestEngine::bypassesCache()} says goes to
+     * the cloud service whatever the cache holds. That request is neither
+     * served from the cache nor stored in it.
+     */
+    public function process(FlowData $flowData): void
+    {
+        if (isset($flowData->evidence)
+            && self::bypassesCache($flowData->evidence)
+        ) {
+            $this->processInternal($flowData);
+
+            return;
+        }
+
+        parent::process($flowData);
+    }
+
+    /**
+     * Whether a request goes to the cloud service whatever the cache holds,
+     * and its answer is not stored. The cache key is made from the Evidence
+     * keys the service lists, but the Engine sends every Evidence value. A
+     * page iteration carries the session id and the sequence, and a server
+     * may supply the visitor's JA4 and H2, none of which the service lists.
+     * Two iterations of one page that differ only in those would share a
+     * key, and the later one, which may carry the browser test answers the
+     * service waits for before it makes a 51Did, would be answered from the
+     * cache and never reach the service. So a request carrying any of
+     * {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any prefix and in any
+     * letter case, bypasses the cache. Any other request is cached unless
+     * its response is made for one visitor, as
+     * {@see CloudRequestEngine::holdsValueForOneRequest()} decides.
+     */
+    public static function bypassesCache(Evidence $evidence): bool
+    {
+        foreach (array_keys($evidence->getAllIncludingUnaccepted()) as $key) {
+            $parts = explode('.', (string) $key, 2);
+            $name = strtolower($parts[1] ?? $parts[0]);
+            if (in_array($name, Constants::UNCACHED_EVIDENCE_NAMES, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a response was made for one visitor, so is neither stored in
+     * the cache nor served from it. That is a response with a top-level
+     * member named fodid, which holds a 51Did, a browserderived member whose
+     * browsertestsjavascript holds the browser tests' script, or a derived
+     * member whose humanconfidence is a sealed result, as
+     * {@see CloudRequestEngine::isSealedHumanConfidence()} decides. Names are
+     * matched in any case.
      */
     protected function holdsValueForOneRequest(ElementData $data): bool
     {
@@ -322,13 +376,57 @@ class CloudRequestEngine extends Engine
             return false;
         }
 
-        foreach (array_keys($json) as $member) {
-            if (strcasecmp((string) $member, 'fodid') === 0) {
+        foreach ($json as $member => $value) {
+            $name = strtolower((string) $member);
+            if ($name === 'fodid') {
                 return true;
+            }
+            if (!is_array($value)) {
+                continue;
+            }
+            foreach ($value as $property => $propertyValue) {
+                $property = strtolower((string) $property);
+                if ($name === 'browserderived'
+                    && $property === 'browsertestsjavascript'
+                    && is_string($propertyValue)
+                    && $propertyValue !== ''
+                ) {
+                    return true;
+                }
+                if ($name === 'derived'
+                    && $property === 'humanconfidence'
+                    && self::isSealedHumanConfidence($propertyValue)
+                ) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether a HumanConfidence Value from a response is a sealed result,
+     * being text that is not blank and is not one of
+     * {@see Constants::HUMAN_CONFIDENCE_VALUES} in any letter case. The
+     * route a call takes decides whether the service seals the Value, so a
+     * sealed result can be Passive or Active, and HumanConfidenceSource says
+     * nothing about it.
+     *
+     * @param mixed $value The derived member's humanconfidence.
+     */
+    public static function isSealedHumanConfidence($value): bool
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $published) {
+            if (strcasecmp($value, $published) === 0) {
+                return false;
+            }
+        }
+
+        return preg_match(Constants::BLANK_PATTERN, $value) !== 1;
     }
 
     /**

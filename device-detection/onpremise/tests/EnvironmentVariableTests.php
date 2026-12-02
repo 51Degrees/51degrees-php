@@ -217,7 +217,8 @@ class EnvironmentVariableTests extends TestCase
             [__DIR__ . '/../configuration-tests/testForkSafety.php'],
             [
                 'FIFTYONE_DATA_FILE' => $missing,
-                'FIFTYONE_UA_CSV' => $this->userAgentsFile(),
+                '_51DEGREES_EVIDENCE_YAML' => $this->evidenceFile(),
+                'FIFTYONE_UA_CSV' => 'user-agents.csv',
                 'FIFTYONE_WRAPPER' => 'wrapper.php',
             ],
             ['_51DEGREES_DD_PATH', '_51DEGREES_UA_CSV']
@@ -227,7 +228,7 @@ class EnvironmentVariableTests extends TestCase
         // The data file is not there, so the script stops and names the
         // file it looked for, which is the one the deprecated name gave.
         $this->assertStringContainsString(
-            "data file not found (set _51DEGREES_DD_PATH or pass it as the first argument): '{$missing}'",
+            "data file not found (set _51DEGREES_DD_PATH): '{$missing}'",
             $written
         );
         $this->assertStringContainsString(
@@ -235,7 +236,7 @@ class EnvironmentVariableTests extends TestCase
             $written
         );
         $this->assertStringContainsString(
-            'FIFTYONE_UA_CSV, which is deprecated. _51DEGREES_UA_CSV replaces it',
+            'FIFTYONE_UA_CSV is no longer read. Set _51DEGREES_EVIDENCE_YAML',
             $written
         );
         $this->assertStringContainsString(
@@ -252,27 +253,26 @@ class EnvironmentVariableTests extends TestCase
             [
                 '_51DEGREES_DD_PATH' => $missing,
                 'FIFTYONE_DATA_FILE' => 'missing-under-the-old-name.hash',
-                '_51DEGREES_UA_CSV' => $this->userAgentsFile(),
+                '_51DEGREES_EVIDENCE_YAML' => $this->evidenceFile(),
             ],
-            ['FIFTYONE_UA_CSV', 'FIFTYONE_WRAPPER']
+            ['FIFTYONE_UA_CSV', 'FIFTYONE_WRAPPER', '_51DEGREES_UA_CSV']
         );
         $written = $output . $errors;
 
         $this->assertStringContainsString("'{$missing}'", $written);
         $this->assertStringNotContainsString('deprecated', $written);
+        $this->assertStringNotContainsString('no longer read', $written);
     }
 
     /**
-     * A file of one User-Agent, which the fork-safety script needs before
-     * it looks for the data file.
+     * An evidence file, which the fork-safety script needs before it looks
+     * for the data file. The script stops at the missing data file before
+     * it reads the evidence.
      */
-    private function userAgentsFile(): string
+    private function evidenceFile(): string
     {
-        $file = (string) tempnam(sys_get_temp_dir(), 'user-agents');
-        file_put_contents(
-            $file,
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\n"
-        );
+        $file = (string) tempnam(sys_get_temp_dir(), 'evidence');
+        file_put_contents($file, "header.user-agent: Mozilla/5.0\n");
         $this->written[] = $file;
 
         return $file;

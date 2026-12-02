@@ -101,14 +101,16 @@ class CloudRequestFailedTests extends TestCase
     }
 
     /**
-     * The Element Data of a failed request is not cached, so the next
-     * request asks the cloud service again and gets its values.
+     * A failed request is not cached by the Cloud Request Engine, which
+     * holds the cache, so the next request asks the cloud service again and
+     * the cloud engine gets its values.
      */
     public function testAFailedRequestIsNotCached(): void
     {
         $this->failing = ['data'];
-        [$pipeline, $device] = $this->pipeline(true);
-        $device->setCache(new class () extends DataKeyedCache {
+        [$pipeline] = $this->pipeline(true);
+        $cloud = $pipeline->flowElementsList['cloud-response'];
+        $cloud->setCache(new class () extends DataKeyedCache {
             /** @var array<string, mixed> */
             private array $entries = [];
 

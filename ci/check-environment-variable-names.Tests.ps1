@@ -134,6 +134,29 @@ Describe 'Find-EnvironmentNameProblem' {
     }
 }
 
+Describe 'Test-DeprecatedNameAllowed' {
+
+    It 'allows <Value> in a file that reads it' -ForEach @(
+        @{ Path = 'pipeline/did/src/DidClient.php'; Value = 'FOD_CLOUD_API_URL' }
+        @{ Path = 'location/examples/cloud/classes/Constants.php'; Value = 'resource_key' }
+        @{ Path = 'device-detection/onpremise/examples/onpremise/classes/ExampleUtils.php'
+           Value = '5' + '1DEGREES_DD_PATH' }
+    ) {
+        Test-DeprecatedNameAllowed $Path ([pscustomobject]@{ Value = $Value }) |
+            Should -BeTrue
+    }
+
+    It 'refuses <Value> in <Path>' -ForEach @(
+        @{ Path = 'pipeline/core/src/Pipeline.php'; Value = 'FOD_CLOUD_API_URL' }
+        @{ Path = 'pipeline/did/src/DidClient.php'; Value = 'RESOURCE_KEY' }
+        @{ Path = 'pipeline/did/src/DidClient.php'; Value = 'fod_cloud_api_url' }
+        @{ Path = 'pipeline/did/src/DidClient.php'; Value = '5' + '1DEGREES_IPI_PATH' }
+    ) {
+        Test-DeprecatedNameAllowed $Path ([pscustomobject]@{ Value = $Value }) |
+            Should -BeFalse
+    }
+}
+
 Describe 'Find-WorkflowEnvironmentName' {
 
     It 'finds the names an env: block sets, at any level' {
@@ -200,6 +223,11 @@ Describe 'the check over a repository' {
     It 'reads a file whose name is not ASCII' {
         $name = 'donn' + [char]0xE9 + 'es.php'
         { Invoke-CheckOver $name 'getenv("51DEGREES_DD_PATH");' } |
+            Should -Throw '1 names are read or set*'
+    }
+
+    It 'fails on a deprecated name outside the files that read one' {
+        { Invoke-CheckOver 'pipeline/core/src/A.php' 'getenv(''FOD_CLOUD_API_URL'');' } |
             Should -Throw '1 names are read or set*'
     }
 

@@ -57,7 +57,8 @@ use fiftyone\pipeline\geolocation\GeoLocationPipelineBuilder;
 // Check if there is a resource key in the environment variable and use
 // it if there is one. (This is used for automated testing)
 $resourceKey = EnvironmentVariable::read(
-    Constants::RESOURCE_KEY_VARIABLE
+    Constants::RESOURCE_KEY_VARIABLE,
+    Constants::RESOURCE_KEY_ENV_VAR
 );
 if ($resourceKey === '') {
     $resourceKey = "!!YOUR_RESOURCE_KEY!!";

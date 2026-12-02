@@ -33,6 +33,14 @@ class ExampleUtils
     // is the name the 51Degrees examples in every language read.
     public const DD_PATH_VARIABLE = '_51DEGREES_DD_PATH';
 
+    /**
+     * Environment variable read for the data file when DD_PATH_VARIABLE is
+     * not set or is empty.
+     *
+     * @deprecated use {@see ExampleUtils::DD_PATH_VARIABLE}
+     */
+    public const DATA_FILE_ENV_VAR = '51DEGREES_DD_PATH';
+
     // The php.ini setting naming the data file the extension builds its
     // engine from when PHP starts.
     public const DATA_FILE_SETTING = 'FiftyOneDegreesHashEngine.data_file';
@@ -87,7 +95,8 @@ class ExampleUtils
     public static function useDataFileFromEnv($engine, $logger)
     {
         $path = EnvironmentVariable::read(
-            ExampleUtils::DD_PATH_VARIABLE
+            ExampleUtils::DD_PATH_VARIABLE,
+            ExampleUtils::DATA_FILE_ENV_VAR
         );
         if ($path === '') {
             return;
@@ -320,7 +329,8 @@ class ExampleUtils
         }
 
         $env = EnvironmentVariable::read(
-            ExampleUtils::DD_PATH_VARIABLE
+            ExampleUtils::DD_PATH_VARIABLE,
+            ExampleUtils::DATA_FILE_ENV_VAR
         );
         if ($env !== '') {
             if (!ExampleUtils::downloadMissingDataFile($env)) {
@@ -355,7 +365,8 @@ class ExampleUtils
             return $args[0];
         }
         $env = EnvironmentVariable::read(
-            ExampleUtils::DD_PATH_VARIABLE
+            ExampleUtils::DD_PATH_VARIABLE,
+            ExampleUtils::DATA_FILE_ENV_VAR
         );
 
         return $env !== '' && is_file($env) ? $env : null;

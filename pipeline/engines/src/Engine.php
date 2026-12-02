@@ -137,20 +137,38 @@ class Engine extends FlowElement
      * between the copies, as in earlier releases, and so is any object
      * held inside another object, such as an AspectPropertyValue's value.
      * Data of a class that cannot be copied, such as one with a private
-     * __clone, is shared.
+     * __clone or a __clone that throws, is shared. An object held in more
+     * than one place, or by itself, has one copy, held in each place.
      *
      * The copy is made here, not by a method of ElementData, so a subclass
      * written for earlier releases, with its own __clone or a constructor
      * that does not call its parent's, loads and works as before.
+     *
+     * @param array<int, object> $copies the copy already made of each
+     *   object, by the object's id
      */
-    private static function copyOf(ElementData $data): ElementData
-    {
+    private static function copyOf(
+        ElementData $data,
+        array &$copies = []
+    ): ElementData {
+        $id = spl_object_id($data);
+        if (array_key_exists($id, $copies)) {
+            return $copies[$id];
+        }
+        $copies[$id] = $data;
         if (!self::cloneable($data)) {
             return $data;
         }
-        $copy = clone $data;
-        $copyValues = static fn (array $values): array =>
-            self::copyValues($values);
+        try {
+            $copy = clone $data;
+        } catch (\Throwable $exception) {
+            // Shared, as the class does not allow a copy.
+            return $data;
+        }
+        $copies[$id] = $copy;
+        $copyValues = static function (array $values) use (&$copies): array {
+            return self::copyValues($values, $copies);
+        };
         $holders = [
             ElementData::class => 'properties',
             ElementDataDictionary::class => 'contents',
@@ -178,21 +196,29 @@ class Engine extends FlowElement
      * depth, replaced by a copy where {@see Engine::copyOf()} says so.
      *
      * @param array<mixed> $values
+     * @param array<int, object> $copies as for {@see Engine::copyOf()}
      * @return array<mixed>
      */
-    private static function copyValues(array $values): array
+    private static function copyValues(array $values, array &$copies): array
     {
         foreach ($values as $key => $value) {
             if (is_array($value)) {
-                $values[$key] = self::copyValues($value);
+                $values[$key] = self::copyValues($value, $copies);
             } elseif ($value instanceof ElementData) {
-                $values[$key] = self::copyOf($value);
-            } elseif (is_object($value) && self::copiable($value)) {
-                try {
-                    $values[$key] = clone $value;
-                } catch (\Throwable $exception) {
-                    // Shared, as the class does not allow a copy.
+                $values[$key] = self::copyOf($value, $copies);
+            } elseif (is_object($value)) {
+                $id = spl_object_id($value);
+                if (!array_key_exists($id, $copies)) {
+                    $copies[$id] = $value;
+                    if (self::copiable($value)) {
+                        try {
+                            $copies[$id] = clone $value;
+                        } catch (\Throwable $exception) {
+                            // Shared, as the class does not allow a copy.
+                        }
+                    }
                 }
+                $values[$key] = $copies[$id];
             }
         }
 

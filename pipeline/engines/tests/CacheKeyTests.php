@@ -405,6 +405,40 @@ class CacheKeyTests extends TestCase
     }
 
     /**
+     * Data that holds itself, or holds one object in two places, is copied
+     * once, and the copy holds its own copy in each place.
+     */
+    public function testDataHeldInMoreThanOnePlaceHasOneCopy()
+    {
+        $engine = new ShapedEngine(static function (Engine $engine) {
+            $shared = (object) ['field' => 'original'];
+            $data = new ElementDataDictionary($engine, [
+                'one' => $shared,
+                'two' => [$shared],
+            ]);
+            $data->contents['self'] = $data;
+
+            return $data;
+        });
+        $pipeline = new Pipeline([$engine], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $second = self::processed($pipeline, $evidence);
+        $data = $second->get('shaped');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame($data, $data->get('self'));
+        $this->assertSame($data->get('one'), $data->get('two')[0]);
+        $this->assertNotSame(
+            $first->get('shaped')->get('one'),
+            $data->get('one')
+        );
+        $first->close();
+        $second->close();
+    }
+
+    /**
      * A FlowData from the Pipeline given, processed with the Evidence given
      * and left open.
      *

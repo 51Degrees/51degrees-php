@@ -129,9 +129,10 @@ class CloudRequestEngine extends Engine
      * Without discoveryResults the engine asks the cloud service for its
      * accessible properties and its accepted Evidence keys when it is
      * built. A 4xx answer, such as for a resource key the cloud service
-     * does not accept, is thrown. Any other failure is logged as a warning
-     * once the engine is in a pipeline, and the request is made again when
-     * the engine is first used.
+     * does not accept, is thrown. Any other failure, 429 (Too Many
+     * Requests) included, is logged as a warning once the engine is in a
+     * pipeline, and the request is made again when the engine is first
+     * used.
      *
      * The timeoutSeconds setting is the timeout of each request to the
      * cloud service, 2 seconds unless set. A given httpClient keeps its own
@@ -148,7 +149,7 @@ class CloudRequestEngine extends Engine
      *     httpClient?: \fiftyone\pipeline\cloudrequestengine\HttpClient
      * } $settings
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
-     *   for a 4xx answer to a discovery request
+     *   for a 4xx answer other than 429 to a discovery request
      * @throws \Exception for keys, requested properties or discovery
      *   results the engine cannot be built with
      */
@@ -687,9 +688,10 @@ class CloudRequestEngine extends Engine
      * Asks the cloud service for the accessible properties and the
      * accepted Evidence keys. A 4xx answer is thrown, as the same keys can
      * never succeed. Any other failure, such as a request that could not be
-     * made, a 5xx answer or an answer that could not be read, is logged as
-     * a warning, and the request is made again when the engine is first
-     * used.
+     * made, a 429 or 5xx answer or an answer that could not be read, is
+     * logged as a warning, and the request is made again when the engine is
+     * first used. A 429 says the service is limiting requests for now
+     * (RFC 6585 section 4), so it passes as a 5xx does.
      *
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
      */
@@ -709,8 +711,10 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Throws a 4xx answer to a discovery request, and warns of any other
-     * failure, leaving the request to be made on first use.
+     * Throws a 4xx answer other than 429 to a discovery request, and warns
+     * of any other failure, leaving the request to be made on first use.
+     * The warning shows only the last characters of the resource key, as
+     * the failure's message can hold the address it was sent to.
      *
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
      */
@@ -718,16 +722,26 @@ class CloudRequestEngine extends Engine
     {
         if (
             $failure instanceof CloudRequestException &&
-            $failure->httpStatusCode >= 400 &&
-            $failure->httpStatusCode < 500
+            $failure->httpStatusCode >= Constants::HTTP_CLIENT_ERROR_MIN &&
+            $failure->httpStatusCode < Constants::HTTP_SERVER_ERROR_MIN &&
+            $failure->httpStatusCode !== Constants::HTTP_TOO_MANY_REQUESTS
         ) {
             throw $failure;
+        }
+
+        $message = $failure->getMessage();
+        if ($this->resourceKey !== '') {
+            $message = str_replace(
+                $this->resourceKey,
+                LicenseKey::mask($this->resourceKey),
+                $message
+            );
         }
 
         $this->warn(sprintf(
             Constants::MESSAGE_DISCOVERY_DEFERRED,
             $asked,
-            $failure->getMessage()
+            $message
         ));
     }
 

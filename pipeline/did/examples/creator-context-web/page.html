@@ -429,11 +429,17 @@
   owidPromise.then(function (owid) {
     // 2. Verify from THIS browser, so the cloud observes this live
     // connection. The verdict returns only as an encrypted result.
+    // The transaction goes under its current name and its earlier one,
+    // so a service that reads only the earlier name still binds it.
     return fetch(API + "id/verify-full/" + RESOURCE + "/"
-        + owid + "?challenge=" + CHALLENGE + snippetQuery())
+        + owid + "?transaction=" + CHALLENGE + "&challenge=" + CHALLENGE
+        + snippetQuery())
       .then(asJson)
       .then(function (verified) {
-        if (!verified.result) {
+        // The service gives the sealed result as sealedResult, and as
+        // result for clients written before that name.
+        var sealed = verified.sealedResult || verified.result;
+        if (!sealed) {
           // A deployment holding no context secret answers in the
           // open, so there is nothing to redeem and both answers
           // are already here.
@@ -451,8 +457,8 @@
         // 3. Redeem on OUR server, which adds the licence key the
         // browser never sees.
         return fetch("/redeem?51did=" + owid
-            + "&result=" + encodeURIComponent(verified.result)
-            + "&challenge=" + CHALLENGE)
+            + "&sealedResult=" + encodeURIComponent(sealed)
+            + "&transaction=" + CHALLENGE)
           .then(asJson)
           .then(function (redeemed) {
             // The signature outcome comes out of the seal with the

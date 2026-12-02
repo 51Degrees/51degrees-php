@@ -217,8 +217,8 @@ if ($path === '/redeem') {
             : 'invalid';
         $redeemed = $client->redeem(
             $fodId,
-            $_GET['result'] ?? '',
-            $_GET['challenge'] ?? ''
+            sealedResult: $_GET['sealedResult'] ?? '',
+            transaction: $_GET['transaction'] ?? ''
         );
     } catch (NotSupportedException $error) {
         // The host answering does not offer the creator context at all,

@@ -704,8 +704,8 @@ class CloudRequestEngine extends Engine
 
     /**
      * Asks the cloud service for the accessible properties and the
-     * accepted Evidence keys. A 4xx answer is thrown, as the same keys can
-     * never succeed. Any other failure, such as a request that could not be
+     * accepted Evidence keys. A 4xx answer other than 429 is thrown, as the
+     * same keys can never succeed. Any other failure, such as a request that could not be
      * made, a 429 or 5xx answer or an answer that could not be read, is
      * logged as a warning, and the request is made again when the engine is
      * first used. A 429 says the service is limiting requests for now

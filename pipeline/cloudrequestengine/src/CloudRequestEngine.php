@@ -88,6 +88,10 @@ class CloudRequestEngine extends Engine
     // Set once a read by the Property's deprecated name has been logged.
     private bool $deprecatedPropertyReported = false;
 
+    // Set while the base URL came from the deprecated environment
+    // variable and that has yet to be logged.
+    private bool $oldEndPointVariableToReport = false;
+
     /**
      * @var array<string>
      */
@@ -119,8 +123,9 @@ class CloudRequestEngine extends Engine
      *    service adds them to the properties the resource key carries.
      * 2) a cloudEndPoint, the address of the cloud service. When it is
      *    blank, the _51DEGREES_CLOUD_ENDPOINT environment variable is
-     *    used, and when that is blank too, the default address. Blank
-     *    means unset, empty or only whitespace.
+     *    used, then the deprecated FOD_CLOUD_API_URL with a warning, and
+     *    when both are blank, the default address. Blank means unset,
+     *    empty or only whitespace.
      * 3) a cloudRequestOrigin to use when sending requests to cloud.
      * 4) discoveryResults, what getDiscoveryResults() gave after an earlier
      *    build with the same keys and cloudEndPoint, so that the engine
@@ -159,7 +164,10 @@ class CloudRequestEngine extends Engine
         $this->requestedProperties = self::propertyNames($settings['requestedProperties'] ?? null);
         $this->refuseInvalidCredentials();
 
-        $this->baseURL = self::cloudAddress($settings['cloudEndPoint'] ?? null);
+        $this->baseURL = self::cloudAddress(
+            $settings['cloudEndPoint'] ?? null,
+            $this->oldEndPointVariableToReport
+        );
 
         $this->httpClient = $settings['httpClient'] ?? new HttpClient();
         $timeoutSeconds = self::timeoutSetting($settings['timeoutSeconds'] ?? null);
@@ -179,12 +187,22 @@ class CloudRequestEngine extends Engine
 
     /**
      * Logs, as warnings through the logger of the first pipeline the
-     * engine is added to, anything the engine had to warn about while it
-     * was built. Each engine logs these once, so a site that
+     * engine is added to, that the base URL came from the deprecated
+     * environment variable, and anything the engine had to warn about
+     * while it was built. Each engine logs these once, so a site that
      * builds its pipeline in every request logs them in every request.
      */
     public function onRegistration(Pipeline $pipeline): void
     {
+        if ($this->oldEndPointVariableToReport) {
+            $this->oldEndPointVariableToReport = false;
+            $pipeline->log('warning', sprintf(
+                Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED,
+                Constants::FOD_CLOUD_API_URL,
+                Constants::CLOUD_ENDPOINT_VARIABLE
+            ));
+        }
+
         $warnings = $this->pendingWarnings;
         $this->pendingWarnings = [];
         foreach ($warnings as $warning) {
@@ -908,17 +926,24 @@ class CloudRequestEngine extends Engine
     /**
      * The address of the cloud service, ending with a slash. The
      * cloudEndPoint setting comes first, then the
-     * _51DEGREES_CLOUD_ENDPOINT environment variable, then the default.
-     * A value that is absent, empty or only whitespace counts as blank and
-     * passes to the next, and any other value is used as given.
+     * _51DEGREES_CLOUD_ENDPOINT environment variable, then the deprecated
+     * FOD_CLOUD_API_URL, then the default. A value that is absent, empty or
+     * only whitespace counts as blank and passes to the next, and any other
+     * value is used as given.
      *
      * @param string|null $setting The cloudEndPoint setting
+     * @param bool $fromOldVariable Set when the address came from the
+     *   deprecated variable, so its use can be reported
      */
-    private static function cloudAddress(?string $setting): string
+    private static function cloudAddress(?string $setting, bool &$fromOldVariable): string
     {
         $address = $setting ?? '';
         if (trim($address) === '') {
             $address = (string) getenv(Constants::CLOUD_ENDPOINT_VARIABLE);
+        }
+        if (trim($address) === '') {
+            $address = (string) getenv(Constants::FOD_CLOUD_API_URL);
+            $fromOldVariable = trim($address) !== '';
         }
         if (trim($address) === '') {
             $address = Constants::BASE_URL_DEFAULT;

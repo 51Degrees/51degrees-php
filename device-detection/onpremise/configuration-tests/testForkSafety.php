@@ -67,6 +67,9 @@
  * Without the evidence file the test refuses to run, with exit code 2, as
  * for a missing data file, because a few User-Agents do not always show the
  * streaming profile's wrong results, so the outcome would come and go.
+ *
+ * The names these replaced are still read, as deprecated names, when the
+ * variable is not set.
  */
 
 require_once __DIR__ . '/../tests/classes/EvidenceRecords.php';
@@ -92,7 +95,42 @@ function fail(string $message, int $code = 2): void
     exit($code);
 }
 
-$dataFile = (string) getenv('_51DEGREES_DD_PATH');
+/**
+ * The value of an environment variable, read by its name and, when that is
+ * not set or is empty, by the deprecated name it replaced, whose use is
+ * reported on standard error.
+ */
+function readVariable(string $name, string $deprecated): string
+{
+    $value = (string) getenv($name);
+    if ($value !== '') {
+        return $value;
+    }
+
+    $value = (string) getenv($deprecated);
+    if ($value !== '') {
+        fwrite(STDERR, "A value was read from the environment variable {$deprecated}, " .
+            "which is deprecated. {$name} replaces it, so set that to the same value.\n");
+    }
+
+    return $value;
+}
+
+// The User-Agents now come from an evidence file, so a list of User-Agents
+// is not read, and no wrapper file is loaded, as the extension defines the
+// engine classes itself.
+foreach (['FIFTYONE_UA_CSV', '_51DEGREES_UA_CSV'] as $unread) {
+    if ((string) getenv($unread) !== '') {
+        fwrite(STDERR, "The environment variable {$unread} is no longer read. " .
+            "Set _51DEGREES_EVIDENCE_YAML to a YAML evidence file instead.\n");
+    }
+}
+if ((string) getenv('FIFTYONE_WRAPPER') !== '') {
+    fwrite(STDERR, 'The environment variable FIFTYONE_WRAPPER is deprecated and ' .
+        "nothing replaces it. No wrapper file is loaded, so stop setting it.\n");
+}
+
+$dataFile = readVariable('_51DEGREES_DD_PATH', 'FIFTYONE_DATA_FILE');
 $evidenceFile = (string) getenv('_51DEGREES_EVIDENCE_YAML');
 if ($evidenceFile === '' || !is_file($evidenceFile)) {
     fail("evidence file not found (set _51DEGREES_EVIDENCE_YAML): '{$evidenceFile}'");

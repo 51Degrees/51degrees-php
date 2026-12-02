@@ -197,7 +197,8 @@ class IpIntelligenceCloudTests extends TestCase
             'timeoutSeconds' => self::CLOUD_TIMEOUT_SECONDS
         ];
         $endPoint = EnvironmentVariable::read(
-            CloudConstants::CLOUD_ENDPOINT_VARIABLE
+            CloudConstants::CLOUD_ENDPOINT_VARIABLE,
+            CloudConstants::FOD_CLOUD_API_URL
         );
         if ($endPoint) {
             $settings['cloudEndPoint'] = $endPoint;

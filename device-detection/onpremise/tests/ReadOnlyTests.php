@@ -30,12 +30,13 @@ use fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of DeviceDetectionOnPremise is read only once it has
- * finished. Its values read from the native results are not writes.
+ * A write to the ElementData of DeviceDetectionOnPremise once it has
+ * finished is kept, with a warning. Its values read from the native
+ * results are not writes.
  */
 class ReadOnlyTests extends TestCase
 {
-    public function testDeviceDetectionOnPremiseElementDataIsReadOnlyOnceProcessed(): void
+    public function testDeviceDetectionOnPremiseElementDataKeepsAWriteOnceProcessed(): void
     {
         $pipeline = (new PipelineBuilder())->add(new DeviceDetectionOnPremise())->build();
         try {
@@ -45,8 +46,8 @@ class ReadOnlyTests extends TestCase
                 $flowData->process();
 
                 $this->assertNotNull($flowData->device->ismobile);
-                $this->expectExceptionMessage('has finished processing');
                 $flowData->device->probe = 1;
+                $this->assertSame(1, $flowData->device->probe);
             } finally {
                 $flowData->close();
             }

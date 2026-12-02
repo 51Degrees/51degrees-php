@@ -79,55 +79,54 @@ class WritingElement extends FlowElement
 }
 
 /**
- * A FlowData is read only once processing has finished, so adding Evidence,
- * ElementData or an error to it then throws, and so does processing it
- * again. ElementData is written only by the FlowElements that write it,
- * while they process, so a write through it once they have finished throws.
+ * Adding Evidence, ElementData or an error to a FlowData once processing
+ * has finished still takes effect, with one warning for each kind of write,
+ * and processing it again throws. ElementData is meant to be written only
+ * by the FlowElements that write it, while they process, so a write
+ * through it once they have finished is kept with one warning for each
+ * class and name.
  */
 class FinishedWritesTests extends TestCase
 {
-    private const FINISHED = 'the FlowData has finished processing';
-    private const ELEMENT_FINISHED = 'has finished processing';
+    private const FINISHED = 'has finished processing';
 
-    public function testAddingEvidenceToAFinishedFlowDataThrows(): void
+    public function testAddingEvidenceToAFinishedFlowDataIsKeptWithAWarning(): void
     {
-        $flowData = self::pipeline([new AddingElement('first')])->createFlowData();
+        $logger = self::keepingLogger();
+        $flowData = self::pipeline([new AddingElement('first')], $logger)->createFlowData();
         $flowData->evidence->set('header.user-agent', 'before');
         $flowData->process();
 
-        foreach ([
-            function () use ($flowData) {
-                $flowData->evidence->set('header.user-agent', 'after');
-            },
-            function () use ($flowData) {
-                $flowData->evidence->setArray(['header.user-agent' => 'after']);
-            },
-        ] as $write) {
-            try {
-                $write();
-                $this->fail('Adding evidence after processing did not throw.');
-            } catch (\Exception $e) {
-                $this->assertStringContainsString(self::FINISHED, $e->getMessage());
-            }
-        }
-        $this->assertSame('before', $flowData->evidence->get('header.user-agent'));
+        $flowData->evidence->set('header.user-agent', 'after');
+        $this->assertSame('after', $flowData->evidence->get('header.user-agent'));
+        $flowData->evidence->setArray(['header.user-agent' => 'again']);
+        $this->assertSame('again', $flowData->evidence->get('header.user-agent'));
+
+        $this->assertCount(1, self::warnings($logger));
     }
 
-    public function testAddingElementDataToAFinishedFlowDataThrows(): void
+    public function testAddingElementDataToAFinishedFlowDataIsKeptWithAWarning(): void
     {
+        $logger = self::keepingLogger();
         $element = new AddingElement('first');
-        $flowData = self::processed([$element]);
+        $flowData = self::processed([$element], $logger);
 
-        $this->expectExceptionMessage(self::FINISHED);
-        $flowData->setElementData(new ElementDataDictionary($element, []));
+        $added = new ElementDataDictionary(new AddingElement('late'), []);
+        $flowData->setElementData($added);
+
+        $this->assertSame($added, $flowData->get('late'));
+        $this->assertCount(1, self::warnings($logger));
     }
 
-    public function testAddingAnErrorToAFinishedFlowDataThrows(): void
+    public function testAddingAnErrorToAFinishedFlowDataIsKeptWithAWarning(): void
     {
-        $flowData = self::processed([new AddingElement('first')]);
+        $logger = self::keepingLogger();
+        $flowData = self::processed([new AddingElement('first')], $logger);
 
-        $this->expectExceptionMessage(self::FINISHED);
         $flowData->setError('first', new \Exception('late'));
+
+        $this->assertSame('late', $flowData->errors['first']->getMessage());
+        $this->assertCount(1, self::warnings($logger));
     }
 
     public function testAFinishedFlowDataIsNotProcessedAgain(): void
@@ -138,169 +137,149 @@ class FinishedWritesTests extends TestCase
         $flowData->process();
     }
 
-    public function testElementDataThrowsOnAWriteOnceItsFlowElementHasFinished(): void
+    public function testElementDataKeepsAWriteOnceItsFlowElementHasFinished(): void
     {
-        $flowData = self::processed([new AddingElement('first')]);
+        $logger = self::keepingLogger();
+        $flowData = self::processed([new AddingElement('first')], $logger);
 
-        $this->expectExceptionMessage(self::ELEMENT_FINISHED);
         $flowData->get('first')->written = 'after';
+
+        $this->assertSame('after', $flowData->get('first')->written);
+        $this->assertCount(1, self::warnings($logger));
+        $this->assertStringContainsString("'written'", self::warnings($logger)[0]);
     }
 
-    public function testAWriteByALaterFlowElementIsThatElementsError(): void
+    public function testAWriteByALaterFlowElementIsKeptWithAWarning(): void
     {
+        $logger = self::keepingLogger();
         $flowData = self::processed([
             new AddingElement('first'),
             new WritingElement('later', 'first'),
-        ]);
+        ], $logger);
 
-        $this->assertSame(['later'], array_keys($flowData->errors));
-        $this->assertStringContainsString(
-            self::ELEMENT_FINISHED,
-            $flowData->errors['later']->getMessage()
-        );
+        $this->assertSame([], $flowData->errors);
+        $this->assertSame('later', $flowData->get('first')->written);
+        $this->assertCount(1, self::warnings($logger));
     }
 
     public function testFlowElementsThatShareAKeyEachWriteItInTurn(): void
     {
+        $logger = self::keepingLogger();
         $flowData = self::processed([
             new AddingElement('shared'),
             new WritingElement('shared', 'shared'),
-        ]);
+        ], $logger);
 
         $this->assertSame([], $flowData->errors);
         $this->assertSame('shared', $flowData->get('shared')->written);
+        $this->assertSame([], self::warnings($logger));
     }
 
-    public function testElementDataTheCallerAddsThrowsOnceProcessingHasFinished(): void
+    public function testElementDataTheCallerAddsKeepsAWriteOnceProcessingHasFinished(): void
     {
+        $logger = self::keepingLogger();
         $caller = new AddingElement('caller');
-        $flowData = self::pipeline([new AddingElement('first')])->createFlowData();
+        $flowData = self::pipeline([new AddingElement('first')], $logger)->createFlowData();
         $data = new ElementDataDictionary($caller, []);
         $flowData->setElementData($data);
         $data->before = true;
         $flowData->process();
 
-        $this->expectExceptionMessage(self::ELEMENT_FINISHED);
         $data->after = true;
+
+        $this->assertTrue($data->after);
     }
 
-    public function testElementDataThrowsOnASecondWriteToAPropertyOnceFinished(): void
+    public function testASecondWriteToAPropertyOnceFinishedIsKeptWithOneWarning(): void
     {
+        $logger = self::keepingLogger();
         $flowData = self::processed([
             new AddingElement('shared'),
             new WritingElement('shared', 'shared'),
-        ]);
+        ], $logger);
 
-        $this->assertWriteThrows(function () use ($flowData) {
-            $flowData->get('shared')->written = 'after';
-        }, self::ELEMENT_FINISHED);
-        $this->assertSame('shared', $flowData->get('shared')->written);
+        $flowData->get('shared')->written = 'after';
+        $flowData->get('shared')->written = 'again';
+
+        $this->assertSame('again', $flowData->get('shared')->written);
+        $this->assertCount(1, self::warnings($logger));
     }
 
-    public function testSettingTheDataArrayOfAFinishedFlowDataThrows(): void
+    public function testSettingTheDataArrayOfAFinishedFlowDataIsKept(): void
     {
         $element = new AddingElement('first');
         $flowData = self::processed([$element]);
 
-        $this->assertWriteThrows(function () use ($flowData, $element) {
-            $flowData->data = ['other' => new ElementDataDictionary($element, [])];
-        }, self::FINISHED);
-        $this->assertSame(['first'], array_keys($flowData->data));
+        $flowData->data = ['other' => new ElementDataDictionary($element, [])];
+
+        $this->assertSame(['other'], array_keys($flowData->data));
     }
 
-    public function testSettingTheErrorsOfAFinishedFlowDataThrows(): void
+    public function testTheErrorsOfAFinishedFlowDataCanBeSet(): void
     {
         $flowData = self::processed([new AddingElement('first')]);
 
-        $this->assertWriteThrows(function () use ($flowData) {
-            $flowData->errors = ['late' => new \Exception('late')];
-        }, self::FINISHED);
-        $this->assertSame([], $flowData->errors);
+        $flowData->errors = ['late' => new \Exception('late')];
+        $flowData->errors['later'] = new \Exception('later');
+
+        $this->assertSame(['late', 'later'], array_keys($flowData->errors));
     }
 
-    public function testChangingAnErrorOfAFinishedFlowDataHasNoEffect(): void
+    public function testTheContentsOfFinishedElementDataCanBeSet(): void
     {
         $flowData = self::processed([new AddingElement('first')]);
 
-        $notices = self::notices(function () use ($flowData) {
-            $flowData->errors['late'] = new \Exception('late');
-        });
-        $this->assertSame([], $flowData->errors);
-        $this->assertCount(1, $notices);
-        $this->assertStringContainsString('has no effect', $notices[0]);
-    }
+        $flowData->get('first')->contents['value'] = 'changed';
+        $this->assertSame(['value' => 'changed'], $flowData->get('first')->contents);
 
-    public function testSettingTheContentsOfFinishedElementDataThrows(): void
-    {
-        $flowData = self::processed([new AddingElement('first')]);
-
-        $this->assertWriteThrows(function () use ($flowData) {
-            $flowData->get('first')->contents = ['value' => 'after'];
-        }, self::ELEMENT_FINISHED);
-        $this->assertSame(['value' => 'first'], $flowData->get('first')->contents);
-    }
-
-    public function testChangingAValueInTheContentsOfFinishedElementDataHasNoEffect(): void
-    {
-        $flowData = self::processed([new AddingElement('first')]);
-
-        $notices = self::notices(function () use ($flowData) {
-            $flowData->get('first')->contents['value'] = 'after';
-        });
-        $this->assertSame(['value' => 'first'], $flowData->get('first')->contents);
-        $this->assertCount(1, $notices);
-        $this->assertStringContainsString('has no effect', $notices[0]);
+        $flowData->get('first')->contents = ['value' => 'after'];
+        $this->assertSame(['value' => 'after'], $flowData->get('first')->contents);
     }
 
     /**
-     * Expects the write to throw an exception whose message holds the text.
-     */
-    private function assertWriteThrows(callable $write, string $message): void
-    {
-        $thrown = null;
-        try {
-            $write();
-        } catch (\Exception $e) {
-            $thrown = $e;
-        }
-        $this->assertNotNull($thrown, 'The write did not throw.');
-        $this->assertStringContainsString($message, $thrown->getMessage());
-    }
-
-    /**
-     * The messages of the notices and warnings PHP raises while the action
-     * runs.
+     * The warnings the logger kept about a write once processing finished.
      *
      * @return array<int, string>
      */
-    private static function notices(callable $action): array
+    private static function warnings(Logger $logger): array
     {
-        $messages = [];
-        set_error_handler(function (int $level, string $message) use (&$messages) {
-            $messages[] = $message;
-
-            return true;
-        });
-        try {
-            $action();
-        } finally {
-            restore_error_handler();
-        }
-
-        return $messages;
+        return array_values(array_filter(
+            $logger->warnings,
+            function (string $message) {
+                return strpos($message, self::FINISHED) !== false;
+            }
+        ));
     }
 
-    private static function pipeline(array $elements): Pipeline
+    /**
+     * A logger that keeps the message of every warning.
+     */
+    private static function keepingLogger(): Logger
+    {
+        return new class ('warning') extends Logger {
+            /** @var array<string> */
+            public array $warnings = [];
+
+            public function logInternal(array $log): void
+            {
+                if ($log['level'] === 'warning') {
+                    $this->warnings[] = $log['message'];
+                }
+            }
+        };
+    }
+
+    private static function pipeline(array $elements, ?Logger $logger = null): Pipeline
     {
         return new Pipeline($elements, [
-            'logger' => new Logger(null),
+            'logger' => $logger ?? new Logger(null),
             'suppressProcessExceptions' => true,
         ]);
     }
 
-    private static function processed(array $elements): FlowData
+    private static function processed(array $elements, ?Logger $logger = null): FlowData
     {
-        $flowData = self::pipeline($elements)->createFlowData();
+        $flowData = self::pipeline($elements, $logger)->createFlowData();
         $flowData->process();
 
         return $flowData;

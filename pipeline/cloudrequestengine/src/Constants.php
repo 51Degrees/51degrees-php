@@ -171,6 +171,36 @@ class Constants
         'resource', 'license', 'licence', 'values',
     ];
 
+    // Evidence names, under any prefix, that belong to one visitor. A
+    // request carrying one goes to the service whatever the cache holds, and
+    // its response is not stored. See CloudRequestEngine::bypassesCache().
+    public const UNCACHED_EVIDENCE_NAMES = [
+        'session-id', 'sequence', 'ja4', 'h2',
+    ];
+
+    // A page's scripts send their answers as query and cookie values whose
+    // name starts with this, in any letter case. The rest of the name changes
+    // with each script, so the service's list of evidence keys cannot hold
+    // every one. See CloudRequestEvidenceKeyFilter.
+    public const ANSWER_NAME_START = '51d_';
+
+    // The Evidence prefixes the answers arrive under.
+    public const ANSWER_PREFIXES = ['query', 'cookie'];
+
+    // The HumanConfidence Values the service gives when it does not seal
+    // the Value, with letter case ignored. Any other text that is not
+    // blank, Unknown included, is a sealed result. See
+    // CloudRequestEngine::isSealedHumanConfidence().
+    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low'];
+
+    // A value that is empty or white space only, as .NET's
+    // Char.IsWhiteSpace decides, which is how the service decides that a
+    // value is blank. Written out so it stays the service's test whatever
+    // Unicode version PCRE moves to.
+    public const BLANK_PATTERN = '/\A[\x{0009}-\x{000D}\x{0020}\x{0085}'
+        . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
+        . '\x{205F}\x{3000}]*\z/u';
+
     // warning message to be shown for conflicted evidences
     public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
 

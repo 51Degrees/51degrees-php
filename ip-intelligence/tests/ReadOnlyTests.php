@@ -35,13 +35,14 @@ use fiftyone\pipeline\ipintelligence\translation\CountryCodeTranslationEngine;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of IpIntelligenceCloud, CountryCodeTranslationEngine and
- * CountriesTranslationEngine is read only once each has finished. The
- * on-premise engine's test is ReadOnlyOnPremiseTests.
+ * A write to the ElementData of IpIntelligenceCloud,
+ * CountryCodeTranslationEngine and CountriesTranslationEngine once each has
+ * finished is kept, with a warning. The on-premise engine's test is
+ * ReadOnlyOnPremiseTests.
  */
 class ReadOnlyTests extends TestCase
 {
-    public function testIpIntelligenceCloudElementDataIsReadOnlyOnceProcessed(): void
+    public function testIpIntelligenceCloudElementDataKeepsAWriteOnceProcessed(): void
     {
         $pipeline = (new IpIntelligencePipelineBuilder([
             'resourceKey' => 'mock_resource_key',
@@ -53,8 +54,8 @@ class ReadOnlyTests extends TestCase
                 $flowData->evidence->set('query.client-ip-51d', Constants::IPV4_ADDRESS);
                 $flowData->process();
 
-                $this->expectExceptionMessage('has finished processing');
                 $flowData->ip->probe = 1;
+                $this->assertSame(1, $flowData->ip->probe);
             } finally {
                 $flowData->close();
             }
@@ -63,7 +64,7 @@ class ReadOnlyTests extends TestCase
         }
     }
 
-    public function testTheTranslationEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testTheTranslationEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         $codes = new CountryCodeTranslationEngine();
         $names = new CountriesTranslationEngine();
@@ -81,12 +82,8 @@ class ReadOnlyTests extends TestCase
                 $flowData->process();
 
                 foreach (array_unique([$codes->dataKey, $names->dataKey]) as $key) {
-                    try {
-                        $flowData->get($key)->probe = 1;
-                        $this->fail("A write to the $key data did not throw.");
-                    } catch (\Exception $e) {
-                        $this->assertStringContainsString('has finished processing', $e->getMessage(), $key);
-                    }
+                    $flowData->get($key)->probe = 1;
+                    $this->assertSame(1, $flowData->get($key)->probe, $key);
                 }
             } finally {
                 $flowData->close();

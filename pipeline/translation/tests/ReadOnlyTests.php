@@ -36,11 +36,12 @@ use fiftyone\pipeline\translation\TranslationEngine;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of a TranslationEngine is read only once it has finished.
+ * A write to the ElementData of a TranslationEngine once it has
+ * finished is kept, with a warning.
  */
 class ReadOnlyTests extends TestCase
 {
-    public function testATranslationEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testATranslationEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         $source = new class () extends FlowElement {
             public string $dataKey = 'ip';
@@ -74,7 +75,7 @@ class ReadOnlyTests extends TestCase
         ))->build()->createFlowData();
         $flowData->process();
 
-        $this->expectExceptionMessage('has finished processing');
         $flowData->get('translated')->probe = 1;
+        $this->assertSame(1, $flowData->get('translated')->probe);
     }
 }

@@ -83,6 +83,17 @@ IPI_RETURN_COPY(WeightedValue< double >)
   ipi_hold_owner($result, ZEND_THIS);
 }
 
+/*
+ * The engine's metadata and list of evidence keys are part of the engine, so
+ * each holds the engine in the same way, as in
+ * (new FiftyOneDegreesIpiEngineIpiSwig(...))->getKeys()->size().
+ */
+%typemap(out, phptype="?SWIGTYPE") MetaData *getMetaData,
+    std::vector<std::string> *getKeys {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  ipi_hold_owner($result, ZEND_THIS);
+}
+
 %include "cxx/src/ipi/ipi.i"
 
 /*

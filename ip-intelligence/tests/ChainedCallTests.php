@@ -122,6 +122,38 @@ $config->getStrings()->setCapacity(99);
 echo $config->getStrings()->getCapacity() === 99 ? "same\n" : "not changed\n";
 PHP;
 
+    // Reads the evidence keys and the metadata of engines nothing else holds,
+    // after an engine made later has had the chance to take their memory,
+    // and compares them with the same reads from that engine.
+    private const ENGINE_SCRIPT = <<<'PHP'
+<?php
+$dataFile = $argv[1];
+$make = function () use ($dataFile) {
+    return new \FiftyOneDegreesIpiEngineIpiSwig($dataFile,
+        new \FiftyOneDegreesIpiConfigIpiSwig(),
+        new \FiftyOneDegreesIpiRequiredPropertiesConfigSwig(
+            new \FiftyOneDegreesIpiVectorStringSwig()));
+};
+$read = function ($keys, $metaData) {
+    $list = [];
+    for ($i = 0; $i < $keys->size(); ++$i) {
+        $list[] = $keys->get($i);
+    }
+    return implode(',', $list) . ' properties ' .
+        $metaData->getProperties()->getSize();
+};
+$keys = $make()->getKeys();
+$metaData = $make()->getMetaData();
+$held = $make();
+$expected = $read($held->getKeys(), $held->getMetaData());
+$found = $read($keys, $metaData);
+if ($found !== $expected) {
+    echo "expected '{$expected}', found '{$found}'\n";
+    exit(1);
+}
+echo "same\n";
+PHP;
+
     protected function setUp(): void
     {
         if (!extension_loaded('FiftyOneDegreesIpIntelligenceEngine')) {
@@ -161,6 +193,24 @@ PHP;
         try {
             $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) .
                 ' ' . self::ROUNDS . ' 2>&1';
+            exec($command, $lines, $status);
+        } finally {
+            unlink($script);
+        }
+        $printed = implode("\n", $lines);
+        $this->assertSame(0, $status, $printed);
+        $this->assertSame('same', end($lines), $printed);
+    }
+
+    public function testTheEngineIsKeptWhileItsKeysOrMetaDataAreHeld(): void
+    {
+        $dataFile = realpath($this->liteDataFile());
+        $this->assertNotFalse($dataFile, 'The Lite data file is missing.');
+        $script = tempnam(sys_get_temp_dir(), 'engine');
+        file_put_contents($script, self::ENGINE_SCRIPT);
+        try {
+            $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) .
+                ' ' . escapeshellarg($dataFile) . ' 2>&1';
             exec($command, $lines, $status);
         } finally {
             unlink($script);

@@ -40,8 +40,6 @@ namespace fiftyone\pipeline\core;
  * @property array<string, \fiftyone\pipeline\core\ElementData> $data
  * Deprecated. Use tryGet() or listElementData() instead. The ElementData by
  * data key, made from the list each time it is read.
- * @property array<string, \Throwable> $errors The errors of processing by
- * key, a copy each time it is read.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/conceptual-overview.md#flow-data
  */
@@ -65,14 +63,13 @@ class FlowData
 
     /**
      * The errors of processing by key, each the one error under its key or
-     * an AggregateException holding every error under it. It is read as
-     * the public errors property, which gives a copy, so changing one entry
-     * of that copy changes nothing and PHP raises a notice. Setting the
-     * whole property throws once processing has finished.
+     * an AggregateException holding every error under it. Add an error with
+     * setError, which keeps every error under a key.
      *
      * @var array<string, \Throwable>
      */
-    private array $errors = [];
+    public array $errors = [];
+
 
     /**
      * Constructor for FlowData.
@@ -93,31 +90,20 @@ class FlowData
         if ($flowElementKey === 'data') {
             return $this->dataByKey();
         }
-        if ($flowElementKey === 'errors') {
-            return $this->errors;
-        }
 
         return $this->get($flowElementKey);
     }
 
     /**
      * Sets the deprecated data array, which replaces every ElementData with
-     * the array's, in its order, or the errors. Either adds to the FlowData,
-     * so it throws once processing has finished.
+     * the array's, in its order.
      *
      * @param string $name the property name
      * @param mixed $value the value
-     * @throws \Exception once processing has finished
+     * @return void
      */
-    public function __set(string $name, $value): void
+    public function __set(string $name, $value)
     {
-        if ($name === 'errors') {
-            $this->checkNotFinished('errors');
-            $this->errors = $value;
-
-            return;
-        }
-
         if ($name === 'data' && is_array($value)) {
             $this->checkNotFinished('ElementData');
             $this->elementDataHead = null;
@@ -132,14 +118,14 @@ class FlowData
     }
 
     /**
-     * Whether the deprecated data array, the errors or an ElementData is
-     * there.
+     * Whether the deprecated data array or an ElementData is there.
      *
      * @param string $name the property name
+     * @return bool
      */
-    public function __isset(string $name): bool
+    public function __isset(string $name)
     {
-        return $name === 'data' || $name === 'errors' || $this->tryGet($name) !== null;
+        return $name === 'data' || $this->tryGet($name) !== null;
     }
 
     /**
@@ -373,16 +359,21 @@ class FlowData
     }
 
     /**
-     * Throws once processing has finished, because a finished FlowData is
-     * read only. Every method that writes to the FlowData calls this first.
+     * Logs a warning, once in the life of the Pipeline for each kind of
+     * write, once processing has finished. The write still takes effect, so code that adds to a
+     * finished FlowData keeps working. Every method that writes to the
+     * FlowData calls this first.
      *
      * @param string $what what is being added, for the message
-     * @throws \Exception once processing has finished
      */
     public function checkNotFinished(string $what): void
     {
         if ($this->processed) {
-            throw new \Exception(sprintf(Messages::FLOW_DATA_FINISHED, $what));
+            $this->pipeline->logOnce(
+                'warning',
+                'finished FlowData ' . $what,
+                sprintf(Messages::FLOW_DATA_FINISHED, ucfirst($what))
+            );
         }
     }
 

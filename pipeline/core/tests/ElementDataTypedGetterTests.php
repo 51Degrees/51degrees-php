@@ -115,12 +115,9 @@ class ElementDataTypedGetterTests extends TestCase
      * @dataProvider getters
      */
     #[DataProvider('getters')]
-    public function testAPropertyThatIsNotThereThrows(string $getter): void
+    public function testAPropertyThatIsNotThereReadsAsEmpty(string $getter): void
     {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage("'missing'");
-
-        self::data()->{$getter}('missing');
+        $this->assertEmpty(self::data()->{$getter}('missing'));
     }
 
     /**

@@ -32,8 +32,8 @@ use fiftyone\pipeline\derivedproperty\tests\classes\StubSourceElement;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of a DerivedPropertyElement is read only once it has
- * finished.
+ * A write to the ElementData of a DerivedPropertyElement once it has
+ * finished is kept, with a warning.
  */
 class ReadOnlyTests extends TestCase
 {
@@ -42,7 +42,7 @@ class ReadOnlyTests extends TestCase
         "  IsList: false\nRules:\n  - When: { Property: src.N, Lt: 2 }\n" .
         "    Then: \"yes\"\n  - Else: \"no\"\n";
 
-    public function testADerivedPropertyElementsElementDataIsReadOnlyOnceProcessed(): void
+    public function testADerivedPropertyElementsElementDataKeepsAWriteOnceProcessed(): void
     {
         $flowData = (new PipelineBuilder([
             'addJavaScriptBuilder' => false,
@@ -53,11 +53,11 @@ class ReadOnlyTests extends TestCase
             ->build()->createFlowData();
         $flowData->process();
 
-        $this->expectExceptionMessage('has finished processing');
         $flowData->get('derived')->probe = 1;
+        $this->assertSame(1, $flowData->get('derived')->probe);
     }
 
-    public function testSetValueThrowsOnceTheDerivedPropertyElementHasFinished(): void
+    public function testSetValueIsKeptOnceTheDerivedPropertyElementHasFinished(): void
     {
         $flowData = (new PipelineBuilder([
             'addJavaScriptBuilder' => false,
@@ -69,14 +69,8 @@ class ReadOnlyTests extends TestCase
         $flowData->process();
         $data = $flowData->get('derived');
 
-        $thrown = null;
-        try {
-            $data->setValue('Demo', new AspectPropertyValue(null, 'after'));
-        } catch (\Exception $e) {
-            $thrown = $e;
-        }
-        $this->assertNotNull($thrown, 'setValue after processing did not throw.');
-        $this->assertStringContainsString('has finished processing', $thrown->getMessage());
-        $this->assertSame('yes', $data->get('Demo')->value);
+        $data->setValue('Demo', new AspectPropertyValue(null, 'after'));
+
+        $this->assertSame('after', $data->get('Demo')->value);
     }
 }

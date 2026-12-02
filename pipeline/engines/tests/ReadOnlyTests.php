@@ -32,11 +32,12 @@ use fiftyone\pipeline\engines\Engine;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of an Engine is read only once the Engine has finished.
+ * A write to the ElementData of an Engine once the Engine has finished
+ * is kept, with a warning.
  */
 class ReadOnlyTests extends TestCase
 {
-    public function testAnEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testAnEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         $engine = new class () extends Engine {
             public string $dataKey = 'engine';
@@ -50,7 +51,7 @@ class ReadOnlyTests extends TestCase
             ->add($engine)->build()->createFlowData();
         $flowData->process();
 
-        $this->expectExceptionMessage('has finished processing');
         $flowData->get('engine')->probe = 1;
+        $this->assertSame(1, $flowData->get('engine')->probe);
     }
 }

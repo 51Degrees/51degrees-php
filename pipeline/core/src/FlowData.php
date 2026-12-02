@@ -70,7 +70,6 @@ class FlowData
      */
     public array $errors = [];
 
-
     /**
      * Constructor for FlowData.
      *
@@ -360,9 +359,13 @@ class FlowData
 
     /**
      * Logs a warning, once in the life of the Pipeline for each kind of
-     * write, once processing has finished. The write still takes effect, so code that adds to a
-     * finished FlowData keeps working. Every method that writes to the
-     * FlowData calls this first.
+     * write, once processing has finished. The write still takes effect,
+     * so code that adds to a finished FlowData keeps working. Every method
+     * that writes to the FlowData calls this first.
+     *
+     * The Pipeline specification's thread-safety.md says such a write MUST
+     * fail. PHP keeps it, with the warning, so that code written for
+     * earlier releases keeps working.
      *
      * @param string $what what is being added, for the message
      */

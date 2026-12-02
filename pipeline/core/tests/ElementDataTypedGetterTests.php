@@ -39,8 +39,9 @@ use PHPUnit\Framework\TestCase;
  *
  * Engines give each Property as an AspectPropertyValue, so a typed getter
  * reads the value it holds, and throws the reason when it holds none. A
- * Property that is not there, or a value that is not a single value,
- * throws, rather than reading as 0, 1 or an empty string.
+ * Property that is not there reads as the type's empty value, and a value
+ * that is not a single value reads as earlier releases read it, each with a
+ * warning.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/automated-testing.md#test-cases
  */
@@ -57,6 +58,15 @@ class ElementDataTypedGetterTests extends TestCase
             'aspectratio' => new AspectPropertyValue(null, '1.5'),
             'novalue' => new AspectPropertyValue('No match for this.'),
             'list' => ['a', 'b'],
+            'emptylist' => [],
+            'aspectlist' => new AspectPropertyValue(null, ['a']),
+            'textobject' => new class () {
+                public function __toString(): string
+                {
+                    return 'Text';
+                }
+            },
+            'object' => new \stdClass(),
         ]);
     }
 
@@ -121,15 +131,39 @@ class ElementDataTypedGetterTests extends TestCase
     }
 
     /**
-     * @dataProvider getters
+     * A list reads as earlier releases read it: "Array" as a string, and as
+     * a number 1, or 0 when it is empty.
      */
-    #[DataProvider('getters')]
-    public function testAListThrows(string $getter): void
+    public function testAListReadsAsEarlierReleasesReadIt(): void
     {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage("'list'");
+        $data = self::data();
 
-        self::data()->{$getter}('list');
+        $this->assertSame('Array', $data->getAsString('list'));
+        $this->assertSame(1.0, $data->getAsFloat('list'));
+        $this->assertSame(1, $data->getAsInteger('list'));
+        $this->assertSame('Array', $data->getAsString('emptylist'));
+        $this->assertSame(0.0, $data->getAsFloat('emptylist'));
+        $this->assertSame(0, $data->getAsInteger('emptylist'));
+        $this->assertSame('Array', $data->getAsString('aspectlist'));
+        $this->assertSame(1, $data->getAsInteger('aspectlist'));
+    }
+
+    /**
+     * An object reads as its text as a string, and as 1 as a number, as
+     * earlier releases read it. One with no text cannot be read as a
+     * string, which earlier releases could not do either.
+     */
+    public function testAnObjectReadsAsEarlierReleasesReadIt(): void
+    {
+        $data = self::data();
+
+        $this->assertSame('Text', $data->getAsString('textobject'));
+        $this->assertSame(1, $data->getAsInteger('object'));
+        $this->assertSame(1.0, $data->getAsFloat('object'));
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage("'object'");
+        $data->getAsString('object');
     }
 
     public function testAsDictionaryGivesEveryValue(): void
@@ -138,7 +172,8 @@ class ElementDataTypedGetterTests extends TestCase
 
         $this->assertSame(
             ['name', 'count', 'ratio', 'aspectcount', 'aspectname',
-                'aspectratio', 'novalue', 'list'],
+                'aspectratio', 'novalue', 'list', 'emptylist', 'aspectlist',
+                'textobject', 'object'],
             array_keys($data->asDictionary())
         );
         $this->assertSame('Example', $data->asDictionary()['name']);

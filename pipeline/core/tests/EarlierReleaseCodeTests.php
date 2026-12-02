@@ -291,6 +291,24 @@ class EarlierReleaseCodeTests extends TestCase
     }
 
     /**
+     * A typed getter reads a list as earlier releases read it, with one
+     * warning for the name.
+     */
+    public function testATypedGetterReadsAListAsBefore(): void
+    {
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([new ValueElement('a')], ['logger' => $logger]);
+        $flowData = $pipeline->createFlowData();
+        $flowData->process();
+        $data = $flowData->get('a');
+        $data->contents['list'] = ['x', 'y'];
+
+        $this->assertSame('Array', $data->getAsString('list'));
+        $this->assertSame(1, $data->getAsInteger('list'));
+        $this->assertCount(1, self::warningsNaming($logger, "'list'"));
+    }
+
+    /**
      * The warnings a logger kept that name the text given.
      *
      * @return array<string>

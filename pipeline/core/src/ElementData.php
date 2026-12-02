@@ -33,6 +33,13 @@ namespace fiftyone\pipeline\core;
  */
 class ElementData
 {
+    /**
+     * The types the typed getters read, as their messages name them.
+     */
+    private const AS_STRING = 'a string';
+    private const AS_FLOAT = 'a float';
+    private const AS_INTEGER = 'an integer';
+
     public FlowElement $flowElement;
 
     /**
@@ -40,7 +47,6 @@ class ElementData
      * processing, after which a write through the data logs a warning.
      */
     private bool $writesFinished = false;
-
 
     /**
      * The properties set through the data by name. They are kept here, not
@@ -119,6 +125,11 @@ class ElementData
      * keeps a value it works out when it is first read, keeps working.
      * Every method that writes the data calls this first.
      *
+     * The Pipeline specification's thread-safety.md says such a write MUST
+     * fail. PHP keeps it, with the warning, so that code written for
+     * earlier releases keeps working. An Engine gives each FlowData its own
+     * copy of a cached result, so the write never reaches another FlowData.
+     *
      * @param string $key the name being written, for the message
      */
     protected function checkWritesNotFinished(string $key): void
@@ -192,45 +203,48 @@ class ElementData
      * The value of a Property as a string. For an AspectPropertyValue it is
      * the value held.
      *
-     * A Property that is not there reads as the type's empty value, with a
-     * warning logged once for each name.
+     * A Property that is not there reads as the type's empty value, and a
+     * value that is not a single value, such as a list, reads as earlier
+     * releases read it, each with a warning logged once for each name.
      *
      * @throws \Exception when the Property has no value, in which case the
-     *   message is the reason, or is not a single value
+     *   message is the reason, or is an object with no text
      */
     public function getAsString(string $key): string
     {
-        return strval($this->singleValue($key, 'a string'));
+        return strval($this->singleValue($key, self::AS_STRING));
     }
 
     /**
      * The value of a Property as a float. For an AspectPropertyValue it is
      * the value held.
      *
-     * A Property that is not there reads as the type's empty value, with a
-     * warning logged once for each name.
+     * A Property that is not there reads as the type's empty value, and a
+     * value that is not a single value, such as a list, reads as earlier
+     * releases read it, each with a warning logged once for each name.
      *
      * @throws \Exception when the Property has no value, in which case the
-     *   message is the reason, or is not a single value
+     *   message is the reason
      */
     public function getAsFloat(string $key): float
     {
-        return floatval($this->singleValue($key, 'a float'));
+        return floatval($this->singleValue($key, self::AS_FLOAT));
     }
 
     /**
      * The value of a Property as an int. For an AspectPropertyValue it is
      * the value held.
      *
-     * A Property that is not there reads as the type's empty value, with a
-     * warning logged once for each name.
+     * A Property that is not there reads as the type's empty value, and a
+     * value that is not a single value, such as a list, reads as earlier
+     * releases read it, each with a warning logged once for each name.
      *
      * @throws \Exception when the Property has no value, in which case the
-     *   message is the reason, or is not a single value
+     *   message is the reason
      */
     public function getAsInteger(string $key): int
     {
-        return intval($this->singleValue($key, 'an integer'));
+        return intval($this->singleValue($key, self::AS_INTEGER));
     }
 
     /**
@@ -238,10 +252,10 @@ class ElementData
      * where it is one, for the typed getters to convert. A Property that is
      * not there gives null, with a warning logged once for each name.
      *
-     * @param string $type The type asked for, for the message
+     * @param string $type The type asked for, one of the AS_ constants
      * @return null|bool|float|int|string
-     * @throws \Exception when the Property has no value or is not a single
-     *   value
+     * @throws \Exception when the Property has no value, or is an object
+     *   with no text read as a string
      */
     private function singleValue(string $key, string $type)
     {
@@ -261,10 +275,44 @@ class ElementData
         }
 
         if (!is_scalar($value)) {
-            throw new \Exception(sprintf(Messages::PROPERTY_NOT_SCALAR, $key, $type));
+            return $this->valueReadAsBefore($key, $type, $value);
         }
 
         return $value;
+    }
+
+    /**
+     * What earlier releases' typed getters gave for a value that is not a
+     * single value, with a warning logged once for each name. As a string a
+     * list is "Array" and an object is its text. As a number a list is 1,
+     * or 0 when it is empty, and an object is 1.
+     *
+     * @param string $type The type asked for, one of the AS_ constants
+     * @param mixed $value A list or an object
+     * @return int|string
+     * @throws \Exception when an object with no text is read as a string,
+     *   which earlier releases could not read either
+     */
+    private function valueReadAsBefore(string $key, string $type, $value)
+    {
+        $asString = $type === self::AS_STRING;
+        if ($asString &&
+            is_object($value) &&
+            !method_exists($value, '__toString')) {
+            throw new \Exception(sprintf(Messages::PROPERTY_NOT_SCALAR, $key, $type));
+        }
+
+        $this->warnOnce('read as before', $key, sprintf(
+            Messages::PROPERTY_NOT_SCALAR_READ_AS_BEFORE,
+            $key,
+            $type
+        ));
+
+        if ($asString) {
+            return is_array($value) ? 'Array' : (string) $value;
+        }
+
+        return is_array($value) && count($value) === 0 ? 0 : 1;
     }
 
     /**

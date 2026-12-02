@@ -136,16 +136,23 @@ class Messages
     public const PROPERTY_NOT_FOUND = "Property '%s' is not present in the FlowData against '%s' ElementData. ";
 
     /**
-     * A typed getter was asked for a Property whose value is not a single
-     * value, such as a list. This takes the property name, then the type
-     * asked for, as format arguments.
-     */
-    /**
      * Logged once for each class and name when a typed getter reads a
      * Property that is not there, which reads as the type's empty value.
      * This takes the name, then the element's Data Key.
      */
     public const PROPERTY_NOT_FOUND_READ_EMPTY = "Property '%s' is not present in the data for element '%s', so it was read as an empty value. Check the property name, or read it with get() and check for null.";
 
+    /**
+     * A typed getter was asked for a Property whose value is not a single
+     * value, such as a list. This takes the property name, then the type
+     * asked for, as format arguments.
+     */
     public const PROPERTY_NOT_SCALAR = "The value of property '%s' is not a single value, so it cannot be read as %s.";
+
+    /**
+     * Logged once for each class and name when a typed getter reads a value
+     * that is not a single value, which reads as earlier releases read it.
+     * This takes the property name, then the type asked for.
+     */
+    public const PROPERTY_NOT_SCALAR_READ_AS_BEFORE = "The value of property '%s' is not a single value, so it was read as %s the way earlier releases read it. Read it with get() instead.";
 }

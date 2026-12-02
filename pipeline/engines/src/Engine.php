@@ -77,6 +77,10 @@ class Engine extends FlowElement
     /**
      * A method to check if a flowData's evidence is in the cache.
      *
+     * Each FlowData is given its own copy of the cached ElementData, so a
+     * value code sets on it after processing stays with that FlowData and
+     * never reaches the cache or another FlowData.
+     *
      * @param \fiftyone\pipeline\core\FlowData $flowData
      */
     public function inCache(FlowData $flowData): bool
@@ -86,7 +90,7 @@ class Engine extends FlowElement
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $flowData->setElementData($cached);
+            $flowData->setElementData(clone $cached);
 
             return true;
         }
@@ -114,8 +118,10 @@ class Engine extends FlowElement
 
             $data = $flowData->get($this->dataKey);
 
+            // The cache keeps a copy, so a value code sets on this
+            // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->cache->set($keys, $data);
+                $this->cache->set($keys, clone $data);
             }
         }
     }

@@ -90,7 +90,8 @@ class CountingEngine extends Engine
  * The cache key an Engine builds from Evidence, as caching.md in the
  * Pipeline specification asks. It is the same whatever order the Evidence
  * was set in and whatever the letter case of its keys, and it differs when
- * a value differs in letter case.
+ * a value differs in letter case. Each FlowData gets its own copy of a
+ * cached result.
  */
 class CacheKeyTests extends TestCase
 {
@@ -167,5 +168,54 @@ class CacheKeyTests extends TestCase
         $processed = self::process($engine, ['header.user-agent' => 'Agent A']);
 
         $this->assertSame(1, $processed);
+    }
+
+    /**
+     * A value code sets on a FlowData's result after processing stays with
+     * that FlowData, whether the result was made for it or served to it from
+     * the cache, so a later FlowData with the same Evidence never gets it.
+     */
+    public function testAValueSetAfterProcessingReachesNoOtherFlowData()
+    {
+        $engine = self::engine();
+        $pipeline = new Pipeline([$engine], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $first->get('counting')->setByCaller = 'first';
+
+        $second = self::processed($pipeline, $evidence);
+        $secondData = $second->get('counting');
+        $secondData->setByCaller = 'second';
+
+        $third = self::processed($pipeline, $evidence);
+        $thirdData = $third->get('counting');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame('first', $first->get('counting')->setByCaller);
+        $this->assertSame('second', $secondData->setByCaller);
+        $this->assertFalse(isset($thirdData->setByCaller));
+        $this->assertSame(1, $thirdData->get('count'));
+
+        foreach ([$first, $second, $third] as $flowData) {
+            $flowData->close();
+        }
+    }
+
+    /**
+     * A FlowData from the Pipeline given, processed with the Evidence given
+     * and left open.
+     *
+     * @param array<string, string> $evidence
+     */
+    private static function processed(Pipeline $pipeline, array $evidence): FlowData
+    {
+        $flowData = $pipeline->createFlowData();
+        foreach ($evidence as $key => $value) {
+            $flowData->evidence->set($key, $value);
+        }
+        $flowData->process();
+
+        return $flowData;
     }
 }

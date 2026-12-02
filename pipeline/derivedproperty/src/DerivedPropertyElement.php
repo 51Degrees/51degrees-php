@@ -30,6 +30,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
+use fiftyone\pipeline\core\ProvidesValuesAsString;
 
 /**
  * Computes one property per script from properties other elements in the
@@ -600,11 +601,11 @@ class DerivedPropertyElement extends FlowElement
 
     /**
      * The text the source holds for a property as stored, where its element
-     * data offers it through getValueAsString, or else null.
+     * data provides values as strings, or else null.
      */
     private static function storedText(ElementData $elementData, string $name): ?string
     {
-        if ($name === '' || !method_exists($elementData, 'getValueAsString')) {
+        if ($name === '' || !$elementData instanceof ProvidesValuesAsString) {
             return null;
         }
         try {

@@ -30,6 +30,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\ProvidesValuesAsString;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElement;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElementBuilder;
 use fiftyone\pipeline\derivedproperty\ScriptValidationException;
@@ -227,7 +228,7 @@ class ElementTests extends TestCase
 
                 public function processInternal(FlowData $flowData): void
                 {
-                    $flowData->setElementData(new class($this, $this->stored) extends ElementData {
+                    $flowData->setElementData(new class($this, $this->stored) extends ElementData implements ProvidesValuesAsString {
                         private string $stored;
 
                         public function __construct(FlowElement $element, string $stored)

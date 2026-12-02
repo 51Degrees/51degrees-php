@@ -53,7 +53,8 @@ themselves and read them back.
 ## Deprecated names
 
 A customer's setting under a name the variable had before keeps working.
-Where the variable that replaced it is blank (unset, empty or only
+Where the variable that replaced it is unset or empty (or, for
+`_51DEGREES_CLOUD_ENDPOINT` in the cloud request engine, only
 whitespace), the old name is read, and its use is reported once as a
 warning naming the variable to set instead: through the pipeline's logger
 in the packages, and to the PHP error log or standard error in the
@@ -72,7 +73,7 @@ code.
 | `51DEGREES_DD_PATH` | `_51DEGREES_DD_PATH` | The on-premise examples of `device-detection/onpremise` |
 | `IPINTELLIGENCEDATAFILE` | `_51DEGREES_IPI_PATH` | The `51degrees/fiftyone.ipintelligence` package and its examples |
 | `FIFTYONE_DATA_FILE` | `_51DEGREES_DD_PATH` | The fork safety test |
-| `FIFTYONE_UA_CSV`, `FIFTYONE_WRAPPER` | Nothing. The fork safety test reads an evidence file named by `_51DEGREES_EVIDENCE_YAML`, and loads no wrapper file | The fork safety test, which reports that the name is no longer read |
+| `FIFTYONE_UA_CSV`, `_51DEGREES_UA_CSV`, `FIFTYONE_WRAPPER` | Nothing. The fork safety test reads an evidence file named by `_51DEGREES_EVIDENCE_YAML`, and loads no wrapper file | The fork safety test, which reports that the name is no longer read |
 
 ## Adding a name
 

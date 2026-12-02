@@ -116,7 +116,7 @@ function readVariable(string $name, string $deprecated): string
     return $value;
 }
 
-// The User-Agents now come from an evidence file, so a list of User-Agents
+// The User-Agents come from an evidence file, so a list of User-Agents
 // is not read, and no wrapper file is loaded, as the extension defines the
 // engine classes itself.
 foreach (['FIFTYONE_UA_CSV', '_51DEGREES_UA_CSV'] as $unread) {

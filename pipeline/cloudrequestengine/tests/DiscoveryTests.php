@@ -40,8 +40,9 @@ use PHPUnit\Framework\TestCase;
  * The engine asks the cloud service for its accessible properties and its
  * accepted Evidence keys when it is built. A 4xx answer other than 429
  * fails the build, and any other failure logs a warning, completes the
- * build and is tried again on first use. An engine can instead be built from a copy of the
- * discovery results an earlier build gave, and then asks nothing.
+ * build and is tried again on first use. An engine can instead be built
+ * from a copy of the discovery results an earlier build gave, and then
+ * asks nothing.
  */
 class DiscoveryTests extends TestCase
 {

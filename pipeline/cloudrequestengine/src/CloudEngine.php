@@ -33,6 +33,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
 use fiftyone\pipeline\engines\CloudEngineBase;
+use fiftyone\pipeline\engines\DataKeyedCache;
 
 /**
  * This is a template for all 51Degrees cloud engines.
@@ -40,7 +41,8 @@ use fiftyone\pipeline\engines\CloudEngineBase;
  *  pipeline before it. It takes that raw JSON response and
  * parses it to extract the device part.
  * It also uses this data to generate a list of properties. It reads no
- * Evidence, so it accepts none.
+ * Evidence, so it accepts none, and it has no cache of its own. The cache
+ * goes on the Cloud Request Engine.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md
  */
@@ -79,6 +81,16 @@ class CloudEngine extends CloudEngineBase
     private bool $missingProductLogged = false;
 
     /**
+     * Whether a cache has been given to this engine, which ignores it.
+     */
+    private bool $cacheGiven = false;
+
+    /**
+     * Whether the warning that a given cache is ignored has been logged.
+     */
+    private bool $cacheIgnoredLogged = false;
+
+    /**
      * Callback called when an engine is added to a pipeline. The engine
      * takes its properties from the Cloud Request Engine, which normally
      * has them once it is built, and logs a missing product then. Where it
@@ -88,6 +100,7 @@ class CloudEngine extends CloudEngineBase
      */
     public function onRegistration(Pipeline $pipeline): void
     {
+        $this->logCacheIgnored($pipeline);
         $cloudRequestEngine = self::cloudRequestEngine($pipeline);
         if ($cloudRequestEngine !== null) {
             $this->readMetadataState($cloudRequestEngine);
@@ -104,6 +117,40 @@ class CloudEngine extends CloudEngineBase
         }
 
         throw new \Exception(Constants::CLOUDREQUESTENGINE_EXCEPTION_MESSAGE);
+    }
+
+    /**
+     * Ignored with a warning, because this engine uses no Evidence, so a
+     * cache would have no key to tell one request from another. The engine
+     * never reads from or stores in the cache. The warning is logged once
+     * for the engine, to the Pipeline it is in, or when it is added to one.
+     * The cache goes on the Cloud Request Engine instead, which caches the
+     * cloud service's responses.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md#configuration-options
+     */
+    public function setCache(DataKeyedCache $cache): void
+    {
+        $this->cacheGiven = true;
+        foreach ($this->pipelines as $pipeline) {
+            $this->logCacheIgnored($pipeline);
+        }
+    }
+
+    /**
+     * Logs that a given cache is ignored, once for the engine.
+     */
+    private function logCacheIgnored(Pipeline $pipeline): void
+    {
+        if (!$this->cacheGiven || $this->cacheIgnoredLogged) {
+            return;
+        }
+
+        $this->cacheIgnoredLogged = true;
+        $pipeline->log('warning', sprintf(
+            Constants::MESSAGE_CLOUD_ENGINE_CACHE,
+            static::class
+        ));
     }
 
     /**

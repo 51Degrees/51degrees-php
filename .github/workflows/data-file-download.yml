@@ -1,8 +1,9 @@
 name: Data file download
 
-# The one job that downloads a free data file from the distributor, as an
-# example does in a fresh clone. The build matrix takes every free data file
-# from the run's asset cache, so the IP Intelligence Download suite runs here.
+# The one job in which an example's code downloads a free data file, as it
+# does in a fresh clone. The file comes from a stand-in on the runner that
+# serves the copy restored from common-ci's shared copy, so nothing is
+# downloaded from the Distributor. The build matrix runs no Download suite.
 on:
   pull_request:
   push:
@@ -31,6 +32,15 @@ jobs:
           git submodule update --init --depth 1 cxx
           git -C cxx submodule update --init --depth 1 data
 
+      # The free data files the stand-in serves, from the one shared copy
+      # that common-ci's Nightly Shared Assets workflow downloads each day.
+      - name: Restore the free data files the stand-in serves
+        uses: 51Degrees/common-ci/actions/fetch-assets@main
+        with:
+          assets: |
+            51Degrees-IPIV4AsnIpiV41.ipi
+            51Degrees-LiteV4.1.hash
+
       # The PHPUnit common-ci gives the build matrix.
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -42,16 +52,21 @@ jobs:
       # The test needs only the package's own classes and the examples', so
       # the autoloader is written without installing the dependencies.
       # --dev adds the examples' classes, which autoload-dev maps, as no
-      # install has said whether this is a development install.
+      # install has said whether this is a development install. The suite
+      # runs with the file's link naming the stand-in.
       - name: IP Intelligence Download suite
         working-directory: ip-intelligence
         run: |
           composer dump-autoload --dev
-          phpunit --fail-on-warning --testsuite Download
+          pwsh -File ../ci/run-download-suite.ps1 \
+            -LinkFile ../cxx/data/ip-intelligence/51Degrees-IPIV4AsnIpiV41.ipi.link \
+            -ServeFile ../assets/51Degrees-IPIV4AsnIpiV41.ipi
 
       - name: Device Detection Download suite
         if: ${{ !cancelled() }}
         working-directory: device-detection/onpremise
         run: |
           composer dump-autoload --dev
-          phpunit --fail-on-warning --testsuite Download
+          pwsh -File ../../ci/run-download-suite.ps1 \
+            -LinkFile ../../cxx/data/device-detection/51Degrees-LiteV4.1.hash.link \
+            -ServeFile ../../assets/51Degrees-LiteV4.1.hash

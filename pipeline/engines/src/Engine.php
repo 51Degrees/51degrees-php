@@ -131,18 +131,17 @@ class Engine extends FlowElement
      * A copy of the ElementData for the cache or for one FlowData, so a
      * value code sets on one copy after processing stays with that copy.
      * Each object its values hold, at any depth of their arrays, is copied
-     * too, an ElementData such as a profile in a list in the same way. An
-     * object PHP cannot copy, one with a destructor, which may free what
-     * the copies would share, and one whose __clone throws, are shared
-     * between the copies, as in earlier releases, and so is any object
-     * held inside another object, such as an AspectPropertyValue's value.
-     * Data of a class that cannot be copied, such as one with a private
-     * __clone or a __clone that throws, is shared. An object held in more
-     * than one place, or by itself, has one copy, held in each place.
+     * too, an ElementData such as a profile in a list in the same way.
+     * An object, data included, is shared between the copies rather than
+     * copied when PHP cannot copy it, when its class has a destructor,
+     * which may free what the copies would share, or when its __clone
+     * throws. So is any object held inside another object, such as an
+     * AspectPropertyValue's value. An object held in more than one place,
+     * or by itself, has one copy, held in each place.
      *
      * The copy is made here, not by a method of ElementData, so a subclass
-     * written for earlier releases, with its own __clone or a constructor
-     * that does not call its parent's, loads and works as before.
+     * with its own __clone, or a constructor that does not call its
+     * parent's, loads and works unchanged.
      *
      * @param array<int, object> $copies the copy already made of each
      *   object, by the object's id
@@ -156,7 +155,7 @@ class Engine extends FlowElement
             return $copies[$id];
         }
         $copies[$id] = $data;
-        if (!self::cloneable($data)) {
+        if (!self::copiable($data)) {
             return $data;
         }
         try {
@@ -240,7 +239,7 @@ class Engine extends FlowElement
     }
 
     /**
-     * Whether a value object is copied, being one PHP can copy that has no
+     * Whether an object is copied, being one PHP can copy that has no
      * destructor, remembered for each class.
      */
     private static function copiable(object $value): bool

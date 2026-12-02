@@ -97,9 +97,9 @@ class CountingEngine extends Engine
 }
 
 /**
- * Data written for earlier releases in ways a copy must not break: a
- * private __clone, a copyObjects method of its own, and a constructor that
- * does not call its parent's.
+ * Data written in ways a copy must not break: a private __clone, a
+ * copyObjects method of its own, and a constructor that does not call its
+ * parent's.
  */
 class PrivateCloneData extends ElementDataDictionary
 {
@@ -130,6 +130,24 @@ class NoParentConstructorData extends ElementDataDictionary
     public function getInternal(string $key)
     {
         return $this->own[$key] ?? null;
+    }
+}
+
+/** Data that frees what it holds when it is destroyed. */
+class HandleData extends ElementDataDictionary
+{
+    /** @var resource */
+    public $handle;
+
+    public function __construct(FlowElement $flowElement, array $contents)
+    {
+        parent::__construct($flowElement, $contents);
+        $this->handle = fopen('php://memory', 'r+');
+    }
+
+    public function __destruct()
+    {
+        fclose($this->handle);
     }
 }
 
@@ -333,9 +351,9 @@ class CacheKeyTests extends TestCase
     }
 
     /**
-     * Data of a class written for earlier releases, with a private
-     * __clone, a copyObjects method of its own or a constructor that does
-     * not call its parent's, loads and is served from the cache.
+     * Data of a class with a private __clone, a copyObjects method of its
+     * own or a constructor that does not call its parent's loads and is
+     * served from the cache.
      */
     public function testDataWrittenForEarlierReleasesIsServedFromTheCache()
     {
@@ -371,9 +389,33 @@ class CacheKeyTests extends TestCase
     }
 
     /**
+     * Data whose class has a destructor is shared between FlowData, not
+     * copied, so its destructor runs once and does not free what another
+     * FlowData or the cached result still holds.
+     */
+    public function testDataWithADestructorIsShared()
+    {
+        $engine = new ShapedEngine(static fn (Engine $engine) =>
+            new HandleData($engine, ['value' => 'original']));
+        $pipeline = new Pipeline([$engine], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $second = self::processed($pipeline, $evidence);
+        $data = $second->get('shaped');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame($first->get('shaped'), $data);
+        $this->assertSame('original', $data->get('value'));
+        $this->assertIsResource($data->handle);
+        $first->close();
+        $second->close();
+    }
+
+    /**
      * An object a value holds is copied for each FlowData, unless it has a
      * destructor, which may free what the copies would share, and an
-     * object held inside another object is shared, as in earlier releases.
+     * object held inside another object is shared.
      */
     public function testWhichObjectsInAResultAreCopied()
     {

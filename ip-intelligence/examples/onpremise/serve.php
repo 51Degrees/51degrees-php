@@ -78,11 +78,13 @@ function serveOptions(array $argv): array
 }
 
 /**
- * Stops with the message on standard error.
+ * Stops with the message on standard error, followed by the "Find out
+ * more" section every example ends with.
  */
 function serveStop(string $message): void
 {
     fwrite(STDERR, $message . "\n");
+    ExampleUtils::printFindOutMore(__FILE__);
     exit(1);
 }
 

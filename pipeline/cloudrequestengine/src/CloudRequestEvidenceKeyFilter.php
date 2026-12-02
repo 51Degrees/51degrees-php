@@ -30,8 +30,8 @@ use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 /**
  * The Evidence the Cloud Request Engine accepts, being the evidence keys the
  * cloud service lists and every page script's answer, as isAnswerKey says.
- * The answers have names that change with each script, so the service
- * cannot list them. Accepting them puts them in the cache key, so two
+ * The answers have names that change with each script, so the service's
+ * list cannot hold every one. Accepting them puts them in the cache key, so two
  * requests that differ only in an answer never share a cached response.
  * The list holds the listed keys alone.
  */

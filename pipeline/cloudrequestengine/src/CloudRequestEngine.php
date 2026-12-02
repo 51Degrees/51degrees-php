@@ -333,16 +333,11 @@ class CloudRequestEngine extends Engine
 
     /**
      * Whether a request goes to the cloud service whatever the cache holds,
-     * and its answer is not stored. The cache key is made from the Evidence
-     * keys the service lists, but the Engine sends every Evidence value. A
-     * page iteration carries the session id and the sequence, and a server
-     * may supply the visitor's JA4 and H2, none of which the service lists.
-     * Two iterations of one page that differ only in those would share a
-     * key, and the later one, which may carry the browser test answers the
-     * service waits for before it makes a 51Did, would be answered from the
-     * cache and never reach the service. So a request carrying any of
-     * {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any prefix and in any
-     * letter case, bypasses the cache. Any other request is cached unless
+     * and its answer is not stored. The session id, the sequence, the JA4
+     * and the HTTP/2 settings each belong to one visitor, so a response to a
+     * request carrying one is made for that visitor alone. A request
+     * carrying any of {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any
+     * prefix and in any letter case, therefore bypasses the cache. Any other request is cached unless
      * its response is made for one visitor, as
      * {@see CloudRequestEngine::holdsValueForOneRequest()} decides.
      */

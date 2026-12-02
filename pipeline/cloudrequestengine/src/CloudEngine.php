@@ -272,22 +272,33 @@ class CloudEngine extends CloudEngineBase
      * Whether a value from the response is one the property can have.
      * HumanConfidence, in the derived product, is only ever High, Medium or
      * Low, whatever text the cloud service returns, so Unknown or a sealed
-     * result is not a value. Any other property takes what it is given.
+     * result is not a value. A level in another letter case is given in its
+     * published spelling. Any other property takes what it is given.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
      *
-     * @param mixed $value
+     * @param mixed $value the value, set to the level's published spelling
+     * where it is a level in another letter case
      */
-    private function isValueThePropertyCanHave(string $key, $value): bool
+    private function isValueThePropertyCanHave(string $key, &$value): bool
     {
         if (strtolower((string) $this->dataKey) !== self::HUMAN_CONFIDENCE_PRODUCT
             || strtolower($key) !== self::HUMAN_CONFIDENCE_PROPERTY
         ) {
             return true;
         }
+        if (!is_string($value)) {
+            return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $level) {
+            if (strcasecmp($value, $level) === 0) {
+                $value = $level;
 
-        return is_string($value)
-            && in_array($value, Constants::HUMAN_CONFIDENCE_VALUES, true);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

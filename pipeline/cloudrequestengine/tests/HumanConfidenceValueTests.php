@@ -65,12 +65,20 @@ class HumanConfidenceValueTests extends TestCase
         }
     }
 
+    public function testALevelInAnotherLetterCaseIsGivenInItsPublishedSpelling(): void
+    {
+        foreach (['high' => 'High', 'MEDIUM' => 'Medium', 'lOw' => 'Low'] as $text => $level) {
+            $value = $this->value('derived', $text);
+            $this->assertTrue($value->hasValue, $text);
+            $this->assertSame($level, $value->value);
+        }
+    }
+
     public function testAnyOtherTextIsNoValue(): void
     {
         foreach ([
             'Unknown',
             'uNKNOWN',
-            'high',
             'AKZrUdpSyCDDBb1gSk3W2frqVWk7faTkj2jZx',
             '',
             '3',

@@ -171,18 +171,17 @@ class Constants
         'resource', 'license', 'licence', 'values',
     ];
 
-    // Evidence names, under any prefix, that the service reads but does not
-    // list, so the cache key leaves them out. A request carrying one goes to
-    // the service whatever the cache holds. See
-    // CloudRequestEngine::bypassesCache().
+    // Evidence names, under any prefix, that belong to one visitor. A
+    // request carrying one goes to the service whatever the cache holds, and
+    // its response is not stored. See CloudRequestEngine::bypassesCache().
     public const UNCACHED_EVIDENCE_NAMES = [
         'session-id', 'sequence', 'ja4', 'h2',
     ];
 
     // A page's scripts send their answers as query and cookie values whose
     // name starts with this, in any letter case. The rest of the name changes
-    // with each script, so the service cannot list it among its evidence
-    // keys. See CloudRequestEvidenceKeyFilter.
+    // with each script, so the service's list of evidence keys cannot hold
+    // every one. See CloudRequestEvidenceKeyFilter.
     public const ANSWER_NAME_START = '51d_';
 
     // The Evidence prefixes the answers arrive under.

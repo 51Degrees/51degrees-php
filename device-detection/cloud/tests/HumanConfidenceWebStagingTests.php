@@ -73,8 +73,7 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
     /**
      * A passive request with the resource key alone is not a licensed
      * server call, so the cloud service seals HumanConfidence. The source
-     * beside it, where given, is Passive, because no browser tests have
-     * run. This checks the cloud service, with no example, so a failure
+     * beside it is Passive, because no browser tests have run. This checks the cloud service, with no example, so a failure
      * here is the cloud service's or the key's.
      */
     public function testPassiveCallWithTheResourceKeyGetsASealedResult()
@@ -85,21 +84,20 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
 
         $message = (string) json_encode($derived);
         $this->assertTrue(self::isSealed($derived[self::PROPERTY] ?? null), $message);
-        $this->assertContains($derived[self::SOURCE_PROPERTY] ?? null, [null, 'Passive'], $message);
+        $this->assertSame('Passive', $derived[self::SOURCE_PROPERTY] ?? null, $message);
     }
 
     /**
      * The first step through the example. The example asks the cloud
      * service with the resource key and the headers of the request it was
      * sent, so it gets a sealed result and passes it on, with the source
-     * Passive where the cloud service gives one.
+     * Passive.
      */
     public function testExamplePassiveGivesASealedResult()
     {
         self::assertIncludesTheProperty(self::$properties);
 
-        $answer = self::get('/passive', Constants::UA_HEADER . Constants::CHROME_UA . "
-");
+        $answer = self::get('/passive', Constants::UA_HEADER . Constants::CHROME_UA . "\r\n");
 
         $this->assertSame(200, $answer['status'], self::printed($answer));
         $this->assertNoFault($answer);
@@ -107,7 +105,7 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
         $this->assertIsArray($json, self::printed($answer));
         $this->assertArrayNotHasKey('error', $json, self::printed($answer));
         $this->assertTrue(self::isSealed($json['humanConfidence'] ?? null), self::printed($answer));
-        $this->assertContains($json['source'] ?? null, [null, 'Passive'], self::printed($answer));
+        $this->assertSame('Passive', $json['source'] ?? null, self::printed($answer));
     }
 
     /**
@@ -148,9 +146,7 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
         $message = str_replace(
             self::$key,
             '<key>',
-            "HTTP status {$answer['status']}.
-Body:
-{$answer['body']}"
+            "HTTP status {$answer['status']}.\nBody:\n{$answer['body']}"
         );
         $this->assertSame(200, $answer['status'], $message);
         $json = json_decode($answer['body'], true);
@@ -162,7 +158,8 @@ Body:
 
     /**
      * Whether the value is a sealed result, being text that is not blank and
-     * is not one of the levels in any letter case.
+     * is not one of the levels, or Unknown, in any letter case. Unknown is
+     * never a HumanConfidence answer, so it never passes as sealed.
      *
      * @param mixed $value
      */
@@ -170,7 +167,7 @@ Body:
     {
         return is_string($value) &&
             trim($value) !== '' &&
-            !in_array(strtolower($value), array_map('strtolower', self::LEVELS), true);
+            !in_array(strtolower($value), array_map('strtolower', array_merge(self::LEVELS, ['Unknown'])), true);
     }
 
     /**
@@ -186,7 +183,7 @@ Body:
         $answer = self::request('/redeem', [
             'method' => 'POST',
             'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
-            'content' => http_build_query(['sealedResult' => self::NOT_SEALED])
+            'content' => http_build_query(['humanconfidence' => self::NOT_SEALED])
         ]);
 
         $this->assertNoFault($answer);

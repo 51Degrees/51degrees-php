@@ -62,6 +62,11 @@ class CloudEngine extends CloudEngineBase
      */
     private const WEIGHTED_VALUE_KEYS = ['value', 'rawweighting'];
 
+    // The product and property whose value is only ever one of
+    // Constants::HUMAN_CONFIDENCE_VALUES.
+    private const HUMAN_CONFIDENCE_PRODUCT = 'derived';
+    private const HUMAN_CONFIDENCE_PROPERTY = 'humanconfidence';
+
     /**
      * @var array<string, array<string, mixed>>
      */
@@ -198,6 +203,10 @@ class CloudEngine extends CloudEngineBase
             foreach ($cloudData[$this->dataKey] as $key => $value) {
                 if (isset($cloudData[$this->dataKey][$key . 'nullreason'])) {
                     $result[$key] = new AspectPropertyValue($cloudData[$this->dataKey][$key . 'nullreason']);
+                } elseif (!$this->isValueThePropertyCanHave((string) $key, $value)) {
+                    $result[$key] = new AspectPropertyValue(
+                        $this->missingPropertyReason((string) $key)
+                    );
                 } else {
                     $result[$key] = new AspectPropertyValue(
                         null,
@@ -210,6 +219,44 @@ class CloudEngine extends CloudEngineBase
 
             $flowData->setElementData($data);
         }
+    }
+
+    /**
+     * Whether a value from the response is one the property can have.
+     * HumanConfidence, in the derived product, is only ever High, Medium or
+     * Low, whatever text the cloud service returns, so Unknown or a sealed
+     * result is not a value. Any other property takes what it is given.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+     *
+     * @param mixed $value
+     */
+    private function isValueThePropertyCanHave(string $key, $value): bool
+    {
+        if (strtolower((string) $this->dataKey) !== self::HUMAN_CONFIDENCE_PRODUCT
+            || strtolower($key) !== self::HUMAN_CONFIDENCE_PROPERTY
+        ) {
+            return true;
+        }
+
+        return is_string($value)
+            && in_array($value, Constants::HUMAN_CONFIDENCE_VALUES, true);
+    }
+
+    /**
+     * The reason this engine's data gives for a property it has no value
+     * for, so a value the property cannot have reads as a missing one.
+     */
+    private function missingPropertyReason(string $key): string
+    {
+        try {
+            (new \fiftyone\pipeline\engines\MissingPropertyService())
+                ->check($key, $this);
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+
+        return '';
     }
 
     /**

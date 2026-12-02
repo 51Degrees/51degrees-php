@@ -76,18 +76,41 @@ class StoppedExampleFindOutMoreTests extends TestCase
     }
 
     /**
+     * The launcher of the web examples ends each stop with the "Find out
+     * more" section too, whether it was given no example or the extension
+     * is not loaded.
+     */
+    public function testTheWebExampleLauncherGivesTheFindOutMoreLinksWhenItStops(): void
+    {
+        $serve = __DIR__ . '/../examples/onpremise/serve.php';
+        foreach ([[], ['web']] as $args) {
+            [$status, $printed] = $this->runPhp($serve, $args);
+
+            $this->assertSame(1, $status, $printed);
+            $this->assertStringContainsString('Find out more', $printed);
+            $this->assertStringContainsString(
+                'https://51degrees.com/',
+                $printed
+            );
+            $this->assertStringContainsString('utm_source=code', $printed);
+        }
+    }
+
+    /**
      * Runs the example in a PHP with no php.ini of its own, so that no
      * extension is loaded, and with the settings of tests/bootstrap.php,
      * and gives its exit status and what it wrote.
      *
+     * @param array<string> $args The example's arguments
      * @return array{0: int, 1: string}
      */
-    private function runPhp(string $example): array
+    private function runPhp(string $example, array $args = []): array
     {
         $command = implode(' ', array_map('escapeshellarg', array_merge(
             [PHP_BINARY, '-n', '-d', 'display_errors=1'],
             ChildPhp::settings(),
-            [$example]
+            [$example],
+            $args
         ))) . ' 2>&1';
         $process = proc_open(
             $command,

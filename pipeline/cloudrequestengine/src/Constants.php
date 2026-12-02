@@ -70,9 +70,18 @@ class Constants
     public const MESSAGE_CLOUD_WARNING =
             "Warning returned from 51Degrees cloud service: '%s'";
 
+    // The lowest status of an answer that refuses the request itself, and
+    // the lowest of one that says the service failed.
+    public const HTTP_CLIENT_ERROR_MIN = 400;
+    public const HTTP_SERVER_ERROR_MIN = 500;
+
+    // Too Many Requests (RFC 6585 section 4). The service is limiting
+    // requests for now, so asking again later can succeed.
+    public const HTTP_TOO_MANY_REQUESTS = 429;
+
     // Logged when a discovery request made as the engine is built fails
-    // with anything but a 4xx answer. The first placeholder is what was
-    // asked for, and the second the failure.
+    // with anything but a 4xx answer other than 429. The first placeholder
+    // is what was asked for, and the second the failure.
     public const MESSAGE_DISCOVERY_DEFERRED =
         'CloudRequestEngine could not get the %s from the cloud service ' .
         'when it was built, and will ask again when it is first used. %s';

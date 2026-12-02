@@ -137,10 +137,10 @@ class Messages
 
     /**
      * Logged once for each class and name when a typed getter reads a
-     * Property that is not there, which reads as the type's empty value.
-     * This takes the name, then the element's Data Key.
+     * Property that is not there, or is null, which reads as the type's
+     * empty value. This takes the name, then the element's Data Key.
      */
-    public const PROPERTY_NOT_FOUND_READ_EMPTY = "Property '%s' is not present in the data for element '%s', so it was read as an empty value. Check the property name, or read it with get() and check for null.";
+    public const PROPERTY_NOT_FOUND_READ_EMPTY = "Property '%s' is not present, or is null, in the data for element '%s', so it was read as an empty value. Check the property name, or read it with get() and check for null.";
 
     /**
      * A typed getter was asked for a Property whose value is not a single

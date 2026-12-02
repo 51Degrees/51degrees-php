@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\engines\tests;
 
+use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\EvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
@@ -57,7 +58,8 @@ class MemoryKeyedCache extends DataKeyedCache
 /**
  * An Engine that accepts two User-Agent keys and counts how many times it
  * processes a FlowData, so that a result served from the cache shows as a
- * count that did not move.
+ * count that did not move. Its results also hold a value, and a list of
+ * values, as AspectPropertyValue objects.
  */
 class CountingEngine extends Engine
 {
@@ -65,6 +67,8 @@ class CountingEngine extends Engine
 
     public array $properties = [
         'count' => ['type' => 'int'],
+        'aspect' => ['type' => 'string'],
+        'aspects' => ['type' => 'array'],
     ];
 
     public int $processed = 0;
@@ -81,7 +85,11 @@ class CountingEngine extends Engine
         ++$this->processed;
         $flowData->setElementData(new AspectDataDictionary(
             $this,
-            ['count' => $this->processed]
+            [
+                'count' => $this->processed,
+                'aspect' => new AspectPropertyValue(null, 'original'),
+                'aspects' => [new AspectPropertyValue(null, 'original')],
+            ]
         ));
     }
 }
@@ -196,6 +204,38 @@ class CacheKeyTests extends TestCase
         $this->assertSame('second', $secondData->setByCaller);
         $this->assertFalse(isset($thirdData->setByCaller));
         $this->assertSame(1, $thirdData->get('count'));
+
+        foreach ([$first, $second, $third] as $flowData) {
+            $flowData->close();
+        }
+    }
+
+    /**
+     * A value code changes inside a FlowData's result after processing, such
+     * as the value of an AspectPropertyValue, alone or in a list, stays with
+     * that FlowData too.
+     */
+    public function testAValueChangedInsideAResultReachesNoOtherFlowData()
+    {
+        $engine = self::engine();
+        $pipeline = new Pipeline([$engine], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $first->get('counting')->get('aspect')->value = 'first';
+        $first->get('counting')->get('aspects')[0]->value = 'first';
+
+        $second = self::processed($pipeline, $evidence);
+        $second->get('counting')->get('aspect')->hasValue = false;
+
+        $third = self::processed($pipeline, $evidence);
+        $thirdData = $third->get('counting');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame('first', $first->get('counting')->get('aspect')->value);
+        $this->assertFalse($second->get('counting')->get('aspect')->hasValue);
+        $this->assertSame('original', $thirdData->get('aspect')->value);
+        $this->assertSame('original', $thirdData->get('aspects')[0]->value);
 
         foreach ([$first, $second, $third] as $flowData) {
             $flowData->close();

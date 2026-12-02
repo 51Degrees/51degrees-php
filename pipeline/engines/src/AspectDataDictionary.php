@@ -51,6 +51,17 @@ class AspectDataDictionary extends AspectData
     }
 
     /**
+     * A copy holds copies of the objects its values hold, such as each
+     * AspectPropertyValue, so a value changed on one copy never changes
+     * another.
+     */
+    public function __clone()
+    {
+        parent::__clone();
+        $this->contents = self::copyObjects($this->contents);
+    }
+
+    /**
      * Get the values contained in the aspectData instance as a dictionary
      * of keys and values.
      *

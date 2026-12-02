@@ -30,12 +30,13 @@ use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
- * The ElementData of the CloudRequestEngine and of a CloudEngine, which
- * extends CloudEngineBase, is read only once each has finished.
+ * A write to the ElementData of the CloudRequestEngine and of a
+ * CloudEngine, which extends CloudEngineBase, once each has finished is
+ * kept, with a warning.
  */
 class ReadOnlyTests extends CloudRequestEngineTestsBase
 {
-    public function testTheCloudEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testTheCloudEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         $cloud = new CloudRequestEngine([
             'resourceKey' => self::resourceKey,
@@ -49,12 +50,8 @@ class ReadOnlyTests extends CloudRequestEngineTestsBase
         $flowData->process();
 
         foreach (['cloud', 'device'] as $key) {
-            try {
-                $flowData->get($key)->probe = 1;
-                $this->fail("A write to the $key data did not throw.");
-            } catch (\Exception $e) {
-                $this->assertStringContainsString('has finished processing', $e->getMessage(), $key);
-            }
+            $flowData->get($key)->probe = 1;
+            $this->assertSame(1, $flowData->get($key)->probe, $key);
         }
     }
 }

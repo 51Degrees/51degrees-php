@@ -29,12 +29,13 @@ use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\ipintelligence\tests\classes\OnPremiseTestCase;
 
 /**
- * The ElementData of IpIntelligenceOnPremise is read only once it has
- * finished. Its values read from the native results are not writes.
+ * A write to the ElementData of IpIntelligenceOnPremise once it has
+ * finished is kept, with a warning. Its values read from the native
+ * results are not writes.
  */
 class ReadOnlyOnPremiseTests extends OnPremiseTestCase
 {
-    public function testIpIntelligenceOnPremiseElementDataIsReadOnlyOnceProcessed(): void
+    public function testIpIntelligenceOnPremiseElementDataKeepsAWriteOnceProcessed(): void
     {
         $pipeline = (new PipelineBuilder())->add(self::buildEngine())->build();
         try {
@@ -43,8 +44,8 @@ class ReadOnlyOnPremiseTests extends OnPremiseTestCase
                 $flowData->evidence->set('query.client-ip-51d', '8.8.8.8');
                 $flowData->process();
 
-                $this->expectExceptionMessage('has finished processing');
                 $flowData->ip->probe = 1;
+                $this->assertSame(1, $flowData->ip->probe);
             } finally {
                 $flowData->close();
             }

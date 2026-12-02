@@ -37,9 +37,10 @@ class ElementData
 
     /**
      * Whether the FlowElements that write the data have finished
-     * processing, when a write through the data throws.
+     * processing, after which a write through the data logs a warning.
      */
     private bool $writesFinished = false;
+
 
     /**
      * The properties set through the data by name. They are kept here, not
@@ -70,58 +71,85 @@ class ElementData
     }
 
     /**
-     * ElementData is written only by the FlowElement that provides it, or
-     * the FlowElements that share it, while they process, so setting a
-     * property through it once they have finished throws.
+     * Sets a property through the data. ElementData is written only by the
+     * FlowElement that provides it, or the FlowElements that share it,
+     * while they process.
      *
+     * The magic methods declare no return type and no type beyond string
+     * for the name, so a subclass with magic methods of its own, typed or
+     * untyped, still loads.
+     *
+     * @param string $key
      * @param mixed $value
-     * @throws \Exception once the FlowElements that write it have finished
+     * @return void
      */
-    public function __set(string $key, $value): void
+    public function __set(string $key, $value)
     {
         $this->checkWritesNotFinished($key);
         $this->properties[$key] = $value;
     }
 
     /**
-     * Whether a property was set through the data. It has no types, so
-     * subclasses that answer for their own values keep their signatures.
+     * Whether a property was set through the data.
      *
      * @param string $key
      * @return bool
      */
-    public function __isset($key)
+    public function __isset(string $key)
     {
         return isset($this->properties[$key]);
     }
 
     /**
-     * Removes a property set through the data, which is a write, so it
-     * throws once the FlowElements that write the data have finished.
+     * Removes a property set through the data, which is a write.
      *
-     * @throws \Exception once the FlowElements that write it have finished
+     * @param string $key
+     * @return void
      */
-    public function __unset(string $key): void
+    public function __unset(string $key)
     {
         $this->checkWritesNotFinished($key);
         unset($this->properties[$key]);
     }
 
     /**
-     * Throws once the FlowElements that write the data have finished. Every
-     * method that writes the data calls this first.
+     * Logs a warning, once for each element and name, when the FlowElements
+     * that write the data have finished. The write still takes effect, so
+     * code that sets a value on finished data, such as a subclass that
+     * keeps a value it works out when it is first read, keeps working.
+     * Every method that writes the data calls this first.
      *
      * @param string $key the name being written, for the message
-     * @throws \Exception once the FlowElements that write it have finished
      */
     protected function checkWritesNotFinished(string $key): void
     {
         if ($this->writesFinished) {
-            throw new \Exception(sprintf(
+            $this->warnOnce('write', $key, sprintf(
                 Messages::ELEMENT_DATA_FINISHED,
                 $key,
                 $this->flowElement->dataKey
             ));
+        }
+    }
+
+    /**
+     * Logs a warning to each Pipeline of the FlowElement, once in the life
+     * of each Pipeline for each class of data, element, kind of warning
+     * and name.
+     *
+     * @param string $kind the kind of warning, such as write
+     * @param string $key the name the warning is about
+     */
+    private function warnOnce(string $kind, string $key, string $message): void
+    {
+        $about = implode(' ', [
+            $kind,
+            static::class,
+            $this->flowElement->dataKey,
+            $key,
+        ]);
+        foreach ($this->flowElement->pipelines as $pipeline) {
+            $pipeline->logOnce('warning', $about, $message);
         }
     }
 
@@ -164,8 +192,11 @@ class ElementData
      * The value of a Property as a string. For an AspectPropertyValue it is
      * the value held.
      *
-     * @throws \Exception when the Property is not there, has no value, in
-     *   which case the message is the reason, or is not a single value
+     * A Property that is not there reads as the type's empty value, with a
+     * warning logged once for each name.
+     *
+     * @throws \Exception when the Property has no value, in which case the
+     *   message is the reason, or is not a single value
      */
     public function getAsString(string $key): string
     {
@@ -176,8 +207,11 @@ class ElementData
      * The value of a Property as a float. For an AspectPropertyValue it is
      * the value held.
      *
-     * @throws \Exception when the Property is not there, has no value, in
-     *   which case the message is the reason, or is not a single value
+     * A Property that is not there reads as the type's empty value, with a
+     * warning logged once for each name.
+     *
+     * @throws \Exception when the Property has no value, in which case the
+     *   message is the reason, or is not a single value
      */
     public function getAsFloat(string $key): float
     {
@@ -188,8 +222,11 @@ class ElementData
      * The value of a Property as an int. For an AspectPropertyValue it is
      * the value held.
      *
-     * @throws \Exception when the Property is not there, has no value, in
-     *   which case the message is the reason, or is not a single value
+     * A Property that is not there reads as the type's empty value, with a
+     * warning logged once for each name.
+     *
+     * @throws \Exception when the Property has no value, in which case the
+     *   message is the reason, or is not a single value
      */
     public function getAsInteger(string $key): int
     {
@@ -198,22 +235,25 @@ class ElementData
 
     /**
      * The single value of a Property, from inside an AspectPropertyValue
-     * where it is one, for the typed getters to convert.
+     * where it is one, for the typed getters to convert. A Property that is
+     * not there gives null, with a warning logged once for each name.
      *
      * @param string $type The type asked for, for the message
-     * @return bool|float|int|string
-     * @throws \Exception when the Property is not there, has no value or is
-     *   not a single value
+     * @return null|bool|float|int|string
+     * @throws \Exception when the Property has no value or is not a single
+     *   value
      */
     private function singleValue(string $key, string $type)
     {
         $value = $this->get($key);
         if ($value === null) {
-            throw new \Exception(sprintf(
-                Messages::PROPERTY_NOT_FOUND,
+            $this->warnOnce('read', $key, sprintf(
+                Messages::PROPERTY_NOT_FOUND_READ_EMPTY,
                 $key,
                 $this->flowElement->dataKey
             ));
+
+            return null;
         }
 
         if ($value instanceof AspectPropertyValue) {

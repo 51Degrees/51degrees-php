@@ -58,21 +58,41 @@ class Messages
     public const DATA_KEY_DEPRECATED = "The Data Key '%s' is deprecated and will be removed in a later release. Use '%s', which gives the same element and data.";
     public const PASS_KEY_VALUE = 'Must pass key and value';
     public const FLOW_DATA_PROCESSED = 'FlowData already processed';
-    public const FLOW_DATA_FINISHED = 'Cannot add %s: the FlowData has finished processing.';
-    public const ELEMENT_DATA_FINISHED = "Cannot set '%s': the FlowElement that writes the data for element '%s' has finished processing.";
 
     /**
-     * Thrown when a property of a Pipeline other than a setting, such as
-     * flowElements, is set. This takes the name of the property as a format
-     * argument.
+     * Logged once for each kind of write when something is added to a
+     * FlowData that has finished processing. The write still takes effect.
+     * This takes what was added.
      */
-    public const PIPELINE_IMMUTABLE = "A Pipeline cannot be changed once it is built, so '%s' cannot be set. Build a new Pipeline with the FlowElements it needs instead.";
+    public const FLOW_DATA_FINISHED = '%s was added to a FlowData that has finished processing. It is kept, but a finished FlowData should not be changed. Add it before processing, or in a FlowElement.';
 
     /**
-     * Thrown when a setting of a Pipeline, such as logger, is set. This
-     * takes the name of the setting as a format argument.
+     * Logged once for each class and name when a property is set on
+     * ElementData once the FlowElement that writes it has finished. The
+     * value is still set. This takes the name, then the element's Data Key.
      */
-    public const PIPELINE_SETTING_IMMUTABLE = "A Pipeline cannot be changed once it is built, so '%s' cannot be set. Give it in the settings when the Pipeline is built instead.";
+    public const ELEMENT_DATA_FINISHED = "'%s' was set on the data for element '%s' after the FlowElement that writes it has finished processing. The value is kept, but finished data should not be changed. Set it while the FlowElement processes instead.";
+
+    /**
+     * Logged when a property of a Pipeline other than a setting, such as
+     * flowElements, is set. The Pipeline is left as it was. This takes the
+     * name of the property as a format argument.
+     */
+    public const PIPELINE_IMMUTABLE = "A Pipeline cannot be changed once it is built, so '%s' was not set. Build a new Pipeline with the FlowElements it needs instead.";
+
+    /**
+     * Logged once for each setting, such as suppressProcessExceptions, set
+     * on a Pipeline once it is built. The new value is used. This takes the
+     * name of the setting as a format argument.
+     */
+    public const PIPELINE_SETTING_CHANGED = "'%s' was set on a Pipeline after it was built. The new value is used, but give it in the settings when the Pipeline is built instead.";
+
+    /**
+     * Logged when a filter function is set on the evidence key filter a
+     * Pipeline gives, which every caller shares, so it is not set. This
+     * takes the name of the property as a format argument.
+     */
+    public const PIPELINE_FILTER_SHARED = "The Pipeline's evidence key filter is shared by every caller, so '%s' was not set on it. Filter the Evidence in your own code, or give a FlowElement the filter it needs.";
 
     /**
      * Thrown when a Pipeline has no element with the key asked for. This
@@ -120,5 +140,12 @@ class Messages
      * value, such as a list. This takes the property name, then the type
      * asked for, as format arguments.
      */
+    /**
+     * Logged once for each class and name when a typed getter reads a
+     * Property that is not there, which reads as the type's empty value.
+     * This takes the name, then the element's Data Key.
+     */
+    public const PROPERTY_NOT_FOUND_READ_EMPTY = "Property '%s' is not present in the data for element '%s', so it was read as an empty value. Check the property name, or read it with get() and check for null.";
+
     public const PROPERTY_NOT_SCALAR = "The value of property '%s' is not a single value, so it cannot be read as %s.";
 }

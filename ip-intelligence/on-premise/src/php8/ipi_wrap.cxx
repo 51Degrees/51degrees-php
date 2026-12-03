@@ -1302,6 +1302,35 @@ SWIGINTERN int ResultsIpi_copyValueAsUTF8String(ResultsIpi *self,int requiredPro
         }
         return required;
     }
+SWIGINTERN unsigned int EvidenceBase_size(EvidenceBase const *self){
+        return (unsigned int)self->size();
+    }
+SWIGINTERN void EvidenceBase_clear(EvidenceBase *self){
+        self->clear();
+    }
+SWIGINTERN std::string const &EvidenceBase_get(EvidenceBase *self,std::string const &key){
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        return i->second;
+    }
+SWIGINTERN void EvidenceBase_set(EvidenceBase *self,std::string const &key,std::string const &value){
+        (*self)[key] = value;
+    }
+SWIGINTERN void EvidenceBase_del(EvidenceBase *self,std::string const &key){
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        self->erase(i);
+    }
+SWIGINTERN bool EvidenceBase_has_key(EvidenceBase *self,std::string const &key){
+        return self->find(key) != self->end();
+    }
+SWIGINTERN bool EvidenceBase_is_empty(EvidenceBase const *self){
+        return self->empty();
+    }
 
     #define IPI_CLASS_PREFIX "FiftyOneDegreesIpi"
     #define IPI_MODULE_NAME "FiftyOneDegreesIpIntelligenceEngine"
@@ -24655,6 +24684,424 @@ static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,__construct) {
 }
 
 
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,size) {
+  EvidenceBase *arg1 = 0 ;
+  unsigned int result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      result = (unsigned int)EvidenceBase_size((EvidenceBase const *)arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_LONG(result);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,clear) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      EvidenceBase_clear(arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,get) {
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  std::string *result = 0 ;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      try {
+        result = (std::string *) &EvidenceBase_get(arg1,(std::string const &)*arg2);
+      } catch(std::out_of_range &_e) {
+        (void)_e;
+        zend_throw_exception(NULL, "C++ std::out_of_range exception thrown", 0);
+        goto fail;
+        
+      };
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  ZVAL_STRINGL(return_value, result->data(), result->size());
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,set) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string *arg3 = 0 ;
+  std::string temp2 ;
+  std::string temp3 ;
+  zval args[2];
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  
+  convert_to_string(&args[1]);
+  temp3.assign(Z_STRVAL(args[1]), Z_STRLEN(args[1]));
+  arg3 = &temp3;
+  
+  {
+    try {
+      EvidenceBase_set(arg1,(std::string const &)*arg2,(std::string const &)*arg3);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,del) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      try {
+        EvidenceBase_del(arg1,(std::string const &)*arg2);
+      } catch(std::out_of_range &_e) {
+        (void)_e;
+        zend_throw_exception(NULL, "C++ std::out_of_range exception thrown", 0);
+        goto fail;
+        
+      };
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,has_key) {
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  bool result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      result = (bool)EvidenceBase_has_key(arg1,(std::string const &)*arg2);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_BOOL((result) ? 1 : 0);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,is_empty) {
+  EvidenceBase *arg1 = 0 ;
+  bool result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      result = (bool)EvidenceBase_is_empty((EvidenceBase const *)arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_BOOL((result) ? 1 : 0);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
 
 
 PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,__set) {
@@ -26250,6 +26697,25 @@ ZEND_END_ARG_INFO()
 #define swig_arginfo_EngineIpiSwig_processBase swig_arginfo_EngineBaseSwig_processBase
 #define swig_arginfo_EngineIpiSwig_refreshData swig_arginfo_EngineBaseSwig_refreshData
 #define swig_arginfo_new_EvidenceBaseSwig swig_arginfo_new_BoolValueSwig
+#define swig_arginfo_MapStringStringSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
+#define swig_arginfo_EvidenceBaseSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
+#define swig_arginfo_MapStringStringSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
+#define swig_arginfo_EvidenceBaseSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
+#define swig_arginfo_MapStringStringSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
+#define swig_arginfo_EvidenceBaseSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_has_key, 0, 1, MAY_BE_BOOL)
+ ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
+ZEND_END_ARG_INFO()
+#define swig_arginfo_EvidenceBaseSwig_has_key swig_arginfo_MapStringStringSwig_has_key
+#define swig_arginfo_MapStringStringSwig_is_empty swig_arginfo_BoolValueSwig_getValue
+#define swig_arginfo_EvidenceBaseSwig_is_empty swig_arginfo_BoolValueSwig_getValue
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_set, 0, 2, MAY_BE_VOID)
+ ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
+ ZEND_ARG_TYPE_MASK(0,arg2,MAY_BE_STRING,NULL)
+ZEND_END_ARG_INFO()
+#define swig_arginfo_EvidenceBaseSwig_set swig_arginfo_MapStringStringSwig_set
+#define swig_arginfo_MapStringStringSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
+#define swig_arginfo_EvidenceBaseSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
 #define swig_arginfo_new_EvidenceIpiSwig swig_arginfo_new_BoolValueSwig
 #define swig_arginfo_new_IntegerValueSwig swig_arginfo_new_BoolValueSwig
 #define swig_arginfo_IntegerValueSwig_getNoValueMessage swig_arginfo_BoolValueSwig_getNoValueMessage
@@ -26272,18 +26738,6 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_INFO_EX(swig_arginfo_new_MapStringStringSwig, 0, 0, 1)
  ZEND_ARG_OBJ_TYPE_MASK(0,arg1,FiftyOneDegreesIpiMapStringStringSwig,0,NULL)
 ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
-#define swig_arginfo_MapStringStringSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
-#define swig_arginfo_MapStringStringSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_has_key, 0, 1, MAY_BE_BOOL)
- ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
-ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_is_empty swig_arginfo_BoolValueSwig_getValue
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_set, 0, 2, MAY_BE_VOID)
- ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
- ZEND_ARG_TYPE_MASK(0,arg2,MAY_BE_STRING,NULL)
-ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(swig_arginfo_MetaDataSwig_getComponentForProfile, 0, 1, FiftyOneDegreesIpiComponentMetaDataSwig, MAY_BE_NULL)
  ZEND_ARG_OBJ_TYPE_MASK(0,arg1,FiftyOneDegreesIpiProfileMetaDataSwig,MAY_BE_NULL,NULL)
 ZEND_END_ARG_INFO()
@@ -27217,6 +27671,13 @@ static const zend_function_entry class_ConfigIpiSwig_functions[] = {
 
 static const zend_function_entry class_EvidenceBaseSwig_functions[] = {
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__construct,swig_arginfo_new_EvidenceBaseSwig,ZEND_ACC_PUBLIC | ZEND_ACC_CTOR)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,size,swig_arginfo_EvidenceBaseSwig_size,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,clear,swig_arginfo_EvidenceBaseSwig_clear,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,get,swig_arginfo_EvidenceBaseSwig_get,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,set,swig_arginfo_EvidenceBaseSwig_set,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,del,swig_arginfo_EvidenceBaseSwig_del,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,has_key,swig_arginfo_EvidenceBaseSwig_has_key,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,is_empty,swig_arginfo_EvidenceBaseSwig_is_empty,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__set,swig_magic_arginfo_set,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__get,swig_magic_arginfo_get,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__isset,swig_magic_arginfo_isset,ZEND_ACC_PUBLIC)

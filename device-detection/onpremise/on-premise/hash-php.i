@@ -93,14 +93,13 @@ public:
 
 };
 
-// SWIG's PHP wrapper hands the stored pointer straight to the methods that
-// EvidenceDeviceDetection inherits from std::map, without converting it to
-// the map. The evidence classes have virtual methods, so the map sits after
-// the vtable pointer and the inherited methods would read and write the wrong
-// memory. These definitions take the pointer as an EvidenceDeviceDetection
-// instead, and replace the inherited methods of the same names with the
-// behaviour of SWIG's std_map.i.
-%extend EvidenceDeviceDetection {
+// The evidence classes inherit their map methods from std::map, but SWIG's
+// PHP wrapper hands those methods the stored pointer without converting it
+// to the map, which sits after EvidenceBase's vtable pointer. These
+// definitions take the pointer as an EvidenceBase, where every evidence
+// class starts, so each method reaches the map, and replace the inherited
+// methods of the same names with the behaviour of SWIG's std_map.i.
+%extend EvidenceBase {
 public:
     unsigned int size() const {
         return (unsigned int)self->size();

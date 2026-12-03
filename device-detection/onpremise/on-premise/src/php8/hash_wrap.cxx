@@ -712,6 +712,10 @@ SWIG_ConvertPtrAndOwn(zval *z, void **ptr, swig_type_info *ty, int flags, swig_o
 
       /* convert and cast value->ptr from value->type to ptr as ty. */
       value = swig_php_fetch_object(obj);
+      if (!value->ptr || !value->type) {
+        *ptr = 0;
+        return SWIG_ERROR;
+      }
       if (!ty) {
 	/* They don't care about the target type, so just pass on the pointer! */
 	*ptr = value->ptr;

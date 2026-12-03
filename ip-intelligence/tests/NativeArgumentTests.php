@@ -30,8 +30,9 @@ use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The native classes refuse a call they cannot make with an exception, and
- * the evidence classes keep their values. Each call runs in its own PHP, so
+ * The native classes refuse a call they cannot make with an exception,
+ * including one given an object the extension did not make, and the
+ * evidence classes keep their values. Each call runs in its own PHP, so
  * a call that stops PHP fails its test and leaves the others to run.
  */
 class NativeArgumentTests extends TestCase
@@ -77,6 +78,22 @@ foreach ([
     } catch (\Throwable $e) {
         echo get_class($e) . ': ' . $e->getMessage() . "\n";
     }
+}
+PHP;
+
+    // Makes the engine from the data file named first, and passes it
+    // evidence that no native evidence stands behind.
+    private const NO_NATIVE_ARGUMENT_SCRIPT = <<<'PHP'
+<?php
+$engine = new \FiftyOneDegreesIpiEngineIpiSwig($argv[1],
+    new \FiftyOneDegreesIpiConfigIpiSwig(),
+    new \FiftyOneDegreesIpiRequiredPropertiesConfigSwig(
+        new \FiftyOneDegreesIpiVectorStringSwig()));
+try {
+    $engine->process(unserialize('O:33:"FiftyOneDegreesIpiEvidenceIpiSwig":0:{}'));
+    echo "processed\n";
+} catch (\Throwable $e) {
+    echo get_class($e) . ': ' . $e->getMessage() . "\n";
 }
 PHP;
 
@@ -144,6 +161,17 @@ PHP;
             'as the extension did not make it.';
 
         $this->assertSame([$refused, $refused], $this->runScript(self::NO_NATIVE_SCRIPT));
+    }
+
+    public function testAnArgumentWithNoNativeObjectIsRefused(): void
+    {
+        $dataFile = realpath($this->liteDataFile());
+        $this->assertNotFalse($dataFile, 'The Lite data file is missing.');
+
+        $this->assertSame(
+            ["TypeError: No matching function for overloaded 'EngineIpiSwig_process'"],
+            $this->runScript(self::NO_NATIVE_ARGUMENT_SCRIPT, $dataFile)
+        );
     }
 
     public function testEvidenceKeepsItsValues(): void

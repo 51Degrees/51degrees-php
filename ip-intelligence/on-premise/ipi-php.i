@@ -117,7 +117,7 @@ IPI_RETURN_COPY(WeightedValue< double >)
  * to the map, which sits after EvidenceBase's vtable pointer. These
  * definitions take the pointer as an EvidenceBase, where every evidence
  * class starts, so each method reaches the map, and replace the inherited
- * methods of the same names with the behaviour of SWIG's std_map.i.
+ * methods of the same names with the behavior of SWIG's std_map.i.
  */
 %extend EvidenceBase {
 public:

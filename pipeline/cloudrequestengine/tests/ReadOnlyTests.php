@@ -27,12 +27,13 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
+use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
- * A write to the ElementData of the CloudRequestEngine and of a
- * CloudEngine, which extends CloudEngineBase, once each has finished is
- * kept, with a warning.
+ * A write to the ElementData of the CloudRequestEngine, of a CloudEngine,
+ * which extends CloudEngineBase, and of the DerivedCloudEngine once each has
+ * finished is kept, with a warning.
  */
 class ReadOnlyTests extends CloudRequestEngineTestsBase
 {
@@ -52,6 +53,28 @@ class ReadOnlyTests extends CloudRequestEngineTestsBase
         foreach (['cloud', 'device'] as $key) {
             $flowData->get($key)->probe = 1;
             $this->assertSame(1, $flowData->get($key)->probe, $key);
+        }
+    }
+
+    /**
+     * The DerivedCloudEngine's ElementData keeps a write too, on a request
+     * without a sealed Human Confidence result and on one with.
+     */
+    public function testTheDerivedCloudEnginesElementDataKeepsAWriteOnceProcessed(): void
+    {
+        foreach (['' => 'without', 'sealed' => 'with'] as $sealed => $case) {
+            $cloud = new CloudRequestEngine([
+                'resourceKey' => self::resourceKey,
+                'httpClient' => $this->mockHttp(),
+            ]);
+            $flowData = (new PipelineBuilder(['addJavaScriptBuilder' => false]))
+                ->add($cloud)->add(new DerivedCloudEngine())->build()->createFlowData();
+            $flowData->evidence->set('header.user-agent', self::userAgent);
+            $flowData->evidence->set('query.humanconfidence', $sealed);
+            $flowData->process();
+
+            $flowData->get('derived')->probe = 1;
+            $this->assertSame(1, $flowData->get('derived')->probe, $case);
         }
     }
 }

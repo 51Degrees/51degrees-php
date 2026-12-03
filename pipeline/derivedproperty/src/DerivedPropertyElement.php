@@ -36,7 +36,11 @@ use fiftyone\pipeline\core\ProvidesValuesAsString;
  * Computes one property per script from properties other elements in the
  * pipeline have already produced, and writes them under the element data
  * key `derived`. The element holds no data file, sends no request, keeps
- * nothing between requests and reads no evidence.
+ * nothing between requests and reads no evidence, apart from looking for
+ * a sealed Human Confidence result in query.humanconfidence. On a request
+ * that carries one, a HumanConfidence script gives Medium, and
+ * HumanConfidenceSource has no value, with a message saying why, as only
+ * the Cloud Request Engine can redeem it.
  *
  * A script runs where every source property it names can be read, and
  * otherwise has no value, with a message naming every property that could
@@ -56,6 +60,36 @@ class DerivedPropertyElement extends FlowElement
     public const DATA_KEY = 'derived';
 
     private const NOT_PRESENT = 'property not present on this request';
+
+    /** The Evidence that carries a sealed Human Confidence result. */
+    private const SEALED_RESULT_EVIDENCE = 'query.humanconfidence';
+
+    /**
+     * Matches text that is empty or only white space, as .NET's
+     * String.IsNullOrWhiteSpace, which the cloud service uses, sees it:
+     * the Unicode space, line and paragraph separators, U+0009 to U+000D,
+     * and U+0085. The Cloud Request Engine's SealedHumanConfidence uses the
+     * same pattern.
+     */
+    private const BLANK = '/^[\p{Z}\x{0009}-\x{000D}\x{0085}]*\z/u';
+
+    private const HUMAN_CONFIDENCE = 'HumanConfidence';
+
+    private const HUMAN_CONFIDENCE_SOURCE = 'HumanConfidenceSource';
+
+    /** HumanConfidence where a sealed result isn't redeemed. */
+    private const NOT_REDEEMED = 'Medium';
+
+    /**
+     * Why HumanConfidenceSource has no value on a request with a sealed
+     * result. This element can't redeem one, so nothing in the Pipeline
+     * redeems it, whether or not the Pipeline also has a Cloud Request
+     * Engine. The message is the specification's, word for word.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public const MESSAGE_NOTHING_REDEEMS =
+        'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
 
     public string $dataKey = self::DATA_KEY;
 
@@ -163,15 +197,48 @@ class DerivedPropertyElement extends FlowElement
             $data = new DerivedPropertyData($this);
             $flowData->setElementData($data);
         }
+        $sealed = self::carriesSealedResult($flowData);
         // Each value is written as soon as it is produced, so a later
         // script can read what an earlier one wrote.
         foreach ($this->scripts as $index => $script) {
+            if ($sealed && strcasecmp($script->outputName(), self::HUMAN_CONFIDENCE) === 0) {
+                $data->setValue($script->outputName(), new AspectPropertyValue(null, self::NOT_REDEEMED));
+                $data->setValue(
+                    self::HUMAN_CONFIDENCE_SOURCE,
+                    new AspectPropertyValue(self::MESSAGE_NOTHING_REDEEMS)
+                );
+                continue;
+            }
             $slots = [];
             foreach ($script->properties as $property) {
                 $slots[] = $this->readSlot($flowData, $property, $index);
             }
             $data->setValue($script->outputName(), $script->evaluate($slots));
         }
+    }
+
+    /**
+     * Whether the request carries a sealed Human Confidence result, being
+     * a query.humanconfidence, in any letter case, that isn't empty or only
+     * white space. This element can't redeem one, so HumanConfidence is
+     * then Medium and HumanConfidenceSource has no value, never a High or
+     * Low worked out here.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    private static function carriesSealedResult(FlowData $flowData): bool
+    {
+        $evidence = method_exists($flowData->evidence, 'getAllIncludingUnaccepted')
+            ? $flowData->evidence->getAllIncludingUnaccepted()
+            : $flowData->evidence->getAll();
+        foreach ($evidence as $key => $value) {
+            if (strcasecmp((string) $key, self::SEALED_RESULT_EVIDENCE) === 0 &&
+                is_scalar($value) && preg_match(self::BLANK, (string) $value) !== 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // -----------------------------------------------------------------

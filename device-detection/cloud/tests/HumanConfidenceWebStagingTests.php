@@ -23,15 +23,16 @@
 
 namespace fiftyone\pipeline\devicedetection\tests;
 
+use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
 use fiftyone\pipeline\devicedetection\tests\classes\Constants;
 use fiftyone\pipeline\devicedetection\tests\classes\HumanConfidenceWebTestCase;
 use fiftyone\pipeline\devicedetection\tests\classes\ResourceKeys;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 
 /**
  * The Human Confidence tests of what the staging cloud service serves and
- * the production one does not, being a sealed result for every call that is
- * not a licensed server call, HumanConfidenceSource and the Human Confidence
- * redeem with its status. They call the service
+ * the production one does not, being a passive level, HumanConfidenceSource
+ * and the Human Confidence redeem. They call the service
  * CLOUD_STAGING_ENDPOINT names, with the resource key in
  * RESOURCE_KEY_BESPOKE_STAGING, and skip, naming the variable, when either
  * is not set. A test that needs a property the key does not include fails,
@@ -46,6 +47,10 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
 
     // A value the cloud service did not seal, for the redeem.
     private const NOT_SEALED = 'not-a-sealed-value';
+
+    /** The specification's message: No License Key. */
+    private const NO_LICENSE_KEY =
+        'No value: the Cloud Request Engine has no License Key. Give it a License Key valid for Human Confidence.';
 
     protected static function resourceKeyVariable(): string
     {
@@ -63,37 +68,42 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
         return null;
     }
 
-    // None, so the example's redeem sends the cloud service no key, which
-    // it refuses the same way wherever the tests run.
+    // None, so the example's Cloud Request Engine can't redeem, and reads Medium the
+    // same way wherever the tests run.
     protected static function licenseKey(): ?string
     {
         return null;
     }
 
     /**
-     * A passive request with the resource key alone is not a licensed
-     * server call, so the cloud service seals HumanConfidence. The source
-     * beside it is Passive, because no browser tests have run. This checks the cloud service, with no example, so a failure
+     * A call with the resource key alone comes through the browser route,
+     * so the cloud service's answer holds HumanConfidence as a sealed
+     * result, whatever its source: text that isn't blank and isn't a
+     * level. This checks the cloud service, with no example, so a failure
      * here is the cloud service's or the key's.
      */
-    public function testPassiveCallWithTheResourceKeyGetsASealedResult()
+    public function testPassiveAnswerCarriesASealedResult()
     {
         self::assertIncludesTheProperty(self::$properties);
 
         $derived = self::passiveAnswer(self::$key);
 
         $message = (string) json_encode($derived);
-        $this->assertTrue(self::isSealed($derived[self::PROPERTY] ?? null), $message);
-        $this->assertSame('Passive', $derived[self::SOURCE_PROPERTY] ?? null, $message);
+        $value = $derived[self::PROPERTY] ?? null;
+        $this->assertIsString($value, $message);
+        $this->assertFalse(SealedHumanConfidence::isBlank($value), $message);
+        $this->assertNotContains($value, array_merge(self::LEVELS, ['Unknown']), $message);
     }
 
     /**
      * The first step through the example. The example asks the cloud
-     * service with the resource key and the headers of the request it was
-     * sent, so it gets a sealed result and passes it on, with the source
-     * Passive.
+     * service with the resource key alone and the headers of the request it
+     * was sent, which comes through the browser route, so the answer holds
+     * HumanConfidence as a sealed result. The request carries no sealed
+     * result, so the Pipeline gives HumanConfidence no value, with the
+     * Missing Properties reason, and the example shows no level.
      */
-    public function testExamplePassiveGivesASealedResult()
+    public function testExamplePassiveGivesNoLevelForASealedAnswer()
     {
         self::assertIncludesTheProperty(self::$properties);
 
@@ -104,8 +114,12 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
         $json = json_decode($answer['body'], true);
         $this->assertIsArray($json, self::printed($answer));
         $this->assertArrayNotHasKey('error', $json, self::printed($answer));
-        $this->assertTrue(self::isSealed($json['humanConfidence'] ?? null), self::printed($answer));
-        $this->assertSame('Passive', $json['source'] ?? null, self::printed($answer));
+        $this->assertNull($json['humanConfidence'] ?? null, self::printed($answer));
+        $this->assertStringStartsWith(
+            sprintf(MissingPropertyMessages::PREFIX, self::PROPERTY, 'derived'),
+            (string) ($json['humanConfidenceReason'] ?? ''),
+            self::printed($answer)
+        );
     }
 
     /**
@@ -130,9 +144,12 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
     }
 
     /**
-     * The cloud service's redeem answers a value it did not seal with the
-     * status unreadable and HumanConfidence Medium, which it gives whenever
-     * the status is not success, and no source.
+     * The cloud service's redeem, asked with the resource key, answers a
+     * value it did not seal with the status unreadable and the level
+     * Medium, which it gives whenever the status is not success. It reads
+     * the value as sealedResult and answers in status.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-redeem-endpoints
      */
     public function testRedeemOfAValueThatWasNotSealedIsUnreadable()
     {
@@ -153,46 +170,36 @@ class HumanConfidenceWebStagingTests extends HumanConfidenceWebTestCase
         $this->assertIsArray($json, $message);
         $this->assertSame('unreadable', $json['status'] ?? null, $message);
         $this->assertSame('Medium', $json['humanConfidence'] ?? null, $message);
-        $this->assertArrayNotHasKey('humanConfidenceSource', $json, $message);
-    }
-
-    /**
-     * Whether the value is a sealed result, being text that is not blank and
-     * is not one of the levels, or Unknown, in any letter case. Unknown is
-     * never a HumanConfidence answer, so it never passes as sealed.
-     *
-     * @param mixed $value
-     */
-    private static function isSealed($value): bool
-    {
-        return is_string($value) &&
-            trim($value) !== '' &&
-            !in_array(strtolower($value), array_map('strtolower', array_merge(self::LEVELS, ['Unknown'])), true);
     }
 
     /**
      * The third step through the example, with no license key and a value
-     * the cloud service did not seal. The example sends the cloud service
-     * no key, so the redeem refuses it, and the example passes the refusal
-     * on with its status rather than an error of its own.
+     * the cloud service did not seal. The Cloud Request Engine can't redeem without a
+     * License Key, so the example reads HumanConfidence Medium and
+     * HumanConfidenceSource with no value and the message that says why,
+     * with no error.
      */
-    public function testExampleRedeemWithoutALicenseKeyPassesOnTheRefusal()
+    public function testExampleReadsMediumForASealedResultItCannotRedeem()
     {
         self::assertIncludesTheProperty(self::$properties);
 
-        $answer = self::request('/redeem', [
+        $answer = self::request('/humanconfidence', [
             'method' => 'POST',
             'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
             'content' => http_build_query(['humanconfidence' => self::NOT_SEALED])
         ]);
 
         $this->assertNoFault($answer);
-        $this->assertSame(401, $answer['status'], self::printed($answer));
+        $this->assertSame(200, $answer['status'], self::printed($answer));
         $json = json_decode($answer['body'], true);
         $this->assertIsArray($json, self::printed($answer));
-        $this->assertIsArray($json['errors'] ?? null, self::printed($answer));
-        $this->assertNotEmpty($json['errors'], self::printed($answer));
         $this->assertArrayNotHasKey('error', $json, self::printed($answer));
-        $this->assertArrayNotHasKey('humanConfidence', $json, self::printed($answer));
+        $this->assertNull($json['source'] ?? null, self::printed($answer));
+        $this->assertSame(
+            self::NO_LICENSE_KEY,
+            $json['sourceReason'] ?? null,
+            self::printed($answer)
+        );
+        $this->assertSame('Medium', $json['humanConfidence'] ?? null, self::printed($answer));
     }
 }

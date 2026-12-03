@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\cloudrequestengine;
 
+use fiftyone\pipeline\core\AggregateException;
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Pipeline;
@@ -211,14 +212,28 @@ class DerivedCloudEngine extends CloudEngine
             // Evidence keys or Properties, failed. Otherwise the engine has
             // not run for the Flow Data, so nothing redeems the sealed
             // result.
-            $failed = isset($flowData->errors[$cloudRequestEngine->dataKey]) ||
+            $error = $flowData->errors[$cloudRequestEngine->dataKey] ?? null;
+            $failed = $error !== null ||
                 ($cloudRequestEngine instanceof CloudRequestEngine &&
                     $cloudRequestEngine->requestMadeFor($flowData));
+            if (!$failed) {
+                return SealedHumanConfidence::notRedeemed(
+                    SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS
+                );
+            }
+            // A reason the sealed result could not be redeemed whatever the
+            // call gave comes first, in the specification's order.
+            $reason = null;
+            if ($cloudRequestEngine instanceof CloudRequestEngine) {
+                $reason = $cloudRequestEngine->licenseKey === ''
+                    ? SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY
+                    : $cloudRequestEngine->sealedResultNotSentFor($flowData);
+            }
 
             return SealedHumanConfidence::notRedeemed(
-                $failed
-                    ? SealedHumanConfidence::MESSAGE_REQUEST_FAILED
-                    : SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS
+                $reason ?? (self::namesHumanConfidence($error)
+                    ? SealedHumanConfidence::MESSAGE_NOT_COVERED
+                    : SealedHumanConfidence::MESSAGE_REQUEST_FAILED)
             );
         }
         if (!$request->sealedResultSent()) {
@@ -230,5 +245,27 @@ class DerivedCloudEngine extends CloudEngine
         return SealedHumanConfidence::redeemedFrom(
             (string) CloudRequestData::jsonResponseOf($request)
         );
+    }
+
+    /**
+     * Whether a failed call's errors, as the cloud service gave them, name
+     * HumanConfidence, as they do where the License Key does not cover it.
+     *
+     * @param mixed $error the error recorded for the Cloud Request Engine
+     */
+    private static function namesHumanConfidence($error): bool
+    {
+        $errors = $error instanceof AggregateException ? $error->errors : [$error];
+        foreach ($errors as $each) {
+            if ($each instanceof CloudRequestException) {
+                foreach ($each->errors as $text) {
+                    if (is_string($text) && stripos($text, 'humanconfidence') !== false) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 }

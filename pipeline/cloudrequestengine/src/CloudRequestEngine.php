@@ -129,6 +129,14 @@ class CloudRequestEngine extends Engine
     private ?int $requestMadeFor = null;
 
     /**
+     * Why the sealed result of the Flow Data the engine last made its call
+     * for is not in that call, as its id and the reason, or null.
+     *
+     * @var null|array{0: int, 1: null|string}
+     */
+    private ?array $sealedResultNotSentFor = null;
+
+    /**
      * Warnings to log once the engine is added to a pipeline, which has the
      * logger.
      *
@@ -318,6 +326,7 @@ class CloudRequestEngine extends Engine
     public function processInternal(FlowData $flowData): void
     {
         $this->requestMadeFor = null;
+        $this->sealedResultNotSentFor = null;
         if (!$this->propertiesLoaded) {
             $this->flowElementProperties = $this->getEngineProperties();
         }
@@ -377,6 +386,7 @@ class CloudRequestEngine extends Engine
             ? $humanConfidences
             : array_merge($humanConfidences, [$transaction]);
         $this->requestMadeFor = spl_object_id($flowData);
+        $this->sealedResultNotSentFor = [spl_object_id($flowData), $sealedResultNotSent];
         try {
             $result = $this->request('POST', $url, $content);
         } finally {
@@ -434,6 +444,26 @@ class CloudRequestEngine extends Engine
     public function requestMadeFor(FlowData $flowData): bool
     {
         return $this->requestMadeFor === spl_object_id($flowData);
+    }
+
+    /**
+     * Why the sealed result of the Flow Data was not in the engine's call,
+     * where the engine made the call for it, being no License Key or no
+     * transaction kept for its page, or null where it was in the call or
+     * no call was made. Kept so that a call that then fails still gives
+     * the earlier reason.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public function sealedResultNotSentFor(FlowData $flowData): ?string
+    {
+        if ($this->sealedResultNotSentFor === null ||
+            $this->sealedResultNotSentFor[0] !== spl_object_id($flowData)
+        ) {
+            return null;
+        }
+
+        return $this->sealedResultNotSentFor[1];
     }
 
     /**

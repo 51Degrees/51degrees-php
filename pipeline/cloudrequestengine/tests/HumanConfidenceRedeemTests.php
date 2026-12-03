@@ -419,6 +419,38 @@ class HumanConfidenceRedeemTests extends TestCase
     }
 
     /**
+     * Where the call fails, a reason the sealed result could not be redeemed
+     * whatever the call gave comes first, in the specification's order: no
+     * License Key, then no transaction kept for the page. A failed call
+     * whose errors name HumanConfidence gives the reason for a License Key
+     * that does not cover it.
+     */
+    public function testAFailedCallKeepsTheEarlierReason(): void
+    {
+        $failed = static function (): string {
+            throw new CloudRequestException('The cloud service failed.', 500);
+        };
+        $cases = [
+            'no License Key' => [$failed, ['licenseKey' => ''], null, self::NO_LICENSE_KEY],
+            'no transaction kept' => [$failed, [], 'a page with nothing kept', self::NO_TRANSACTION],
+            'errors say not covered' => [static function (): string {
+                throw new CloudRequestException(
+                    'Error returned from 51Degrees cloud service.',
+                    403,
+                    [],
+                    ['HumanConfidence is not covered by the credential.']
+                );
+            }, [], null, self::NOT_COVERED],
+        ];
+        foreach ($cases as $name => [$answer, $settings, $pageId, $message]) {
+            $pipeline = $this->pipeline($answer, $settings);
+            $flowData = $this->process($pipeline, [], $pageId);
+            $this->assertSame(['Medium', $message], self::read($flowData), $name);
+            $this->assertSame(['cloud-response'], array_keys($flowData->errors), $name);
+        }
+    }
+
+    /**
      * Where the Cloud Request Engine makes no JSON call for the Flow Data
      * because its call for the accepted Evidence keys failed, at build time
      * and again while processing, the reads give Medium and no source, with

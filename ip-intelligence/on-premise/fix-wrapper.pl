@@ -1,8 +1,9 @@
 #!/usr/bin/env perl
 #
-# Fixes the code SWIG 4.5.1 writes into the PHP wrapper that MSVC warns
-# about at /W4, and that GCC and Clang warn about at -Wall once config.m4
-# defines SWIGUNUSED empty. No SWIG option or typemap reaches this code.
+# Fixes code SWIG 4.5.1 writes into the PHP wrapper that no SWIG option or
+# typemap reaches. Each method checks that its object has a native object.
+# Then the code that MSVC warns about at /W4, and that GCC and Clang warn
+# about at -Wall once config.m4 defines SWIGUNUSED empty, is fixed.
 # Both extensions' generate-wrapper.sh use it. Reads the wrapper on standard
 # input and writes the fixed wrapper to standard output.
 #
@@ -29,6 +30,16 @@ use warnings;
 
 my @lines = <STDIN>;
 my $text = join '', @lines;
+
+# A method reads its object's native pointer with no check, and an object
+# made by `new` where the class has no constructor, or by unserialize(), has
+# none. So each method throws when the pointer is null.
+my $selves = 0;
+for (@lines) {
+    $selves += s{^(\s*)(arg1 = \([^()]+\*\)SWIG_Z_FETCH_OBJ_P\(ZEND_THIS\)->ptr;\r?\n)}
+        {$1$2$1if (!arg1) {\n$1  SWIG_exception(SWIG_NullReferenceError,\n$1    "This object has no native object behind it, as the extension did not make it.");\n$1}\n};
+}
+changed($selves, 'method that reads its object');
 
 # Every macro whose expansion jumps to the fail label.
 my %jumps = (SWIG_fail => 1);

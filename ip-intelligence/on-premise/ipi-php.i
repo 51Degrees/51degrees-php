@@ -94,6 +94,21 @@ IPI_RETURN_COPY(WeightedValue< double >)
   ipi_hold_owner($result, ZEND_THIS);
 }
 
+/*
+ * A null file name or address would reach the C library as a null string.
+ * Each throws a TypeError instead.
+ */
+%typemap(check) const char *fileName {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+  }
+}
+%typemap(check) const char *ipAddressString {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The IP address must be a string, not null.");
+  }
+}
+
 %include "cxx/src/ipi/ipi.i"
 
 /*

@@ -62,6 +62,16 @@
   hash_hold_owner($result, ZEND_THIS);
 }
 
+/*
+ * A null file name would reach the C library as a null string. It throws a
+ * TypeError instead.
+ */
+%typemap(check) const char *fileName {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+  }
+}
+
 %include "cxx/src/dd/hash/hash.i"
 
 // Add a void constructor. This is not to be used, but a workaround for a bug

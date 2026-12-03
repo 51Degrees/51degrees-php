@@ -712,6 +712,10 @@ SWIG_ConvertPtrAndOwn(zval *z, void **ptr, swig_type_info *ty, int flags, swig_o
 
       /* convert and cast value->ptr from value->type to ptr as ty. */
       value = swig_php_fetch_object(obj);
+      if (!value->ptr || !value->type) {
+        *ptr = 0;
+        return SWIG_ERROR;
+      }
       if (!ty) {
 	/* They don't care about the target type, so just pass on the pointer! */
 	*ptr = value->ptr;
@@ -1301,6 +1305,35 @@ SWIGINTERN int ResultsIpi_copyValueAsUTF8String(ResultsIpi *self,int requiredPro
             }
         }
         return required;
+    }
+SWIGINTERN unsigned int EvidenceBase_size(EvidenceBase const *self){
+        return (unsigned int)self->size();
+    }
+SWIGINTERN void EvidenceBase_clear(EvidenceBase *self){
+        self->clear();
+    }
+SWIGINTERN std::string const &EvidenceBase_get(EvidenceBase *self,std::string const &key){
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        return i->second;
+    }
+SWIGINTERN void EvidenceBase_set(EvidenceBase *self,std::string const &key,std::string const &value){
+        (*self)[key] = value;
+    }
+SWIGINTERN void EvidenceBase_del(EvidenceBase *self,std::string const &key){
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        self->erase(i);
+    }
+SWIGINTERN bool EvidenceBase_has_key(EvidenceBase *self,std::string const &key){
+        return self->find(key) != self->end();
+    }
+SWIGINTERN bool EvidenceBase_is_empty(EvidenceBase const *self){
+        return self->empty();
     }
 
     #define IPI_CLASS_PREFIX "FiftyOneDegreesIpi"
@@ -2071,6 +2104,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,size) {
   unsigned int result;
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2079,6 +2116,7 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,size) {
   
   RETVAL_LONG(result);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2088,12 +2126,17 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,clear) {
   std::map< std::string,std::string > *arg1 = 0 ;
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
   
   (arg1)->clear();
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2106,6 +2149,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,get) {
   std::string *result = 0 ;
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2141,6 +2188,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,set) {
   zval args[2];
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2157,6 +2208,7 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,set) {
   
   std_map_Sl_std_string_Sc_std_string_Sg__set(arg1,(std::string const &)*arg2,(std::string const &)*arg3);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2169,6 +2221,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,del) {
   zval args[1];
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2200,6 +2256,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,has_key) {
   bool result;
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2213,6 +2273,7 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,has_key) {
   
   RETVAL_BOOL((result) ? 1 : 0);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2222,6 +2283,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,is_empty) {
   bool result;
   
   arg1 = (std::map< std::string,std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2230,6 +2295,7 @@ static PHP_METHOD(FiftyOneDegreesIpiMapStringStringSwig,is_empty) {
   
   RETVAL_BOOL((result) ? 1 : 0);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2433,6 +2499,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,size) {
   std::vector< std::string >::size_type result;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2441,6 +2511,7 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,size) {
   
   RETVAL_LONG(result);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2450,6 +2521,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,capacity) {
   std::vector< std::string >::size_type result;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2458,6 +2533,7 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,capacity) {
   
   RETVAL_LONG(result);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2469,6 +2545,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2480,6 +2560,7 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,reserve) {
   
   (arg1)->reserve(SWIG_STD_MOVE(*(&arg2)));
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2489,12 +2570,17 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,clear) {
   std::vector< std::string > *arg1 = 0 ;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
   
   (arg1)->clear();
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2507,6 +2593,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2518,6 +2608,7 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,push) {
   
   (arg1)->push_back((std::vector< std::string >::value_type const &)*arg2);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2527,6 +2618,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2535,6 +2630,7 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,is_empty) {
   
   RETVAL_BOOL((result) ? 1 : 0);
   
+  fail: SWIGUNUSED;
   return;
 }
 
@@ -2544,6 +2640,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,pop) {
   std::string result;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -2571,6 +2671,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,get) {
   std::vector< std::string >::value_type *result = 0 ;
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2605,6 +2709,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -2929,6 +3037,10 @@ static PHP_METHOD(FiftyOneDegreesIpiRequiredPropertiesConfigSwig,getProperties) 
   std::vector< std::string > result;
   
   arg1 = (RequiredPropertiesConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3126,6 +3238,10 @@ static PHP_METHOD(FiftyOneDegreesIpiStringValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3175,6 +3291,10 @@ static PHP_METHOD(FiftyOneDegreesIpiStringValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3228,6 +3348,10 @@ static PHP_METHOD(FiftyOneDegreesIpiStringValueSwig,getValue) {
   std::string result;
   
   arg1 = (Value< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3420,6 +3544,10 @@ static PHP_METHOD(FiftyOneDegreesIpiBoolValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3469,6 +3597,10 @@ static PHP_METHOD(FiftyOneDegreesIpiBoolValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3522,6 +3654,10 @@ static PHP_METHOD(FiftyOneDegreesIpiBoolValueSwig,getValue) {
   bool result;
   
   arg1 = (Value< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3714,6 +3850,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIntegerValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3763,6 +3903,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIntegerValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -3816,6 +3960,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIntegerValueSwig,getValue) {
   int result;
   
   arg1 = (Value< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4008,6 +4156,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringValuesSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4057,6 +4209,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringValuesSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< std::vector< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4110,6 +4266,10 @@ static PHP_METHOD(FiftyOneDegreesIpiVectorStringValuesSwig,getValue) {
   std::vector< std::string > result;
   
   arg1 = (Value< std::vector< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4307,6 +4467,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDoubleValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4356,6 +4520,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDoubleValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4409,6 +4577,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDoubleValueSwig,getValue) {
   double result;
   
   arg1 = (Value< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4553,6 +4725,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsBaseSwig,getAvailableProperties) {
   int result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4605,6 +4781,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsBaseSwig,containsProperty) {
   bool result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -4659,6 +4839,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsBaseSwig,getProperties) {
   std::vector< std::string > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -4715,6 +4899,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsBaseSwig,getPropertyName) {
   std::string result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -4772,6 +4960,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValues__SWIG_0) {
   Value< std::vector< std::string > > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -4833,6 +5025,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValues__SWIG_1) {
   Value< std::vector< std::string > > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -4927,6 +5123,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsString__SWIG_0) {
   Value< std::string > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -4988,6 +5188,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsString__SWIG_1) {
   Value< std::string > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5082,6 +5286,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsBool__SWIG_0) {
   Value< bool > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5143,6 +5351,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsBool__SWIG_1) {
   Value< bool > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5237,6 +5449,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsInteger__SWIG_0) {
   Value< int > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5298,6 +5514,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsInteger__SWIG_1) {
   Value< int > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5392,6 +5612,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsDouble__SWIG_0) {
   Value< double > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5453,6 +5677,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsDouble__SWIG_1) {
   Value< double > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5547,6 +5775,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictBool__SWIG_0) {
   Value< bool > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5608,6 +5840,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictBool__SWIG_1) {
   Value< bool > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5702,6 +5938,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictInteger__SWIG_0
   Value< int > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5763,6 +6003,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictInteger__SWIG_1
   Value< int > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5857,6 +6101,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictDouble__SWIG_0)
   Value< double > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -5918,6 +6166,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictDouble__SWIG_1)
   Value< double > result;
   
   arg1 = (ResultsBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -6104,6 +6356,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDate,getYear) {
   int result;
   
   arg1 = (Date *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6153,6 +6409,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDate,getMonth) {
   int result;
   
   arg1 = (Date *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6202,6 +6462,10 @@ static PHP_METHOD(FiftyOneDegreesIpiDate,getDay) {
   int result;
   
   arg1 = (Date *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6346,6 +6610,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getName) {
   std::string result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6395,6 +6663,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getDataFilesWherePresen
   std::vector< std::string > result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6449,6 +6721,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getType) {
   std::string result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6498,6 +6774,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getCategory) {
   std::string result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6547,6 +6827,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getUrl) {
   std::string result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6596,6 +6880,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getAvailable) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6645,6 +6933,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getDisplayOrder) {
   int result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6694,6 +6986,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getIsMandatory) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6743,6 +7039,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getIsList) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6792,6 +7092,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getIsObsolete) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6841,6 +7145,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getShow) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6890,6 +7198,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getShowValues) {
   bool result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -6939,6 +7251,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataSwig,getDescription) {
   std::string result;
   
   arg1 = (PropertyMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7083,6 +7399,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataSwig,getComponentIdAsInt) {
   int result;
   
   arg1 = (ComponentMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7132,6 +7452,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataSwig,getComponentId) {
   byte result;
   
   arg1 = (ComponentMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7186,6 +7510,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataSwig,getName) {
   std::string result;
   
   arg1 = (ComponentMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7330,6 +7658,10 @@ static PHP_METHOD(FiftyOneDegreesIpiProfileMetaDataSwig,getProfileId) {
   uint32_t result;
   
   arg1 = (ProfileMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7669,6 +8001,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,size) {
   std::vector< unsigned char >::size_type result;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7718,6 +8054,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,capacity) {
   std::vector< unsigned char >::size_type result;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7769,6 +8109,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -7821,6 +8165,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,clear) {
   std::vector< uint8_t > *arg1 = 0 ;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7871,6 +8219,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -7924,6 +8276,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -7973,6 +8329,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,pop) {
   unsigned char result;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8031,6 +8391,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,get) {
   std::vector< unsigned char >::value_type *result = 0 ;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -8096,6 +8460,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -8164,6 +8532,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringSwig,copyToArray) {
   int result;
   
   arg1 = (std::vector< uint8_t > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -8491,6 +8863,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataKeySwig,getPropertyName) {
   std::string result;
   
   arg1 = (ValueMetaDataKey *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8540,6 +8916,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataKeySwig,getValueName) {
   std::string result;
   
   arg1 = (ValueMetaDataKey *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8684,6 +9064,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataSwig,getName) {
   std::string result;
   
   arg1 = (ValueMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8733,6 +9117,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataSwig,getDescription) {
   std::string result;
   
   arg1 = (ValueMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8782,6 +9170,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataSwig,getUrl) {
   std::string result;
   
   arg1 = (ValueMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8831,6 +9223,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataSwig,getUtf8ValueName) {
   std::vector< uint8_t > result;
   
   arg1 = (ValueMetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -8983,6 +9379,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataCollectionSwig,getByKey) {
   ComponentMetaData *result = 0 ;
   
   arg1 = (Collection< byte,ComponentMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9041,6 +9441,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataCollectionSwig,getByIndex) 
   ComponentMetaData *result = 0 ;
   
   arg1 = (Collection< byte,ComponentMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9095,6 +9499,10 @@ static PHP_METHOD(FiftyOneDegreesIpiComponentMetaDataCollectionSwig,getSize) {
   uint32_t result;
   
   arg1 = (Collection< byte,ComponentMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -9241,6 +9649,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataCollectionSwig,getByKey) {
   PropertyMetaData *result = 0 ;
   
   arg1 = (Collection< std::string,PropertyMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9296,6 +9708,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataCollectionSwig,getByIndex) {
   PropertyMetaData *result = 0 ;
   
   arg1 = (Collection< std::string,PropertyMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9350,6 +9766,10 @@ static PHP_METHOD(FiftyOneDegreesIpiPropertyMetaDataCollectionSwig,getSize) {
   uint32_t result;
   
   arg1 = (Collection< std::string,PropertyMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -9496,6 +9916,10 @@ static PHP_METHOD(FiftyOneDegreesIpiProfileMetaDataCollectionSwig,getByKey) {
   ProfileMetaData *result = 0 ;
   
   arg1 = (Collection< uint32_t,ProfileMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9552,6 +9976,10 @@ static PHP_METHOD(FiftyOneDegreesIpiProfileMetaDataCollectionSwig,getByIndex) {
   ProfileMetaData *result = 0 ;
   
   arg1 = (Collection< uint32_t,ProfileMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9606,6 +10034,10 @@ static PHP_METHOD(FiftyOneDegreesIpiProfileMetaDataCollectionSwig,getSize) {
   uint32_t result;
   
   arg1 = (Collection< uint32_t,ProfileMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -9753,6 +10185,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataCollectionSwig,getByKey) {
   ValueMetaData *result = 0 ;
   
   arg1 = (Collection< ValueMetaDataKey,ValueMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9811,6 +10247,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataCollectionSwig,getByIndex) {
   ValueMetaData *result = 0 ;
   
   arg1 = (Collection< ValueMetaDataKey,ValueMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -9865,6 +10305,10 @@ static PHP_METHOD(FiftyOneDegreesIpiValueMetaDataCollectionSwig,getSize) {
   uint32_t result;
   
   arg1 = (Collection< ValueMetaDataKey,ValueMetaData > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10009,6 +10453,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getComponents) {
   Collection< byte,ComponentMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10058,6 +10506,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getProperties) {
   Collection< std::string,PropertyMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10107,6 +10559,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getProfiles) {
   Collection< uint32_t,ProfileMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10156,6 +10612,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getValues) {
   Collection< ValueMetaDataKey,ValueMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10207,6 +10667,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getValuesForProperty) {
   Collection< ValueMetaDataKey,ValueMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10264,6 +10728,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getValuesForProfile) {
   Collection< ValueMetaDataKey,ValueMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10321,6 +10789,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getComponentForProfile) {
   ComponentMetaData *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10378,6 +10850,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getComponentForProperty) {
   ComponentMetaData *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10435,6 +10911,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getDefaultProfileForComponent) 
   ProfileMetaData *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10492,6 +10972,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getDefaultValueForProperty) {
   ValueMetaData *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10549,6 +11033,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getPropertiesForComponent) {
   Collection< std::string,PropertyMetaData > *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10606,6 +11094,10 @@ static PHP_METHOD(FiftyOneDegreesIpiMetaDataSwig,getPropertyForValue) {
   PropertyMetaData *result = 0 ;
   
   arg1 = (MetaData *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10759,6 +11251,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,setLicenseKey) {
   zval args[1];
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10814,6 +11310,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,setDataUpdateUrl) {
   zval args[1];
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -10866,6 +11366,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getMetaData) {
   MetaData *result = 0 ;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10916,6 +11420,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getAutomaticUpdatesEnabled) {
   bool result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -10967,6 +11475,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,processBase) {
   ResultsBase *result = 0 ;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -11022,6 +11534,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_0) {
   EngineBase *arg1 = 0 ;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11071,6 +11587,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_1) {
   zval args[1];
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -11085,6 +11605,11 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_1) {
   }
   /*@SWIG@*/;
   
+  {
+    if (arg2 == NULL) {
+      SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+    }
+  }
   {
     try {
       (arg1)->refreshData((char const *)arg2);;
@@ -11131,6 +11656,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_2) {
   zval args[2];
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -11227,6 +11756,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getDataUpdateUrl) {
   std::string result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11276,6 +11809,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getPublishedTime) {
   Date result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11330,6 +11867,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getUpdateAvailableTime) {
   Date result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11384,6 +11925,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getDataFilePath) {
   std::string result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11433,6 +11978,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getDataFileTempPath) {
   std::string result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11482,6 +12031,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getProduct) {
   std::string result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11531,6 +12084,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getType) {
   std::string result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11580,6 +12137,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getKeys) {
   std::vector< std::string > *result = 0 ;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11630,6 +12191,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getRequiredProperties) {
   std::vector< std::string > result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11684,6 +12249,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineBaseSwig,getIsThreadSafe) {
   bool result;
   
   arg1 = (EngineBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11828,6 +12397,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueStringSwig,getValue) {
   std::string result;
   
   arg1 = (WeightedValue< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11879,6 +12452,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueStringSwig,setValue) {
   zval args[1];
   
   arg1 = (WeightedValue< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -11930,6 +12507,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueStringSwig,getWeight) {
   float result;
   
   arg1 = (WeightedValue< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -11979,6 +12560,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueStringSwig,getShortRawWeight) {
   uint16_t result;
   
   arg1 = (WeightedValue< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12030,6 +12615,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueStringSwig,setShortRawWeight) {
   zval args[1];
   
   arg1 = (WeightedValue< std::string > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12177,6 +12766,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueUTF8StringSwig,getValue) {
   std::vector< uint8_t > result;
   
   arg1 = (WeightedValue< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12234,6 +12827,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueUTF8StringSwig,setValue) {
   zval args[1];
   
   arg1 = (WeightedValue< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12288,6 +12885,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueUTF8StringSwig,getWeight) {
   float result;
   
   arg1 = (WeightedValue< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12337,6 +12938,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueUTF8StringSwig,getShortRawWeigh
   uint16_t result;
   
   arg1 = (WeightedValue< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12388,6 +12993,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueUTF8StringSwig,setShortRawWeigh
   zval args[1];
   
   arg1 = (WeightedValue< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12535,6 +13144,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueBoolSwig,getValue) {
   bool result;
   
   arg1 = (WeightedValue< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12586,6 +13199,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueBoolSwig,setValue) {
   zval args[1];
   
   arg1 = (WeightedValue< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12638,6 +13255,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueBoolSwig,getWeight) {
   float result;
   
   arg1 = (WeightedValue< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12687,6 +13308,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueBoolSwig,getShortRawWeight) {
   uint16_t result;
   
   arg1 = (WeightedValue< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12738,6 +13363,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueBoolSwig,setShortRawWeight) {
   zval args[1];
   
   arg1 = (WeightedValue< bool > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12885,6 +13514,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueIntSwig,getValue) {
   int result;
   
   arg1 = (WeightedValue< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -12936,6 +13569,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueIntSwig,setValue) {
   zval args[1];
   
   arg1 = (WeightedValue< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -12988,6 +13625,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueIntSwig,getWeight) {
   float result;
   
   arg1 = (WeightedValue< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -13037,6 +13678,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueIntSwig,getShortRawWeight) {
   uint16_t result;
   
   arg1 = (WeightedValue< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -13088,6 +13733,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueIntSwig,setShortRawWeight) {
   zval args[1];
   
   arg1 = (WeightedValue< int > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -13235,6 +13884,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueDoubleSwig,getValue) {
   double result;
   
   arg1 = (WeightedValue< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -13286,6 +13939,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueDoubleSwig,setValue) {
   zval args[1];
   
   arg1 = (WeightedValue< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -13338,6 +13995,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueDoubleSwig,getWeight) {
   float result;
   
   arg1 = (WeightedValue< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -13387,6 +14048,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueDoubleSwig,getShortRawWeight) {
   uint16_t result;
   
   arg1 = (WeightedValue< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -13438,6 +14103,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedValueDoubleSwig,setShortRawWeight) {
   zval args[1];
   
   arg1 = (WeightedValue< double > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -13663,6 +14332,11 @@ static ZEND_NAMED_FUNCTION(_wrap_new_IpAddressSwig__SWIG_1) {
   /*@SWIG@*/;
   
   {
+    if (arg1 == NULL) {
+      SWIG_exception(SWIG_TypeError, "The IP address must be a string, not null.");
+    }
+  }
+  {
     try {
       result = (IpAddress *)new IpAddress((char const *)arg1);;
     }
@@ -13742,6 +14416,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIpAddressSwig,getCopyOfIpAddress) {
   zval args[2];
   
   arg1 = (IpAddress *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -13800,6 +14478,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIpAddressSwig,getType) {
   fiftyoneDegreesIpType result;
   
   arg1 = (IpAddress *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14139,6 +14821,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,size) {
   std::vector< WeightedValue< std::string > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14188,6 +14874,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,capacity) {
   std::vector< WeightedValue< std::string > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14239,6 +14929,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -14291,6 +14985,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,clear) {
   std::vector< WeightedValue< std::string > > *arg1 = 0 ;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14340,6 +15038,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -14393,6 +15095,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14442,6 +15148,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,pop) {
   WeightedValue< std::string > result;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14505,6 +15215,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,get) {
   std::vector< WeightedValue< std::string > >::value_type *result = 0 ;
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -14569,6 +15283,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< WeightedValue< std::string > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -14924,6 +15642,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,size) {
   std::vector< WeightedValue< std::vector< unsigned char > > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -14973,6 +15695,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,capacity) {
   std::vector< WeightedValue< std::vector< unsigned char > > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15024,6 +15750,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15076,6 +15806,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,clear) {
   std::vector< WeightedValue< std::vector< uint8_t > > > *arg1 = 0 ;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15125,6 +15859,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15178,6 +15916,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15227,6 +15969,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,pop) {
   WeightedValue< std::vector< uint8_t > > result;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15290,6 +16036,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,get) {
   std::vector< WeightedValue< std::vector< uint8_t > > >::value_type *result = 0 ;
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15354,6 +16104,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< WeightedValue< std::vector< uint8_t > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15709,6 +16463,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,size) {
   std::vector< WeightedValue< bool > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15758,6 +16516,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,capacity) {
   std::vector< WeightedValue< bool > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15809,6 +16571,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15861,6 +16627,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,clear) {
   std::vector< WeightedValue< bool > > *arg1 = 0 ;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -15910,6 +16680,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -15963,6 +16737,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16012,6 +16790,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,pop) {
   WeightedValue< bool > result;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16075,6 +16857,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,get) {
   std::vector< WeightedValue< bool > >::value_type *result = 0 ;
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -16139,6 +16925,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< WeightedValue< bool > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -16494,6 +17284,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,size) {
   std::vector< WeightedValue< int > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16543,6 +17337,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,capacity) {
   std::vector< WeightedValue< int > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16594,6 +17392,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -16646,6 +17448,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,clear) {
   std::vector< WeightedValue< int > > *arg1 = 0 ;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16695,6 +17501,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -16748,6 +17558,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16797,6 +17611,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,pop) {
   WeightedValue< int > result;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -16860,6 +17678,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,get) {
   std::vector< WeightedValue< int > >::value_type *result = 0 ;
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -16924,6 +17746,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< WeightedValue< int > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -17279,6 +18105,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,size) {
   std::vector< WeightedValue< double > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17328,6 +18158,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,capacity) {
   std::vector< WeightedValue< double > >::size_type result;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17379,6 +18213,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,reserve) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -17431,6 +18269,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,clear) {
   std::vector< WeightedValue< double > > *arg1 = 0 ;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17480,6 +18322,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,push) {
   zval args[1];
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -17533,6 +18379,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,is_empty) {
   bool result;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17582,6 +18432,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,pop) {
   WeightedValue< double > result;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17645,6 +18499,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,get) {
   std::vector< WeightedValue< double > >::value_type *result = 0 ;
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -17709,6 +18567,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListSwig,set) {
   zval args[2];
   
   arg1 = (std::vector< WeightedValue< double > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -17917,6 +18779,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< WeightedValue< std::string > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -17966,6 +18832,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListValueSwig,getNoValueMessag
   char *result = 0 ;
   
   arg1 = (Value< std::vector< WeightedValue< std::string > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18019,6 +18889,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedStringListValueSwig,getValue) {
   std::vector< WeightedValue< std::string > > result;
   
   arg1 = (Value< std::vector< WeightedValue< std::string > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18216,6 +19090,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< WeightedValue< std::vector< uint8_t > > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18265,6 +19143,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListValueSwig,getNoValueMe
   char *result = 0 ;
   
   arg1 = (Value< std::vector< WeightedValue< std::vector< uint8_t > > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18318,6 +19200,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedUTF8StringListValueSwig,getValue) {
   std::vector< WeightedValue< std::vector< uint8_t > > > result;
   
   arg1 = (Value< std::vector< WeightedValue< std::vector< uint8_t > > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18515,6 +19401,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< WeightedValue< bool > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18564,6 +19454,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListValueSwig,getNoValueMessage)
   char *result = 0 ;
   
   arg1 = (Value< std::vector< WeightedValue< bool > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18617,6 +19511,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedBoolListValueSwig,getValue) {
   std::vector< WeightedValue< bool > > result;
   
   arg1 = (Value< std::vector< WeightedValue< bool > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18814,6 +19712,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< WeightedValue< int > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18863,6 +19765,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListValueSwig,getNoValueMessage) 
   char *result = 0 ;
   
   arg1 = (Value< std::vector< WeightedValue< int > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -18916,6 +19822,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedIntListValueSwig,getValue) {
   std::vector< WeightedValue< int > > result;
   
   arg1 = (Value< std::vector< WeightedValue< int > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19113,6 +20023,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< WeightedValue< double > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19162,6 +20076,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListValueSwig,getNoValueMessag
   char *result = 0 ;
   
   arg1 = (Value< std::vector< WeightedValue< double > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19215,6 +20133,10 @@ static PHP_METHOD(FiftyOneDegreesIpiWeightedDoubleListValueSwig,getValue) {
   std::vector< WeightedValue< double > > result;
   
   arg1 = (Value< std::vector< WeightedValue< double > > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19412,6 +20334,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIpAddressValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< IpAddress > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19461,6 +20387,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIpAddressValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< IpAddress > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19514,6 +20444,10 @@ static PHP_METHOD(FiftyOneDegreesIpiIpAddressValueSwig,getValue) {
   SwigValueWrapper< IpAddress > result;
   
   arg1 = (Value< IpAddress > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19711,6 +20645,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringValueSwig,hasValue) {
   bool result;
   
   arg1 = (Value< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19760,6 +20698,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringValueSwig,getNoValueMessage) {
   char *result = 0 ;
   
   arg1 = (Value< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19813,6 +20755,10 @@ static PHP_METHOD(FiftyOneDegreesIpiUTF8StringValueSwig,getValue) {
   std::vector< uint8_t > result;
   
   arg1 = (Value< std::vector< uint8_t > > *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -19965,6 +20911,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedStringList__S
   Value< std::vector< WeightedValue< std::string > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20026,6 +20976,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedStringList__S
   Value< std::vector< WeightedValue< std::string > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20120,6 +21074,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedUTF8StringLis
   Value< std::vector< WeightedValue< std::vector< uint8_t > > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20181,6 +21139,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedUTF8StringLis
   Value< std::vector< WeightedValue< std::vector< uint8_t > > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20275,6 +21237,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValueAsUTF8String__SWIG_0) {
   Value< std::vector< uint8_t > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20336,6 +21302,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValueAsUTF8String__SWIG_1) {
   Value< std::vector< uint8_t > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20431,6 +21401,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedWKTStringList
   Value< std::vector< WeightedValue< std::string > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20498,6 +21472,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedWKTStringList
   Value< std::vector< WeightedValue< std::string > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20609,6 +21587,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedBoolList__SWI
   Value< std::vector< WeightedValue< bool > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20670,6 +21652,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedBoolList__SWI
   Value< std::vector< WeightedValue< bool > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20764,6 +21750,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedIntegerList__
   Value< std::vector< WeightedValue< int > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20825,6 +21815,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedIntegerList__
   Value< std::vector< WeightedValue< int > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20919,6 +21913,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedDoubleList__S
   Value< std::vector< WeightedValue< double > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -20980,6 +21978,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValuesAsWeightedDoubleList__S
   Value< std::vector< WeightedValue< double > > > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21074,6 +22076,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValueAsIpAddress__SWIG_0) {
   Value< IpAddress > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21135,6 +22141,10 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsIpiSwig_getValueAsIpAddress__SWIG_1) {
   Value< IpAddress > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21226,6 +22236,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsIpiSwig,getTargetIpAddress) {
   Value< IpAddress > result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -21284,6 +22298,10 @@ static PHP_METHOD(FiftyOneDegreesIpiResultsIpiSwig,copyValueAsUTF8String) {
   int result;
   
   arg1 = (ResultsIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 3 || zend_get_parameters_array_ex(3, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21448,6 +22466,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,setUseUpperPrefixHeaders) {
   zval args[1];
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21502,6 +22524,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,setUseTempFile) {
   zval args[1];
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21556,6 +22582,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,setReuseTempFile) {
   zval args[1];
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21611,6 +22641,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,setTempDirectories) {
   zval args[1];
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -21665,6 +22699,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,getUseUpperPrefixHeaders) {
   bool result;
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -21714,6 +22752,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,getUseTempFile) {
   bool result;
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -21763,6 +22805,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,getReuseTempFile) {
   bool result;
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -21812,6 +22858,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,getTempDirectories) {
   std::vector< std::string > result;
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -21866,6 +22916,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigBaseSwig,getConcurrency) {
   uint16_t result;
   
   arg1 = (ConfigBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22060,6 +23114,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,setCapacity) {
   zval args[1];
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -22114,6 +23172,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,setConcurrency) {
   zval args[1];
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -22168,6 +23230,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,setLoaded) {
   zval args[1];
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -22220,6 +23286,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,getCapacity) {
   uint32_t result;
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22269,6 +23339,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,getConcurrency) {
   uint16_t result;
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22318,6 +23392,10 @@ static PHP_METHOD(FiftyOneDegreesIpiCollectionConfigSwig,getLoaded) {
   uint32_t result;
   
   arg1 = (CollectionConfig *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22510,6 +23588,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setHighPerformance) {
   ConfigIpi *arg1 = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22557,6 +23639,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setBalanced) {
   ConfigIpi *arg1 = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22604,6 +23690,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setBalancedTemp) {
   ConfigIpi *arg1 = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22651,6 +23741,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setLowMemory) {
   ConfigIpi *arg1 = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22698,6 +23792,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setMaxPerformance) {
   ConfigIpi *arg1 = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22747,6 +23845,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,setConcurrency) {
   zval args[1];
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -22799,6 +23901,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getStrings) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22849,6 +23955,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getComponents) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22899,6 +24009,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getMaps) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22949,6 +24063,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProperties) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -22999,6 +24117,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getValues) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23049,6 +24171,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfiles) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23099,6 +24225,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getGraphs) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23149,6 +24279,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfileGroups) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23199,6 +24333,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getProfileOffsets) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23249,6 +24387,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getPropertyTypes) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23299,6 +24441,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getGraph) {
   CollectionConfig *result = 0 ;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23349,6 +24495,10 @@ static PHP_METHOD(FiftyOneDegreesIpiConfigIpiSwig,getConcurrency) {
   uint16_t result;
   
   arg1 = (ConfigIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -23532,6 +24682,424 @@ static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,__construct) {
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_EvidenceBase, 1);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,size) {
+  EvidenceBase *arg1 = 0 ;
+  unsigned int result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      result = (unsigned int)EvidenceBase_size((EvidenceBase const *)arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_LONG(result);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,clear) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      EvidenceBase_clear(arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,get) {
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  std::string *result = 0 ;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      try {
+        result = (std::string *) &EvidenceBase_get(arg1,(std::string const &)*arg2);
+      } catch(std::out_of_range &_e) {
+        (void)_e;
+        zend_throw_exception(NULL, "C++ std::out_of_range exception thrown", 0);
+        goto fail;
+        
+      };
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  ZVAL_STRINGL(return_value, result->data(), result->size());
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,set) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string *arg3 = 0 ;
+  std::string temp2 ;
+  std::string temp3 ;
+  zval args[2];
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  
+  convert_to_string(&args[1]);
+  temp3.assign(Z_STRVAL(args[1]), Z_STRLEN(args[1]));
+  arg3 = &temp3;
+  
+  {
+    try {
+      EvidenceBase_set(arg1,(std::string const &)*arg2,(std::string const &)*arg3);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,del) {
+  (void)return_value;
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      try {
+        EvidenceBase_del(arg1,(std::string const &)*arg2);
+      } catch(std::out_of_range &_e) {
+        (void)_e;
+        zend_throw_exception(NULL, "C++ std::out_of_range exception thrown", 0);
+        goto fail;
+        
+      };
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,has_key) {
+  EvidenceBase *arg1 = 0 ;
+  std::string *arg2 = 0 ;
+  std::string temp2 ;
+  zval args[1];
+  bool result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  
+  convert_to_string(&args[0]);
+  temp2.assign(Z_STRVAL(args[0]), Z_STRLEN(args[0]));
+  arg2 = &temp2;
+  
+  {
+    try {
+      result = (bool)EvidenceBase_has_key(arg1,(std::string const &)*arg2);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_BOOL((result) ? 1 : 0);
+  
+  fail: SWIGUNUSED;
+  return;
+}
+
+
+static PHP_METHOD(FiftyOneDegreesIpiEvidenceBaseSwig,is_empty) {
+  EvidenceBase *arg1 = 0 ;
+  bool result;
+  
+  arg1 = (EvidenceBase *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
+  if(ZEND_NUM_ARGS() != 0) {
+    WRONG_PARAM_COUNT;
+  }
+  
+  {
+    try {
+      result = (bool)EvidenceBase_is_empty((EvidenceBase const *)arg1);;
+    }
+    catch(FatalException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NotImplementedException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(InvalidPropertyException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(EvidenceException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(TooManyValuesException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(NoValuesAvailableException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }	
+    catch(StatusCodeException& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(runtime_error& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+    catch(invalid_argument& e) {
+      SWIG_exception(SWIG_ValueError, e.what());
+    }
+  }
+  
+  RETVAL_BOOL((result) ? 1 : 0);
   
   fail: SWIGUNUSED;
   return;
@@ -23992,6 +25560,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineIpiSwig,getPublishedTime) {
   Date result;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -24046,6 +25618,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineIpiSwig,getUpdateAvailableTime) {
   Date result;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -24215,6 +25791,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineIpiSwig,getDataFilePath) {
   std::string result;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -24264,6 +25844,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineIpiSwig,getDataFileTempPath) {
   std::string result;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -24313,6 +25897,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_refreshData__SWIG_0) {
   EngineIpi *arg1 = 0 ;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 0) {
     WRONG_PARAM_COUNT;
   }
@@ -24362,6 +25950,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_refreshData__SWIG_1) {
   zval args[1];
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -24376,6 +25968,11 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_refreshData__SWIG_1) {
   }
   /*@SWIG@*/;
   
+  {
+    if (arg2 == NULL) {
+      SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+    }
+  }
   {
     try {
       (arg1)->refreshData((char const *)arg2);;
@@ -24422,6 +26019,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_refreshData__SWIG_2) {
   zval args[2];
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 2 || zend_get_parameters_array_ex(2, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -24520,6 +26121,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_process__SWIG_0) {
   ResultsIpi *result = 0 ;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -24577,6 +26182,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_process__SWIG_1) {
   ResultsIpi *result = 0 ;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -24640,6 +26249,10 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineIpiSwig_process__SWIG_2) {
   ResultsIpi *result = 0 ;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 3 || zend_get_parameters_array_ex(3, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -24755,6 +26368,10 @@ static PHP_METHOD(FiftyOneDegreesIpiEngineIpiSwig,processBase) {
   ResultsBase *result = 0 ;
   
   arg1 = (EngineIpi *)SWIG_Z_FETCH_OBJ_P(ZEND_THIS)->ptr;
+  if (!arg1) {
+    SWIG_exception(SWIG_NullReferenceError,
+      "This object has no native object behind it, as the extension did not make it.");
+  }
   if(ZEND_NUM_ARGS() != 1 || zend_get_parameters_array_ex(1, args) != SUCCESS) {
     WRONG_PARAM_COUNT;
   }
@@ -25084,6 +26701,25 @@ ZEND_END_ARG_INFO()
 #define swig_arginfo_EngineIpiSwig_processBase swig_arginfo_EngineBaseSwig_processBase
 #define swig_arginfo_EngineIpiSwig_refreshData swig_arginfo_EngineBaseSwig_refreshData
 #define swig_arginfo_new_EvidenceBaseSwig swig_arginfo_new_BoolValueSwig
+#define swig_arginfo_MapStringStringSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
+#define swig_arginfo_EvidenceBaseSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
+#define swig_arginfo_MapStringStringSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
+#define swig_arginfo_EvidenceBaseSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
+#define swig_arginfo_MapStringStringSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
+#define swig_arginfo_EvidenceBaseSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_has_key, 0, 1, MAY_BE_BOOL)
+ ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
+ZEND_END_ARG_INFO()
+#define swig_arginfo_EvidenceBaseSwig_has_key swig_arginfo_MapStringStringSwig_has_key
+#define swig_arginfo_MapStringStringSwig_is_empty swig_arginfo_BoolValueSwig_getValue
+#define swig_arginfo_EvidenceBaseSwig_is_empty swig_arginfo_BoolValueSwig_getValue
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_set, 0, 2, MAY_BE_VOID)
+ ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
+ ZEND_ARG_TYPE_MASK(0,arg2,MAY_BE_STRING,NULL)
+ZEND_END_ARG_INFO()
+#define swig_arginfo_EvidenceBaseSwig_set swig_arginfo_MapStringStringSwig_set
+#define swig_arginfo_MapStringStringSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
+#define swig_arginfo_EvidenceBaseSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
 #define swig_arginfo_new_EvidenceIpiSwig swig_arginfo_new_BoolValueSwig
 #define swig_arginfo_new_IntegerValueSwig swig_arginfo_new_BoolValueSwig
 #define swig_arginfo_IntegerValueSwig_getNoValueMessage swig_arginfo_BoolValueSwig_getNoValueMessage
@@ -25106,18 +26742,6 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_INFO_EX(swig_arginfo_new_MapStringStringSwig, 0, 0, 1)
  ZEND_ARG_OBJ_TYPE_MASK(0,arg1,FiftyOneDegreesIpiMapStringStringSwig,0,NULL)
 ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_clear swig_arginfo_ConfigIpiSwig_setBalanced
-#define swig_arginfo_MapStringStringSwig_del swig_arginfo_EngineBaseSwig_setDataUpdateUrl
-#define swig_arginfo_MapStringStringSwig_get swig_arginfo_EngineIpiSwig_getProductFromFile
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_has_key, 0, 1, MAY_BE_BOOL)
- ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
-ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_is_empty swig_arginfo_BoolValueSwig_getValue
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(swig_arginfo_MapStringStringSwig_set, 0, 2, MAY_BE_VOID)
- ZEND_ARG_TYPE_MASK(0,arg1,MAY_BE_STRING,NULL)
- ZEND_ARG_TYPE_MASK(0,arg2,MAY_BE_STRING,NULL)
-ZEND_END_ARG_INFO()
-#define swig_arginfo_MapStringStringSwig_size swig_arginfo_CollectionConfigSwig_getCapacity
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(swig_arginfo_MetaDataSwig_getComponentForProfile, 0, 1, FiftyOneDegreesIpiComponentMetaDataSwig, MAY_BE_NULL)
  ZEND_ARG_OBJ_TYPE_MASK(0,arg1,FiftyOneDegreesIpiProfileMetaDataSwig,MAY_BE_NULL,NULL)
 ZEND_END_ARG_INFO()
@@ -26051,6 +27675,13 @@ static const zend_function_entry class_ConfigIpiSwig_functions[] = {
 
 static const zend_function_entry class_EvidenceBaseSwig_functions[] = {
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__construct,swig_arginfo_new_EvidenceBaseSwig,ZEND_ACC_PUBLIC | ZEND_ACC_CTOR)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,size,swig_arginfo_EvidenceBaseSwig_size,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,clear,swig_arginfo_EvidenceBaseSwig_clear,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,get,swig_arginfo_EvidenceBaseSwig_get,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,set,swig_arginfo_EvidenceBaseSwig_set,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,del,swig_arginfo_EvidenceBaseSwig_del,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,has_key,swig_arginfo_EvidenceBaseSwig_has_key,ZEND_ACC_PUBLIC)
+ PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,is_empty,swig_arginfo_EvidenceBaseSwig_is_empty,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__set,swig_magic_arginfo_set,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__get,swig_magic_arginfo_get,ZEND_ACC_PUBLIC)
  PHP_ME(FiftyOneDegreesIpiEvidenceBaseSwig,__isset,swig_magic_arginfo_isset,ZEND_ACC_PUBLIC)

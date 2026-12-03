@@ -56,6 +56,7 @@
       <file>tests/ExamplesWithoutSettingsTests.php</file>
       <file>tests/MixedExamplesTests.php</file>
       <file>tests/ChainedCallTests.php</file>
+      <file>tests/NativeArgumentTests.php</file>
     </testsuite>
     <!-- Downloads a free data file with the examples' own code. Runs once,
          in .github/workflows/data-file-download.yml through

@@ -94,7 +94,63 @@ IPI_RETURN_COPY(WeightedValue< double >)
   ipi_hold_owner($result, ZEND_THIS);
 }
 
+/*
+ * A null file name or address would reach the C library as a null string.
+ * Each throws a TypeError instead.
+ */
+%typemap(check) const char *fileName {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+  }
+}
+%typemap(check) const char *ipAddressString {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The IP address must be a string, not null.");
+  }
+}
+
 %include "cxx/src/ipi/ipi.i"
+
+/*
+ * The evidence classes inherit their map methods from std::map, but SWIG's
+ * PHP wrapper hands those methods the stored pointer without converting it
+ * to the map, which sits after EvidenceBase's vtable pointer. These
+ * definitions take the pointer as an EvidenceBase, where every evidence
+ * class starts, so each method reaches the map, and replace the inherited
+ * methods of the same names with the behavior of SWIG's std_map.i.
+ */
+%extend EvidenceBase {
+public:
+    unsigned int size() const {
+        return (unsigned int)self->size();
+    }
+    void clear() {
+        self->clear();
+    }
+    const std::string& get(const std::string& key) throw (std::out_of_range) {
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        return i->second;
+    }
+    void set(const std::string& key, const std::string& value) {
+        (*self)[key] = value;
+    }
+    void del(const std::string& key) throw (std::out_of_range) {
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        self->erase(i);
+    }
+    bool has_key(const std::string& key) {
+        return self->find(key) != self->end();
+    }
+    bool is_empty() const {
+        return self->empty();
+    }
+}
 
 /*
  * Class names.

@@ -158,7 +158,9 @@ header("Location: ' . rtrim($this->second['url'], '/') . '" . $_SERVER["REQUEST_
     public function testTheStreamFallbackFollowsNoRedirect(): void
     {
         $streams = new \ReflectionMethod(HttpClient::class, 'requestWithStreams');
-        $streams->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $streams->setAccessible(true);
+        }
         foreach ([302, 307] as $status) {
             $first = $this->redirecting($status);
             try {
@@ -192,7 +194,9 @@ echo json_encode(["contentType" => $_SERVER["CONTENT_TYPE"] ?? null]);
             $body = 'resource=' . self::RESOURCE;
             $viaCurl = (new HttpClient())->makeCloudRequest('POST', $url, $body, null);
             $streams = new \ReflectionMethod(HttpClient::class, 'requestWithStreams');
-            $streams->setAccessible(true);
+            if (PHP_VERSION_ID < 80100) {
+                $streams->setAccessible(true);
+            }
             error_clear_last();
             $viaStreams = $streams->invoke(new HttpClient(), 'POST', $url, $body, '');
             $this->assertNull(error_get_last());

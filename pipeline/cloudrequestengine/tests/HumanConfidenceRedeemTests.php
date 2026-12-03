@@ -752,12 +752,13 @@ class HumanConfidenceRedeemTests extends TestCase
     }
 
     /**
-     * A cache set on the derived cloud engine never serves a Value redeemed
-     * for one request to another, nor serves a sealed request a Value
-     * cached for another. Its cache key holds no Evidence, so every request
-     * would share one entry.
+     * A cache set on the derived cloud engine is ignored, as on every cloud
+     * engine, so it never serves a Value redeemed for one request to
+     * another, nor serves a sealed request a Value cached for another. Its
+     * cache key would hold no Evidence, so every request would share one
+     * entry.
      */
-    public function testACacheOnTheDerivedCloudEngineNeverServesARedeemedValue(): void
+    public function testACacheOnTheDerivedCloudEngineIsIgnored(): void
     {
         $cache = new class extends DataKeyedCache {
             /** @var array<string, mixed> */
@@ -792,12 +793,12 @@ class HumanConfidenceRedeemTests extends TestCase
         $notKept = $this->process($pipeline, [], 'a page with nothing kept');
         $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($notKept));
 
-        // A request without a sealed result is cached as before.
+        // Nor is a request without a sealed result cached.
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', 'agent');
         $flowData->process();
         $this->assertSame(['Low', 'Passive'], self::read($flowData));
-        $this->assertCount(1, $cache->entries);
+        $this->assertSame([], $cache->entries);
 
         // A sealed request isn't served what that request cached.
         $again = $this->process($pipeline);
@@ -1470,7 +1471,10 @@ PHP
 
     public function testARequestWithoutASealedResultGivesNoValueForTextOutsideTheValues(): void
     {
-        foreach (self::notValues() + ['null with no reason' => null] as $case => $given) {
+        $notValues = self::notValues();
+        // A level in another letter case is given in its published spelling.
+        unset($notValues['lower case']);
+        foreach ($notValues + ['Unknown' => 'Unknown', 'null with no reason' => null] as $case => $given) {
             $pipeline = $this->pipeline(self::answer([
                 'humanconfidence' => $given,
                 'humanconfidencesource' => 'Active',
@@ -1492,7 +1496,7 @@ PHP
 
     public function testARequestWithoutASealedResultGivesEachValueAsItIs(): void
     {
-        foreach (['High', 'Medium', 'Low', 'Unknown'] as $level) {
+        foreach (['High', 'Medium', 'Low'] as $level) {
             $pipeline = $this->pipeline(self::answer([
                 'humanconfidence' => $level,
                 'humanconfidencesource' => 'Passive',

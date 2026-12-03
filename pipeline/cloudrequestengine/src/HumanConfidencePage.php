@@ -31,7 +31,7 @@ namespace fiftyone\pipeline\cloudrequestengine;
  * 51Degrees client script from scriptUrl(), which carries the page's
  * transaction to the remote server. It sends pageId() back with the sealed
  * result, as the parameter PARAMETER, which the web integration adds as
- * the Evidence query.humanconfidencepage, so the Pipeline redeems the
+ * the Evidence query.humanconfidencepage, so the Cloud Request Engine redeems the
  * sealed result with the transaction it kept for that page. The
  * transaction itself has no accessor.
  *

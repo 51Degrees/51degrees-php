@@ -28,6 +28,22 @@ class Constants
     // Environment variable to set cloud endpoint
     public const CLOUD_ENDPOINT_VARIABLE = '_51DEGREES_CLOUD_ENDPOINT';
 
+    /**
+     * Environment variable read for the cloud endpoint when
+     * CLOUD_ENDPOINT_VARIABLE is not set or is empty.
+     *
+     * @deprecated use {@see Constants::CLOUD_ENDPOINT_VARIABLE}
+     */
+    public const FOD_CLOUD_API_URL = 'FOD_CLOUD_API_URL';
+
+    // Logged once by each engine whose cloud endpoint came from the
+    // deprecated environment variable, which is named first, then the
+    // one that replaces it.
+    public const MESSAGE_ENDPOINT_VARIABLE_DEPRECATED =
+        'The cloud endpoint was read from the environment variable %s, ' .
+        'which is deprecated. %s replaces it, so set that to the same ' .
+        'value.';
+
     // Default base url
     public const BASE_URL_DEFAULT = 'https://cloud.51degrees.com/api/v4/';
 
@@ -70,9 +86,18 @@ class Constants
     public const MESSAGE_CLOUD_WARNING =
             "Warning returned from 51Degrees cloud service: '%s'";
 
+    // The lowest status of an answer that refuses the request itself, and
+    // the lowest of one that says the service failed.
+    public const HTTP_CLIENT_ERROR_MIN = 400;
+    public const HTTP_SERVER_ERROR_MIN = 500;
+
+    // Too Many Requests (RFC 6585 section 4). The service is limiting
+    // requests for now, so asking again later can succeed.
+    public const HTTP_TOO_MANY_REQUESTS = 429;
+
     // Logged when a discovery request made as the engine is built fails
-    // with anything but a 4xx answer. The first placeholder is what was
-    // asked for, and the second the failure.
+    // with anything but a 4xx answer other than 429. The first placeholder
+    // is what was asked for, and the second the failure.
     public const MESSAGE_DISCOVERY_DEFERRED =
         'CloudRequestEngine could not get the %s from the cloud service ' .
         'when it was built, and will ask again when it is first used. %s';
@@ -182,6 +207,36 @@ class Constants
         'resource', 'license', 'licence', 'values',
     ];
 
+    // Evidence names, under any prefix, that belong to one visitor. A
+    // request carrying one goes to the service whatever the cache holds, and
+    // its response is not stored. See CloudRequestEngine::bypassesCache().
+    public const UNCACHED_EVIDENCE_NAMES = [
+        'session-id', 'sequence', 'ja4', 'h2',
+    ];
+
+    // A page's scripts send their answers as query and cookie values whose
+    // name starts with this, in any letter case. The rest of the name changes
+    // with each script, so the service's list of evidence keys cannot hold
+    // every one. See CloudRequestEvidenceKeyFilter.
+    public const ANSWER_NAME_START = '51d_';
+
+    // The Evidence prefixes the answers arrive under.
+    public const ANSWER_PREFIXES = ['query', 'cookie'];
+
+    // The HumanConfidence Values the service gives when it does not seal
+    // the Value, with letter case ignored. Any other text that is not
+    // blank, Unknown included, is a sealed result. See
+    // CloudRequestEngine::isSealedHumanConfidence().
+    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low'];
+
+    // A value that is empty or white space only, as .NET's
+    // Char.IsWhiteSpace decides, which is how the service decides that a
+    // value is blank. Written out so it stays the service's test whatever
+    // Unicode version PCRE moves to.
+    public const BLANK_PATTERN = '/\A[\x{0009}-\x{000D}\x{0020}\x{0085}'
+        . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
+        . '\x{205F}\x{3000}]*\z/u';
+
     // warning message to be shown for conflicted evidences
     public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
 
@@ -211,6 +266,13 @@ class Constants
 
     public const CLOUDREQUESTENGINE_EXCEPTION_MESSAGE =
         'CloudRequestEngine needs to be placed before cloud elements in Pipeline';
+
+    // Logged once when a cloud engine is given a cache, which it ignores.
+    // The placeholder is the engine's class.
+    public const MESSAGE_CLOUD_ENGINE_CACHE =
+        "'%s' ignores the cache it was given, because a cloud engine takes " .
+        'its results from the Cloud Request Engine and has no cache of its ' .
+        'own. Give the cache to the CloudRequestEngine with setCache instead.';
 
     // The timeout of a request to the cloud service unless the
     // timeoutSeconds setting gives one.

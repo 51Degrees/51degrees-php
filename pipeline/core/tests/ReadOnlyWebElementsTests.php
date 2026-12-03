@@ -25,29 +25,40 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\core\tests;
 
+use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\PipelineBuilder;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of each web element is read only once the element has
- * finished: SequenceElement, JsonBundlerElement, JavascriptBuilderElement
- * and SetHeaderElement.
+ * A write to the ElementData of each web element once the element has
+ * finished is kept with a warning: SequenceElement, JsonBundlerElement,
+ * JavascriptBuilderElement and SetHeaderElement.
  */
 class ReadOnlyWebElementsTests extends TestCase
 {
-    public function testTheWebElementsElementDataIsReadOnlyOnceProcessed(): void
+    public function testAWriteToTheWebElementsFinishedDataIsKeptWithAWarning(): void
     {
-        $pipeline = (new PipelineBuilder())->build();
+        $logger = new class ('warning') extends Logger {
+            /** @var array<string> */
+            public array $warnings = [];
+
+            public function logInternal(array $log): void
+            {
+                $this->warnings[] = $log['message'];
+            }
+        };
+        $pipeline = (new PipelineBuilder(['logger' => $logger]))->build();
         $flowData = $pipeline->createFlowData();
         $flowData->process();
 
-        foreach (['sequence', 'jsonbundler', 'javascriptbuilder', 'set-headers'] as $key) {
-            try {
-                $flowData->get($key)->probe = 1;
-                $this->fail("A write to the $key data did not throw.");
-            } catch (\Exception $e) {
-                $this->assertStringContainsString('has finished processing', $e->getMessage(), $key);
-            }
+        $keys = ['sequence', 'jsonbundler', 'javascriptbuilder', 'set-headers'];
+        foreach ($keys as $key) {
+            $flowData->get($key)->probe = 1;
+            $this->assertSame(1, $flowData->get($key)->probe, $key);
         }
+        $warned = array_filter($logger->warnings, function (string $message) {
+            return strpos($message, 'has finished processing') !== false;
+        });
+        $this->assertCount(count($keys), $warned);
     }
 }

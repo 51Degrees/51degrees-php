@@ -47,6 +47,44 @@ $script:PlatformNames = @(
     'phpts'
 )
 
+# The names the variables had before they took the _51DEGREES_ prefix. A
+# customer's setting under one of them keeps working, so each is still read,
+# with a warning naming the variable that replaced it, when that variable is
+# not set. They are allowed only in the files below, which are the code that
+# reads them and the tests of that code, and only as written here. The old
+# Device Detection data file name starts with the digit, so it is built from
+# the pieces above rather than written out.
+$script:DeprecatedNames = @(
+    'resource_key', 'cloud_endpoint', 'FOD_CLOUD_API_URL',
+    'IPINTELLIGENCEDATAFILE', 'FIFTYONE_DATA_FILE', 'FIFTYONE_UA_CSV',
+    'FIFTYONE_WRAPPER', ($digitInitial + 'DD_PATH')
+)
+
+# The files that may name a deprecated name, relative to the repository
+# root, with the page that lists them.
+$script:DeprecatedNameFiles = @(
+    'environment-variables.md'
+    'device-detection/cloud/examples/cloud/classes/ExampleUtils.php'
+    'device-detection/onpremise/configuration-tests/testForkSafety.php'
+    'device-detection/onpremise/examples/onpremise/classes/ExampleUtils.php'
+    'device-detection/onpremise/tests/EnvironmentVariableTests.php'
+    'ip-intelligence/examples/classes/ExampleConstants.php'
+    'ip-intelligence/src/translation/TranslationPaths.php'
+    'ip-intelligence/tests/classes/Constants.php'
+    'location/examples/cloud/classes/Constants.php'
+    'pipeline/did/src/DidClient.php'
+    'pipeline/did/tests/DidClientTest.php'
+)
+
+# True when a problem found in a file is a deprecated name in one of the
+# files that may name one.
+function Test-DeprecatedNameAllowed([string]$Path, $Problem) {
+    if ($script:DeprecatedNameFiles -cnotcontains $Path.Replace('\', '/')) {
+        return $false
+    }
+    return $script:DeprecatedNames -ccontains $Problem.Value
+}
+
 # The names only CI uses. No customer sets them, so they have no _51DEGREES_
 # prefix, and each name says what it holds. Each is read from the
 # organization secret or variable of exactly that name.
@@ -202,6 +240,7 @@ if ($LASTEXITCODE -ne 0) {
 $ownTests = 'ci/check-environment-variable-names.Tests.ps1'
 
 $found = @()
+$allowed = 0
 $read = 0
 $skipped = @()
 foreach ($relative in $tracked) {
@@ -220,6 +259,10 @@ foreach ($relative in $tracked) {
     $shell = Test-ShellFile $relative
     for ($i = 0; $i -lt $lines.Count; $i++) {
         foreach ($problem in Find-EnvironmentNameProblem $lines[$i] -Shell:$shell) {
+            if (Test-DeprecatedNameAllowed $relative $problem) {
+                $allowed++
+                continue
+            }
             $found += "${relative}:$($i + 1): $($problem.Value)"
         }
     }
@@ -234,6 +277,8 @@ foreach ($relative in $tracked) {
 
 Write-Output ("$read paths read, $($skipped.Count) skipped as not files: " +
     "$($skipped -join ', '), and $ownTests left out")
+Write-Output ("$allowed deprecated names left alone in the " +
+    "$($script:DeprecatedNameFiles.Count) files that read them")
 
 if ($found.Count -gt 0) {
     Write-Output ($found | Sort-Object -Unique)

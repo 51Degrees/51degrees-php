@@ -229,26 +229,20 @@ class PipelineEvidenceKeyFilterTests extends TestCase
     }
 
     /**
-     * Every caller shares the Pipeline's filter, so it cannot be given a
-     * filter function of its own, which would also stop a session cache
-     * serializing data that refers to the Pipeline.
+     * Every caller shares the Pipeline's filter, so a filter function given
+     * to it is left out, which also keeps a session cache able to
+     * serialize data that refers to the Pipeline.
      */
-    public function testTheSharedFilterCannotBeGivenAFunction()
+    public function testTheSharedFilterLeavesOutAFunction()
     {
         $pipeline = $this->pipelineOf([
             new ListedEvidenceElement(['header.user-agent']),
         ]);
         $filter = $pipeline->getEvidenceKeyFilter();
 
-        $refused = false;
-        try {
-            $filter->filterEvidenceKey = function (string $key): bool {
-                return false;
-            };
-        } catch (\Exception $e) {
-            $refused = strpos($e->getMessage(), 'filterEvidenceKey') !== false;
-        }
-        $this->assertTrue($refused, 'The Pipeline filter took a filter function');
+        $filter->filterEvidenceKey = function (string $key): bool {
+            return false;
+        };
 
         $this->assertTrue($filter->filterEvidenceKey('header.user-agent'));
         $this->assertIsString(serialize($pipeline));

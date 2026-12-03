@@ -31,13 +31,13 @@ use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
- * The ElementData of the CloudRequestEngine, of a CloudEngine, which
- * extends CloudEngineBase, and of the DerivedCloudEngine is read only once
- * each has finished.
+ * A write to the ElementData of the CloudRequestEngine, of a CloudEngine,
+ * which extends CloudEngineBase, and of the DerivedCloudEngine once each has
+ * finished is kept, with a warning.
  */
 class ReadOnlyTests extends CloudRequestEngineTestsBase
 {
-    public function testTheCloudEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testTheCloudEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         $cloud = new CloudRequestEngine([
             'resourceKey' => self::resourceKey,
@@ -51,20 +51,16 @@ class ReadOnlyTests extends CloudRequestEngineTestsBase
         $flowData->process();
 
         foreach (['cloud', 'device'] as $key) {
-            try {
-                $flowData->get($key)->probe = 1;
-                $this->fail("A write to the $key data did not throw.");
-            } catch (\Exception $e) {
-                $this->assertStringContainsString('has finished processing', $e->getMessage(), $key);
-            }
+            $flowData->get($key)->probe = 1;
+            $this->assertSame(1, $flowData->get($key)->probe, $key);
         }
     }
 
     /**
-     * The DerivedCloudEngine's ElementData is read only too, on a request
+     * The DerivedCloudEngine's ElementData keeps a write too, on a request
      * without a sealed Human Confidence result and on one with.
      */
-    public function testTheDerivedCloudEnginesElementDataIsReadOnlyOnceProcessed(): void
+    public function testTheDerivedCloudEnginesElementDataKeepsAWriteOnceProcessed(): void
     {
         foreach (['' => 'without', 'sealed' => 'with'] as $sealed => $case) {
             $cloud = new CloudRequestEngine([
@@ -77,12 +73,8 @@ class ReadOnlyTests extends CloudRequestEngineTestsBase
             $flowData->evidence->set('query.humanconfidence', $sealed);
             $flowData->process();
 
-            try {
-                $flowData->get('derived')->probe = 1;
-                $this->fail("A write to the derived data $case a sealed result did not throw.");
-            } catch (\Exception $e) {
-                $this->assertStringContainsString('has finished processing', $e->getMessage(), $case);
-            }
+            $flowData->get('derived')->probe = 1;
+            $this->assertSame(1, $flowData->get('derived')->probe, $case);
         }
     }
 }

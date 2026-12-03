@@ -24,6 +24,7 @@
       <file>tests/EveryFlowElementReadOnlyTests.php</file>
       <file>tests/ReadOnlyWebElementsTests.php</file>
       <file>tests/FinishedWritesTests.php</file>
+      <file>tests/EarlierReleaseCodeTests.php</file>
       <file>tests/CoreTests.php</file>
       <file>tests/MultiPipelineElementTests.php</file>
       <file>tests/PipelineImmutableTests.php</file>

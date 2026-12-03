@@ -290,7 +290,9 @@ argument. It prints the same `Input values:` and
 `Results:` blocks. The IP Intelligence cloud example,
 `ip-intelligence/examples/cloud/gettingstarted-console.php`, takes the key as
 its first argument or from `_51DEGREES_RESOURCE_KEY`, after a `composer install` in
-`ip-intelligence`.
+`ip-intelligence`. The Device Detection, IP Intelligence and location examples
+still read the old name `resource_key` when `_51DEGREES_RESOURCE_KEY` is unset
+or empty, and write to the PHP error log that the old name is deprecated.
 
 ### Pipeline examples
 
@@ -524,7 +526,10 @@ file added to a package's list is fetched in each job's Fetch Assets step
 until a cache filled from the new list is restored. The tests of the
 download itself are the `Download` suites in `ip-intelligence/phpunit.xml`
 and `device-detection/onpremise/phpunit.xml`, which run once, in
-`.github/workflows/data-file-download.yml`, and in no matrix job. To
+`.github/workflows/data-file-download.yml`, and in no matrix job. There
+`ci/run-download-suite.ps1` runs each suite with the file's link naming a
+stand-in on the runner, which serves the file restored from common-ci's
+shared copy, so nothing is downloaded from the Distributor. To
 run the tests on your own machine without downloading, link or copy the free
 files you already have into `cxx/data/device-detection` and
 `cxx/data/ip-intelligence` under the data repository's names.

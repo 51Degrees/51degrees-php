@@ -409,14 +409,18 @@ class StartWithoutDataFileTests extends TestCase
      * The environment of each PHP started. Its settings folders are the
      * system's own, the one tests/bootstrap.php writes and, when the
      * extension is wanted, the one holding the php.ini that loads it. The
-     * variable that names a data file is left out.
+     * variables that name a data file, the deprecated one included, are
+     * left out.
      *
      * @return array<string, string>
      */
     private function environment(bool $extension): array
     {
         $environment = getenv();
-        unset($environment[ExampleUtils::DD_PATH_VARIABLE]);
+        unset(
+            $environment[ExampleUtils::DD_PATH_VARIABLE],
+            $environment[ExampleUtils::DATA_FILE_ENV_VAR]
+        );
         $folders = array_filter([
             PHP_CONFIG_FILE_SCAN_DIR,
             ChildPhp::folder(),

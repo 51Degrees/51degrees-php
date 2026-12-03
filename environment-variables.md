@@ -50,11 +50,36 @@ themselves and read them back.
 | `_51DEGREES_CONFIGURE_OPTIONS` | The options `./configure` is given for one extension | `.github/workflows/extensions-thread-safe-php.yml` |
 | `_51DEGREES_COMMON_CI` | The folder of a common-ci checkout, where the release plan scripts look for `steps/release-plan.ps1` | Set by `.github/workflows/release-plan.yml` and `ci/publish-package.Tests.ps1`, read by `ci/packages.ps1` |
 
+## Deprecated names
+
+A customer's setting under a name the variable had before keeps working.
+Where the variable that replaced it is unset or empty (or, for
+`_51DEGREES_CLOUD_ENDPOINT` in the cloud request engine, only
+whitespace), the old name is read, and its use is reported once as a
+warning naming the variable to set instead: through the pipeline's logger
+in the packages, and to the PHP error log or standard error in the
+examples and scripts, which have no logger. Where both are set, the new
+name is used.
+[`ci/check-environment-variable-names.ps1`](ci/check-environment-variable-names.ps1)
+allows these names only in the files that read them and the tests of that
+code.
+
+| Deprecated name | Read as | Read by |
+| --- | --- | --- |
+| `FOD_CLOUD_API_URL` | `_51DEGREES_CLOUD_ENDPOINT` | The published packages `51degrees/fiftyone.pipeline.cloudrequestengine` and `51degrees/fiftyone.pipeline.did`, which keep the constants `Constants::FOD_CLOUD_API_URL`, `Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED` and `DidClient::ENDPOINT_VARIABLE` |
+| `resource_key` | `_51DEGREES_RESOURCE_KEY` | The cloud examples of `device-detection/cloud`, `ip-intelligence` and `location` |
+| `cloud_endpoint` | `_51DEGREES_CLOUD_ENDPOINT` | The cloud examples of `device-detection/cloud` |
+| `RESOURCE_KEY`, `LICENSE_KEY` | `_51DEGREES_RESOURCE_KEY`, `_51DEGREES_LICENSE_KEY` | The 51Did creator context example |
+| `51DEGREES_DD_PATH` | `_51DEGREES_DD_PATH` | The on-premise examples of `device-detection/onpremise` |
+| `IPINTELLIGENCEDATAFILE` | `_51DEGREES_IPI_PATH` | The `51degrees/fiftyone.ipintelligence` package and its examples |
+| `FIFTYONE_DATA_FILE` | `_51DEGREES_DD_PATH` | The fork safety test |
+| `FIFTYONE_UA_CSV`, `_51DEGREES_UA_CSV`, `FIFTYONE_WRAPPER` | Nothing. The fork safety test reads an evidence file named by `_51DEGREES_EVIDENCE_YAML`, and loads no wrapper file | The fork safety test, which reports that the name is no longer read |
+
 ## Adding a name
 
 A new name starts with `_51DEGREES_`, holds one thing, and is added to this
 list in the same change. A resource key or a license key gets an
 organization secret of exactly its name. A setting only this repository uses lives in this repository's own
 files rather than in a variable, as the SWIG version does in each
-`on-premise/generate-wrapper.sh`. Names that are no longer read are listed in
-the pull request that removes them, not here.
+`on-premise/generate-wrapper.sh`. A name that is replaced stays readable as a
+deprecated name, and is added to the table above.

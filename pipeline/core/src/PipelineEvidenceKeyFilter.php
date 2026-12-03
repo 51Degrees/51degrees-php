@@ -45,36 +45,53 @@ final class PipelineEvidenceKeyFilter extends EvidenceKeyFilter
     private array $flowElements;
 
     /**
+     * The Pipeline whose logger a refused filter function is logged to, or
+     * null where there is none.
+     */
+    private ?Pipeline $pipeline;
+
+    /**
      * @param array<\fiftyone\pipeline\core\FlowElement> $flowElements The
      *   Pipeline's FlowElements
+     * @param null|Pipeline $pipeline The Pipeline, whose logger is used
      */
-    public function __construct(array $flowElements)
+    public function __construct(array $flowElements, ?Pipeline $pipeline = null)
     {
         $this->flowElements = $flowElements;
+        $this->pipeline = $pipeline;
     }
 
     /**
-     * Refuses a filter function. Every caller shares this filter, so a
-     * function set by one would change it for all of them, and a closure
-     * would stop the Pipeline being serialized.
+     * Leaves the filter as it is and logs a warning. Every caller shares
+     * this filter, so a function set by one would change it for all of
+     * them, and a closure would stop the Pipeline being serialized.
      *
      * @param mixed $value
-     * @throws \Exception
      */
     public function __set(string $name, $value): void
     {
-        throw new \Exception(sprintf(Messages::PIPELINE_IMMUTABLE, $name));
+        if ($this->pipeline !== null) {
+            $this->pipeline->log(
+                'warning',
+                sprintf(Messages::PIPELINE_FILTER_SHARED, $name)
+            );
+        }
     }
 
     /**
      * Whether any of the Pipeline's FlowElements accepts the key, in any
-     * letter case.
+     * letter case. Each element is asked with the key in lower case, then,
+     * where that differs, with the key as given, so an element whose own
+     * filter compares names in a letter case of its own still gets them.
      */
     public function filterEvidenceKey(string $key): bool
     {
-        $key = strtolower($key);
+        $lower = strtolower($key);
         foreach ($this->flowElements as $flowElement) {
-            if ($flowElement->filterEvidenceKey($key)) {
+            if (
+                $flowElement->filterEvidenceKey($lower) ||
+                ($lower !== $key && $flowElement->filterEvidenceKey($key))
+            ) {
                 return true;
             }
         }

@@ -31,6 +31,37 @@
 #endif
 %}
 
+/*
+ * A collection's configuration, from a getter such as getStrings, is a copy
+ * that still points into the configuration it comes from, and the engine's
+ * metadata and list of evidence keys are part of the engine. So each returned
+ * object holds the object it comes from, which PHP then frees only after the
+ * returned object, as in (new ConfigHashSwig())->getStrings()->getCapacity().
+ * The object is held in the returned object's own property table, under a
+ * protected name, as the class takes no properties from PHP code.
+ */
+%{
+    static void hash_hold_owner(zval *result, zval *owner) {
+        if (Z_TYPE_P(result) != IS_OBJECT || Z_TYPE_P(owner) != IS_OBJECT) {
+            return;
+        }
+        HashTable *properties = Z_OBJPROP_P(result);
+        Z_ADDREF_P(owner);
+        zend_hash_str_update(properties, "\0*\0owner", sizeof("\0*\0owner") - 1,
+            owner);
+    }
+%}
+%typemap(out, phptype="SWIGTYPE") CollectionConfig {
+  CollectionConfig *resultobj = new CollectionConfig($1);
+  SWIG_SetPointerZval($result, (void *)resultobj, $&1_descriptor, 1);
+  hash_hold_owner($result, ZEND_THIS);
+}
+%typemap(out, phptype="?SWIGTYPE") MetaData *getMetaData,
+    std::vector<std::string> *getKeys {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  hash_hold_owner($result, ZEND_THIS);
+}
+
 %include "cxx/src/dd/hash/hash.i"
 
 // Add a void constructor. This is not to be used, but a workaround for a bug

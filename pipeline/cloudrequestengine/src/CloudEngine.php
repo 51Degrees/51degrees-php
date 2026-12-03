@@ -33,7 +33,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
 use fiftyone\pipeline\engines\CloudEngineBase;
-use fiftyone\pipeline\engines\MissingPropertyService;
+use fiftyone\pipeline\engines\DataKeyedCache;
 
 /**
  * This is a template for all 51Degrees cloud engines.
@@ -41,7 +41,8 @@ use fiftyone\pipeline\engines\MissingPropertyService;
  *  pipeline before it. It takes that raw JSON response and
  * parses it to extract the device part.
  * It also uses this data to generate a list of properties. It reads no
- * Evidence, so it accepts none.
+ * Evidence, so it accepts none, and it has no cache of its own. The cache
+ * goes on the Cloud Request Engine.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md
  */
@@ -63,6 +64,11 @@ class CloudEngine extends CloudEngineBase
      */
     private const WEIGHTED_VALUE_KEYS = ['value', 'rawweighting'];
 
+    // The product and property whose value is only ever one of
+    // Constants::HUMAN_CONFIDENCE_VALUES.
+    private const HUMAN_CONFIDENCE_PRODUCT = 'derived';
+    private const HUMAN_CONFIDENCE_PROPERTY = 'humanconfidence';
+
     /**
      * @var array<string, array<string, mixed>>
      */
@@ -80,6 +86,16 @@ class CloudEngine extends CloudEngineBase
     private bool $missingProductLogged = false;
 
     /**
+     * Whether a cache has been given to this engine, which ignores it.
+     */
+    private bool $cacheGiven = false;
+
+    /**
+     * Whether the warning that a given cache is ignored has been logged.
+     */
+    private bool $cacheIgnoredLogged = false;
+
+    /**
      * Callback called when an engine is added to a pipeline. The engine
      * takes its properties from the Cloud Request Engine, which normally
      * has them once it is built, and logs a missing product then. Where it
@@ -89,6 +105,7 @@ class CloudEngine extends CloudEngineBase
      */
     public function onRegistration(Pipeline $pipeline): void
     {
+        $this->logCacheIgnored($pipeline);
         $cloudRequestEngine = self::cloudRequestEngine($pipeline);
         if ($cloudRequestEngine !== null) {
             $this->readMetadataState($cloudRequestEngine);
@@ -105,6 +122,40 @@ class CloudEngine extends CloudEngineBase
         }
 
         throw new \Exception(Constants::CLOUDREQUESTENGINE_EXCEPTION_MESSAGE);
+    }
+
+    /**
+     * Ignored with a warning, because this engine uses no Evidence, so a
+     * cache would have no key to tell one request from another. The engine
+     * never reads from or stores in the cache. The warning is logged once
+     * for the engine, to the Pipeline it is in, or when it is added to one.
+     * The cache goes on the Cloud Request Engine instead, which caches the
+     * cloud service's responses.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-aspect-engine.md#configuration-options
+     */
+    public function setCache(DataKeyedCache $cache): void
+    {
+        $this->cacheGiven = true;
+        foreach ($this->pipelines as $pipeline) {
+            $this->logCacheIgnored($pipeline);
+        }
+    }
+
+    /**
+     * Logs that a given cache is ignored, once for the engine.
+     */
+    private function logCacheIgnored(Pipeline $pipeline): void
+    {
+        if (!$this->cacheGiven || $this->cacheIgnoredLogged) {
+            return;
+        }
+
+        $this->cacheIgnoredLogged = true;
+        $pipeline->log('warning', sprintf(
+            Constants::MESSAGE_CLOUD_ENGINE_CACHE,
+            static::class
+        ));
     }
 
     /**
@@ -199,8 +250,10 @@ class CloudEngine extends CloudEngineBase
             foreach ($cloudData[$this->dataKey] as $key => $value) {
                 if (isset($cloudData[$this->dataKey][$key . 'nullreason'])) {
                     $result[$key] = new AspectPropertyValue($cloudData[$this->dataKey][$key . 'nullreason']);
-                } elseif (!$this->isPropertyValue((string) $key, $value)) {
-                    $result[$key] = new AspectPropertyValue($this->missingPropertyReason((string) $key));
+                } elseif (!$this->isValueThePropertyCanHave((string) $key, $value)) {
+                    $result[$key] = new AspectPropertyValue(
+                        $this->missingPropertyReason((string) $key)
+                    );
                 } else {
                     $result[$key] = new AspectPropertyValue(
                         null,
@@ -216,28 +269,47 @@ class CloudEngine extends CloudEngineBase
     }
 
     /**
-     * False for a HumanConfidence in the `derived` member that is not one of
-     * the Property's Values, such as a sealed result, which no package gives
-     * as HumanConfidence. True for every other Property.
+     * Whether a value from the response is one the property can have.
+     * HumanConfidence, in the derived product, is only ever High, Medium or
+     * Low, whatever text the cloud service returns, so Unknown or a sealed
+     * result is not a value. A level in another letter case is given in its
+     * published spelling. Any other property takes what it is given.
      *
-     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#when-humanconfidence-arrives-sealed
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
      *
-     * @param mixed $value
+     * @param mixed $value the value, set to the level's published spelling
+     * where it is a level in another letter case
      */
-    private function isPropertyValue(string $key, $value): bool
+    private function isValueThePropertyCanHave(string $key, &$value): bool
     {
-        return strcasecmp($this->dataKey, SealedHumanConfidence::DATA_KEY) !== 0 ||
-            strtolower($key) !== SealedHumanConfidence::VALUE_PROPERTY ||
-            (is_string($value) && in_array($value, SealedHumanConfidence::VALUES, true));
+        if (strtolower((string) $this->dataKey) !== self::HUMAN_CONFIDENCE_PRODUCT
+            || strtolower($key) !== self::HUMAN_CONFIDENCE_PROPERTY
+        ) {
+            return true;
+        }
+        if (!is_string($value)) {
+            return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $level) {
+            if (strcasecmp($value, $level) === 0) {
+                $value = $level;
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
-     * The reason a read of a Property the data does not hold gives.
+     * The reason this engine's data gives for a property it has no value
+     * for, so a value the property cannot have reads as a missing one.
      */
     private function missingPropertyReason(string $key): string
     {
         try {
-            (new MissingPropertyService())->check($key, $this);
+            (new \fiftyone\pipeline\engines\MissingPropertyService())
+                ->check($key, $this);
         } catch (\Exception $e) {
             return $e->getMessage();
         }

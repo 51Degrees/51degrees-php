@@ -46,7 +46,8 @@ class RestrictedPropertiesListTests extends TestCase
     public static function setUpBeforeClass(): void
     {
         $path = EnvironmentVariable::read(
-            Constants::IPI_PATH_VARIABLE
+            Constants::IPI_PATH_VARIABLE,
+            Constants::IP_INTELLIGENCE_DATA_FILE_ENV_VAR
         );
         $candidates = array_merge(
             $path ? [$path] : [],

@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\engines;
 
 use fiftyone\pipeline\core\ElementData;
+use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 
@@ -77,6 +78,10 @@ class Engine extends FlowElement
     /**
      * A method to check if a flowData's evidence is in the cache.
      *
+     * Each FlowData is given its own copy of the cached ElementData, so a
+     * value code sets on it after processing stays with that FlowData and
+     * never reaches the cache or another FlowData.
+     *
      * @param \fiftyone\pipeline\core\FlowData $flowData
      */
     public function inCache(FlowData $flowData): bool
@@ -86,7 +91,7 @@ class Engine extends FlowElement
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $flowData->setElementData($cached);
+            $flowData->setElementData(self::copyOf($cached));
 
             return true;
         }
@@ -114,10 +119,139 @@ class Engine extends FlowElement
 
             $data = $flowData->get($this->dataKey);
 
+            // The cache keeps a copy, so a value code sets on this
+            // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->cache->set($keys, $data);
+                $this->cache->set($keys, self::copyOf($data));
             }
         }
+    }
+
+    /**
+     * A copy of the ElementData for the cache or for one FlowData, so a
+     * value code sets on one copy after processing stays with that copy.
+     * Each object its values hold, at any depth of their arrays, is copied
+     * too, an ElementData such as a profile in a list in the same way.
+     * An object, data included, is shared between the copies rather than
+     * copied when PHP cannot copy it, when its class has a destructor,
+     * which may free what the copies would share, or when its __clone
+     * throws. So is any object held inside another object, such as an
+     * AspectPropertyValue's value. An object held in more than one place,
+     * or by itself, has one copy, held in each place.
+     *
+     * The copy is made here, not by a method of ElementData, so a subclass
+     * with its own __clone, or a constructor that does not call its
+     * parent's, loads and works unchanged.
+     *
+     * @param array<int, object> $copies the copy already made of each
+     *   object, by the object's id
+     */
+    private static function copyOf(
+        ElementData $data,
+        array &$copies = []
+    ): ElementData {
+        $id = spl_object_id($data);
+        if (array_key_exists($id, $copies)) {
+            return $copies[$id];
+        }
+        $copies[$id] = $data;
+        if (!self::copiable($data)) {
+            return $data;
+        }
+        try {
+            $copy = clone $data;
+        } catch (\Throwable $exception) {
+            // Shared, as the class does not allow a copy.
+            return $data;
+        }
+        $copies[$id] = $copy;
+        $copyValues = static function (array $values) use (&$copies): array {
+            return self::copyValues($values, $copies);
+        };
+        $holders = [
+            ElementData::class => 'properties',
+            ElementDataDictionary::class => 'contents',
+            AspectDataDictionary::class => 'contents',
+        ];
+        foreach ($holders as $class => $name) {
+            if ($copy instanceof $class) {
+                \Closure::bind(
+                    function () use ($name, $copyValues): void {
+                        if (isset($this->$name) && is_array($this->$name)) {
+                            $this->$name = $copyValues($this->$name);
+                        }
+                    },
+                    $copy,
+                    $class
+                )();
+            }
+        }
+
+        return $copy;
+    }
+
+    /**
+     * The values given, with each object they hold, in an array at any
+     * depth, replaced by a copy where {@see Engine::copyOf()} says so.
+     *
+     * @param array<mixed> $values
+     * @param array<int, object> $copies as for {@see Engine::copyOf()}
+     * @return array<mixed>
+     */
+    private static function copyValues(array $values, array &$copies): array
+    {
+        foreach ($values as $key => $value) {
+            if (is_array($value)) {
+                $values[$key] = self::copyValues($value, $copies);
+            } elseif ($value instanceof ElementData) {
+                $values[$key] = self::copyOf($value, $copies);
+            } elseif (is_object($value)) {
+                $id = spl_object_id($value);
+                if (!array_key_exists($id, $copies)) {
+                    $copies[$id] = $value;
+                    if (self::copiable($value)) {
+                        try {
+                            $copies[$id] = clone $value;
+                        } catch (\Throwable $exception) {
+                            // Shared, as the class does not allow a copy.
+                        }
+                    }
+                }
+                $values[$key] = $copies[$id];
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Whether PHP can copy the object, remembered for each class.
+     */
+    private static function cloneable(object $value): bool
+    {
+        static $byClass = [];
+        $class = get_class($value);
+        if (!array_key_exists($class, $byClass)) {
+            $byClass[$class] = (new \ReflectionClass($class))->isCloneable();
+        }
+
+        return $byClass[$class];
+    }
+
+    /**
+     * Whether an object is copied, being one PHP can copy that has no
+     * destructor, remembered for each class.
+     */
+    private static function copiable(object $value): bool
+    {
+        static $byClass = [];
+        $class = get_class($value);
+        if (!array_key_exists($class, $byClass)) {
+            $byClass[$class] = self::cloneable($value) &&
+                !method_exists($value, '__destruct');
+        }
+
+        return $byClass[$class];
     }
 
     /**

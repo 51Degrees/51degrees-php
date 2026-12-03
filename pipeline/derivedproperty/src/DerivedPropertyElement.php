@@ -30,6 +30,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
+use fiftyone\pipeline\core\ProvidesValuesAsString;
 
 /**
  * Computes one property per script from properties other elements in the
@@ -590,6 +591,7 @@ class DerivedPropertyElement extends FlowElement
         // that is tried first, and then the name as the script writes it.
         $raw = null;
         $error = null;
+        $found = null;
         foreach (array_unique([strtolower($name), $name]) as $candidate) {
             try {
                 $raw = $elementData->get($candidate);
@@ -598,6 +600,7 @@ class DerivedPropertyElement extends FlowElement
                 $raw = null;
             }
             if ($raw !== null) {
+                $found = $candidate;
                 break;
             }
         }
@@ -627,6 +630,17 @@ class DerivedPropertyElement extends FlowElement
             }
         }
 
+        // A data file stores a boolean as text, and its typed read gives
+        // false for any text but True, Unknown included. Where the source
+        // offers the stored text, a boolean is read from that, so text
+        // other than True or False makes the source absent.
+        if ($property['type'] === ValueConverter::BOOL && is_bool($raw)) {
+            $stored = self::storedText($elementData, (string) $found);
+            if ($stored !== null) {
+                $raw = $stored;
+            }
+        }
+
         // A list of weighted values gives the value with the highest
         // weight. Any other list, where one value is needed, cannot be read.
         if (Missing::isList($raw)) {
@@ -650,6 +664,30 @@ class DerivedPropertyElement extends FlowElement
         }
 
         return ['available' => true, 'value' => $value, 'reason' => null];
+    }
+
+    /**
+     * The text the source holds for a property as stored, where its element
+     * data provides values as strings, or else null.
+     */
+    private static function storedText(ElementData $elementData, string $name): ?string
+    {
+        if ($name === '' || !$elementData instanceof ProvidesValuesAsString) {
+            return null;
+        }
+        try {
+            $stored = $elementData->getValueAsString($name);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if ($stored instanceof AspectPropertyValue) {
+            if (!$stored->hasValue) {
+                return null;
+            }
+            $stored = $stored->value;
+        }
+
+        return is_string($stored) ? $stored : null;
     }
 
     /**

@@ -75,7 +75,8 @@ abstract class OnPremiseTestCase extends TestCase
     private static function locateDataFile(): ?string
     {
         $env = EnvironmentVariable::read(
-            Constants::IPI_PATH_VARIABLE
+            Constants::IPI_PATH_VARIABLE,
+            Constants::IP_INTELLIGENCE_DATA_FILE_ENV_VAR
         );
         if ($env && file_exists($env)) {
             return $env;

@@ -98,6 +98,10 @@ class CloudRequestEngine extends Engine
     // Set once a read by the Property's deprecated name has been logged.
     private bool $deprecatedPropertyReported = false;
 
+    // Set while the base URL came from the deprecated environment
+    // variable and that has yet to be logged.
+    private bool $oldEndPointVariableToReport = false;
+
     /**
      * @var array<string>
      */
@@ -141,8 +145,9 @@ class CloudRequestEngine extends Engine
      *    service adds them to the properties the resource key carries.
      * 2) a cloudEndPoint, the address of the cloud service. When it is
      *    blank, the _51DEGREES_CLOUD_ENDPOINT environment variable is
-     *    used, and when that is blank too, the default address. Blank
-     *    means unset, empty or only whitespace.
+     *    used, then the deprecated FOD_CLOUD_API_URL with a warning, and
+     *    when both are blank, the default address. Blank means unset,
+     *    empty or only whitespace.
      * 3) a cloudRequestOrigin to use when sending requests to cloud.
      * 4) discoveryResults, what getDiscoveryResults() gave after an earlier
      *    build with the same keys and cloudEndPoint, so that the engine
@@ -151,9 +156,10 @@ class CloudRequestEngine extends Engine
      * Without discoveryResults the engine asks the cloud service for its
      * accessible properties and its accepted Evidence keys when it is
      * built. A 4xx answer, such as for a resource key the cloud service
-     * does not accept, is thrown. Any other failure is logged as a warning
-     * once the engine is in a pipeline, and the request is made again when
-     * the engine is first used.
+     * does not accept, is thrown. Any other failure, 429 (Too Many
+     * Requests) included, is logged as a warning once the engine is in a
+     * pipeline, and the request is made again when the engine is first
+     * used.
      *
      * The timeoutSeconds setting is the timeout of each request to the
      * cloud service, 2 seconds unless set. A given httpClient keeps its own
@@ -176,7 +182,7 @@ class CloudRequestEngine extends Engine
      *     humanConfidenceTransactions?: \fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions
      * } $settings
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
-     *   for a 4xx answer to a discovery request
+     *   for a 4xx answer other than 429 to a discovery request
      * @throws \Exception for keys, requested properties or discovery
      *   results the engine cannot be built with
      */
@@ -187,7 +193,10 @@ class CloudRequestEngine extends Engine
         $this->requestedProperties = self::propertyNames($settings['requestedProperties'] ?? null);
         $this->refuseInvalidCredentials();
 
-        $this->baseURL = self::cloudAddress($settings['cloudEndPoint'] ?? null);
+        $this->baseURL = self::cloudAddress(
+            $settings['cloudEndPoint'] ?? null,
+            $this->oldEndPointVariableToReport
+        );
 
         $this->httpClient = $settings['httpClient'] ?? new HttpClient();
         $timeoutSeconds = self::timeoutSetting($settings['timeoutSeconds'] ?? null);
@@ -209,12 +218,22 @@ class CloudRequestEngine extends Engine
 
     /**
      * Logs, as warnings through the logger of the first pipeline the
-     * engine is added to, anything the engine had to warn about while it
-     * was built. Each engine logs these once, so a site that
+     * engine is added to, that the base URL came from the deprecated
+     * environment variable, and anything the engine had to warn about
+     * while it was built. Each engine logs these once, so a site that
      * builds its pipeline in every request logs them in every request.
      */
     public function onRegistration(Pipeline $pipeline): void
     {
+        if ($this->oldEndPointVariableToReport) {
+            $this->oldEndPointVariableToReport = false;
+            $pipeline->log('warning', sprintf(
+                Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED,
+                Constants::FOD_CLOUD_API_URL,
+                Constants::CLOUD_ENDPOINT_VARIABLE
+            ));
+        }
+
         $warnings = $this->pendingWarnings;
         $this->pendingWarnings = [];
         foreach ($warnings as $warning) {
@@ -264,12 +283,14 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Instance of EvidenceKeyFilter of the evidence keys the cloud service
-     * lists. The keys are asked for when the engine is built. Where that
-     * failed, they are asked for again the first time they are needed,
-     * which is when the first Evidence is set, so that the Evidence the
-     * cloud service uses is kept. A failed request leaves the list empty,
-     * and processInternal reports the failure.
+     * The Evidence the engine accepts, being the evidence keys the cloud
+     * service lists and the page scripts' answers, as
+     * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
+     * them in the cache key. The keys are asked for when the engine is
+     * built. Where that failed, they are asked for again the first time
+     * they are needed, which is when the first Evidence is set, so that the
+     * Evidence the cloud service uses is kept. A failed request leaves the
+     * list empty, and processInternal reports the failure.
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
@@ -281,7 +302,7 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
     }
 
     /**
@@ -377,11 +398,14 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * A request that carries a sealed Human Confidence result is neither
-     * served from nor stored in the cache, because a sealed result redeems
-     * once. Nor is one that carries a humanconfidence under another key,
-     * which is never sent, so that it's never kept in a cache key either.
-     * Every other request is processed as before.
+     * Processes as any Engine does, the cache included, except for a
+     * request that goes to the cloud service whatever the cache holds,
+     * which is neither served from the cache nor stored in it. That is a
+     * request that {@see CloudRequestEngine::bypassesCache()} says belongs to
+     * one visitor, one that carries a sealed Human Confidence result, which
+     * redeems once, and one that carries a humanconfidence under another
+     * key, which is never sent, so that it's never kept in a cache key
+     * either.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#values-created-for-one-request
      *
@@ -389,7 +413,10 @@ class CloudRequestEngine extends Engine
      */
     public function process(FlowData $flowData): void
     {
-        if (SealedHumanConfidence::in($flowData) !== null || SealedHumanConfidence::elsewhereIn($flowData)) {
+        if (SealedHumanConfidence::in($flowData) !== null
+            || SealedHumanConfidence::elsewhereIn($flowData)
+            || (isset($flowData->evidence) && self::bypassesCache($flowData->evidence))
+        ) {
             $this->processInternal($flowData);
 
             return;
@@ -537,8 +564,36 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * A response whose JSON has a top-level member named fodid, in any case,
-     * holds a 51Did created for the one request.
+     * Whether a request goes to the cloud service whatever the cache holds,
+     * and its answer is not stored. The session id, the sequence, the JA4
+     * and the HTTP/2 settings each belong to one visitor, so a response to a
+     * request carrying one is made for that visitor alone. A request
+     * carrying any of {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any
+     * prefix and in any letter case, therefore bypasses the cache. Any other request is cached unless
+     * its response is made for one visitor, as
+     * {@see CloudRequestEngine::holdsValueForOneRequest()} decides.
+     */
+    public static function bypassesCache(Evidence $evidence): bool
+    {
+        foreach (array_keys($evidence->getAllIncludingUnaccepted()) as $key) {
+            $parts = explode('.', (string) $key, 2);
+            $name = strtolower($parts[1] ?? $parts[0]);
+            if (in_array($name, Constants::UNCACHED_EVIDENCE_NAMES, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a response was made for one visitor, so is neither stored in
+     * the cache nor served from it. That is a response with a top-level
+     * member named fodid, which holds a 51Did, a browserderived member whose
+     * browsertestsjavascript holds the browser tests' script, or a derived
+     * member whose humanconfidence is a sealed result, as
+     * {@see CloudRequestEngine::isSealedHumanConfidence()} decides. Names are
+     * matched in any case.
      */
     protected function holdsValueForOneRequest(ElementData $data): bool
     {
@@ -548,13 +603,57 @@ class CloudRequestEngine extends Engine
             return false;
         }
 
-        foreach (array_keys($json) as $member) {
-            if (strcasecmp((string) $member, 'fodid') === 0) {
+        foreach ($json as $member => $value) {
+            $name = strtolower((string) $member);
+            if ($name === 'fodid') {
                 return true;
+            }
+            if (!is_array($value)) {
+                continue;
+            }
+            foreach ($value as $property => $propertyValue) {
+                $property = strtolower((string) $property);
+                if ($name === 'browserderived'
+                    && $property === 'browsertestsjavascript'
+                    && is_string($propertyValue)
+                    && $propertyValue !== ''
+                ) {
+                    return true;
+                }
+                if ($name === 'derived'
+                    && $property === 'humanconfidence'
+                    && self::isSealedHumanConfidence($propertyValue)
+                ) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether a HumanConfidence Value from a response is a sealed result,
+     * being text that is not blank and is not one of
+     * {@see Constants::HUMAN_CONFIDENCE_VALUES} in any letter case. The
+     * route a call takes decides whether the service seals the Value, so a
+     * sealed result can be Passive or Active, and HumanConfidenceSource says
+     * nothing about it.
+     *
+     * @param mixed $value The derived member's humanconfidence.
+     */
+    public static function isSealedHumanConfidence($value): bool
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $published) {
+            if (strcasecmp($value, $published) === 0) {
+                return false;
+            }
+        }
+
+        return preg_match(Constants::BLANK_PATTERN, $value) !== 1;
     }
 
     /**
@@ -847,11 +946,12 @@ class CloudRequestEngine extends Engine
 
     /**
      * Asks the cloud service for the accessible properties and the
-     * accepted Evidence keys. A 4xx answer is thrown, as the same keys can
-     * never succeed. Any other failure, such as a request that could not be
-     * made, a 5xx answer or an answer that could not be read, is logged as
-     * a warning, and the request is made again when the engine is first
-     * used.
+     * accepted Evidence keys. A 4xx answer other than 429 is thrown, as the
+     * same keys can never succeed. Any other failure, such as a request that could not be
+     * made, a 429 or 5xx answer or an answer that could not be read, is
+     * logged as a warning, and the request is made again when the engine is
+     * first used. A 429 says the service is limiting requests for now
+     * (RFC 6585 section 4), so it passes as a 5xx does.
      *
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
      */
@@ -871,8 +971,10 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Throws a 4xx answer to a discovery request, and warns of any other
-     * failure, leaving the request to be made on first use.
+     * Throws a 4xx answer other than 429 to a discovery request, and warns
+     * of any other failure, leaving the request to be made on first use.
+     * The warning shows only the last characters of the resource key, as
+     * the failure's message can hold the address it was sent to.
      *
      * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
      */
@@ -880,16 +982,26 @@ class CloudRequestEngine extends Engine
     {
         if (
             $failure instanceof CloudRequestException &&
-            $failure->httpStatusCode >= 400 &&
-            $failure->httpStatusCode < 500
+            $failure->httpStatusCode >= Constants::HTTP_CLIENT_ERROR_MIN &&
+            $failure->httpStatusCode < Constants::HTTP_SERVER_ERROR_MIN &&
+            $failure->httpStatusCode !== Constants::HTTP_TOO_MANY_REQUESTS
         ) {
             throw $failure;
+        }
+
+        $message = $failure->getMessage();
+        if ($this->resourceKey !== '') {
+            $message = str_replace(
+                $this->resourceKey,
+                LicenseKey::mask($this->resourceKey),
+                $message
+            );
         }
 
         $this->warn(sprintf(
             Constants::MESSAGE_DISCOVERY_DEFERRED,
             $asked,
-            $failure->getMessage()
+            $message
         ));
     }
 
@@ -1283,17 +1395,24 @@ class CloudRequestEngine extends Engine
     /**
      * The address of the cloud service, ending with a slash. The
      * cloudEndPoint setting comes first, then the
-     * _51DEGREES_CLOUD_ENDPOINT environment variable, then the default.
-     * A value that is absent, empty or only whitespace counts as blank and
-     * passes to the next, and any other value is used as given.
+     * _51DEGREES_CLOUD_ENDPOINT environment variable, then the deprecated
+     * FOD_CLOUD_API_URL, then the default. A value that is absent, empty or
+     * only whitespace counts as blank and passes to the next, and any other
+     * value is used as given.
      *
      * @param string|null $setting The cloudEndPoint setting
+     * @param bool $fromOldVariable Set when the address came from the
+     *   deprecated variable, so its use can be reported
      */
-    private static function cloudAddress(?string $setting): string
+    private static function cloudAddress(?string $setting, bool &$fromOldVariable): string
     {
         $address = $setting ?? '';
         if (trim($address) === '') {
             $address = (string) getenv(Constants::CLOUD_ENDPOINT_VARIABLE);
+        }
+        if (trim($address) === '') {
+            $address = (string) getenv(Constants::FOD_CLOUD_API_URL);
+            $fromOldVariable = trim($address) !== '';
         }
         if (trim($address) === '') {
             $address = Constants::BASE_URL_DEFAULT;

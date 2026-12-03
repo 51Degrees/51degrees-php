@@ -53,6 +53,17 @@ const SERVE_EXAMPLES = ['gettingStartedWeb.php', 'userAgentClientHints-Web.php']
 const SERVE_DEFAULT_PORT = 5151;
 
 /**
+ * Stops with the message on standard error, followed by the "Find out
+ * more" section every example ends with.
+ */
+function serveStop(string $message): void
+{
+    fwrite(STDERR, $message . "\n");
+    ExampleUtils::printFindOutMore(__FILE__);
+    exit(1);
+}
+
+/**
  * The options PHP was started with before this script, where the system
  * gives PHP's own command line, so that the server starts the same way.
  *
@@ -76,10 +87,9 @@ function serveOptions(array $argv): array
 $args = array_slice($argv, 1);
 $example = (string) array_shift($args);
 if (!in_array($example, SERVE_EXAMPLES, true)) {
-    fwrite(STDERR, "Start a web example with\n" .
+    serveStop("Start a web example with\n" .
         "  php serve.php <example> [data file] [port]\n" .
-        'where <example> is ' . implode(' or ', SERVE_EXAMPLES) . ".\n");
-    exit(1);
+        'where <example> is ' . implode(' or ', SERVE_EXAMPLES) . '.');
 }
 $port = SERVE_DEFAULT_PORT;
 $named = [];
@@ -92,15 +102,14 @@ foreach ($args as $arg) {
 }
 
 if (!extension_loaded('FiftyOneDegreesHashEngine')) {
-    fwrite(STDERR, 'The FiftyOneDegreesHashEngine extension is not ' .
-        'loaded. The readme says how to build it and add it to php.ini.' .
-        "\n");
-    exit(1);
+    serveStop('The FiftyOneDegreesHashEngine extension is not ' .
+        'loaded. The readme says how to build it and add it to php.ini.');
 }
 
 $setting = [];
 $fromEnvironment = EnvironmentVariable::read(
-    ExampleUtils::DD_PATH_VARIABLE
+    ExampleUtils::DD_PATH_VARIABLE,
+    ExampleUtils::DATA_FILE_ENV_VAR
 );
 if ($named === [] && $fromEnvironment === '' &&
     \FiftyOneDegreesHashEngine::engine_get() !== null) {
@@ -108,9 +117,8 @@ if ($named === [] && $fromEnvironment === '' &&
 } else {
     $path = ExampleUtils::getDataFile($named);
     if ($path === null) {
-        fwrite(STDERR, 'No data file was found. Name one with ' .
-            "php serve.php {$example} <data file>.\n");
-        exit(1);
+        serveStop('No data file was found. Name one with ' .
+            "php serve.php {$example} <data file>.");
     }
     $setting = ['-d', ExampleUtils::DATA_FILE_SETTING . '=' . $path];
 }

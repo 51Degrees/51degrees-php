@@ -32,10 +32,12 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Downloads a free data file from nothing with the examples' own code, as
- * an example does in a fresh clone. CI links its cached copies of the free
- * files where the examples look for them, so the file is downloaded into a
- * new folder holding only a copy of the data repository's scripts and the
- * file's link. The free ASN file is used because it is the smallest.
+ * an example does in a fresh clone, into a new folder holding only a copy
+ * of the data repository's scripts and the file's link. In GitHub Actions
+ * the suite runs through ci/run-download-suite.ps1, whose stand-in on the
+ * runner serves the file from common-ci's shared copy, so nothing is
+ * downloaded from the Distributor. The free ASN file is used because it is
+ * the smallest.
  */
 class DownloadDataFileTests extends TestCase
 {
@@ -46,7 +48,7 @@ class DownloadDataFileTests extends TestCase
     private const SCRIPTS = ['get-data-files.ps1', 'get-data-files.sh'];
 
     // The line the data repository's script writes when it does not save a
-    // file, after the reason the distributor gave or the download failing.
+    // file, after the reason the server gave or the download failing.
     private const NOT_SAVED = ' was not saved';
 
     /** @var string The folder the file is downloaded into */
@@ -86,6 +88,17 @@ class DownloadDataFileTests extends TestCase
             }
             $this->markTestSkipped($message);
         }
+        $host = (string) parse_url(
+            trim((string) strtok((string) file_get_contents($link), "\n")),
+            PHP_URL_HOST
+        );
+        if (getenv('GITHUB_ACTIONS') === 'true' && $host !== '127.0.0.1') {
+            $this->fail(
+                "{$link} names {$host}. In GitHub Actions the suite runs " .
+                'through ci/run-download-suite.ps1, which points the link ' .
+                "at a stand-in that serves common-ci's shared copy."
+            );
+        }
 
         $this->folder = sys_get_temp_dir() . '/fiftyone-data-' .
             getmypid() . '-' . uniqid();
@@ -104,7 +117,7 @@ class DownloadDataFileTests extends TestCase
 
         if ($status !== 0 && strpos($printed, self::NOT_SAVED) !== false) {
             $this->fail(
-                "The distributor, distributor.51degrees.com, refused {$name} " .
+                "The server the link names, {$host}, refused {$name} " .
                 'or did not send all of it, so the download a fresh clone ' .
                 'makes could not be tested. The examples are not at fault. ' .
                 "The data repository's script gave the reason.\n{$printed}"

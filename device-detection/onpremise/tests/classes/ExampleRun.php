@@ -35,7 +35,7 @@ class ExampleRun
     public const HEADING = "Find out more\n-------------\n";
 
     // The environment variables a resource key is read from.
-    public const RESOURCE_KEY_VARIABLES = ['_51DEGREES_RESOURCE_KEY'];
+    public const RESOURCE_KEY_VARIABLES = ['_51DEGREES_RESOURCE_KEY', 'resource_key'];
 
     // The variables a web server gives a script for a request for the home
     // page. PHP from the command line puts environment variables in

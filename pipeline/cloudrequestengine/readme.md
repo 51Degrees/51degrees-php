@@ -12,12 +12,108 @@ This project contains the source code for the CloudrequestEngine for the PHP imp
 
 The Pipeline is a generic micro-services aggregation solution with the ability to add a range of 51Degrees and/or custom plug ins (Engines) 
 
-## Tests
+## Examples
 
-To run the tests in this repository, make sure PHPUnit is installed then, in the root of this repo, call:
+[examples/CloudEngine.php](examples/CloudEngine.php) creates a cloud engine,
+being a flow element whose results come from a call to a remote service. The
+Cloud Request Engine sends the date of birth to a star sign service and the
+engine reads the star sign from the answer. The service is
+[examples/StarSignService.php](examples/StarSignService.php), which answers in
+the shape the 51Degrees cloud service does. The example starts it with PHP's
+built-in web server on a free port of the same machine and stops it at the
+end, so the example needs no settings, no resource key and no network. Run it
+from this folder.
 
 ```
-phpunit --fail-on-warning --display-warnings --log-junit test-results.xml
+composer install
+php examples/CloudEngine.php
+```
+
+`tests/ExampleTests.php` runs it in its own PHP with no settings, as CI does.
+
+## Human Confidence
+
+Add a `DerivedCloudEngine` after the Cloud Request Engine and read
+`HumanConfidence` and `HumanConfidenceSource` from its `derived` Element
+Data. Through the web browser, HumanConfidence always reaches the page as a
+sealed result, whether it is `Passive` or `Active`, and the engine redeems
+it. Your code never redeems one.
+
+1. For each page, call `newPage()` on a `HumanConfidenceTransactions`.
+   Load the client script from the page's `scriptUrl()`, which carries a
+   new transaction, and give the page its `pageId()`.
+2. Have the page send the sealed result back as the parameter
+   `humanconfidence`, with its page id as `humanconfidencepage`, every
+   time the client script completes. The page never reads
+   HumanConfidenceSource to decide whether to send it. These are the lines
+   the page needs, with `$page` the page from step 1:
+
+   ```php
+   <script src="<?= htmlspecialchars($page->scriptUrl($api, $resourceKey)) ?>"></script>
+   <script>
+   fod.complete(function (data) {
+     var body = new URLSearchParams();
+     body.set("humanconfidence", (data.derived || {}).humanconfidence || "");
+     body.set("humanconfidencepage", <?= json_encode($page->pageId(), JSON_HEX_TAG) ?>);
+     fetch("humanconfidence", { method: "POST", body: body });
+   });
+   </script>
+   ```
+
+   Here `humanconfidence` is the address on your server that processes
+   the request with the Pipeline.
+3. Process that request with the Pipeline as usual. HumanConfidence is the
+   redeemed `High`, `Medium`, or `Low`, and HumanConfidenceSource is the
+   `Passive` or `Active` the sealed result carries. Where the sealed result
+   could not be redeemed, HumanConfidence is `Medium` and
+   HumanConfidenceSource has no value, with a message that says why.
+
+Redeeming needs a License Key in the engine's `licenseKey` setting. Each
+page id redeems once. Where the request has no page id, or one with no
+transaction kept for it, the sealed result isn't sent, HumanConfidence
+is `Medium`, and HumanConfidenceSource has no value. Only a query parameter or form field carries a sealed result.
+One sent as a header or a cookie is never sent on or cached, and no
+transaction from that request is sent either. A sealed result redeems within 10 seconds
+of being made. The transactions are kept in files in the system's
+temporary folder. Where a
+site runs on more than one machine, give `HumanConfidenceTransactions` a
+folder they share, and pass it to the engine as its
+`humanConfidenceTransactions` setting.
+
+The folder must be one the user the site runs as owns, and no one else can
+open. On Linux and macOS a folder that's there already and belongs to
+another user, or that its group or other users can use (anything but mode
+`0700`), is refused: `newPage()` throws, naming the folder, and nothing is
+redeemed from it. A folder that is a link is refused everywhere. PHP can't
+read a folder's owner or access list on Windows, so there only the link is
+checked, and the default folder is in the user's own temporary folder.
+
+A `DerivedCloudEngine` can also go in a Pipeline with no Cloud Request
+Engine. Nothing is redeemed then. A request with a sealed result reads
+`Medium`, and HumanConfidenceSource has no value, and any other request gives both Properties with no
+value and the reason. To get the redeemed value, add the Cloud Request
+Engine before it.
+
+A page whose request names HumanConfidence also gets the browser tests, so the
+client script's complete handlers run later than they otherwise would, by the
+time the tests take and one more request. A page can read the first
+response's Properties sooner through its change handlers.
+
+Where a page sets a Content Security Policy, it must allow these for the
+browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
+
+| Directive | Must allow |
+|-----------|------------|
+| `script-src` | The cloud service's host, and `'unsafe-eval'` |
+| `connect-src` | The cloud service's host |
+| `worker-src` | `blob:` |
+
+## Tests
+
+To run the tests in this repository, make sure PHPUnit 9.6 is installed then, in the root of this repo, call:
+
+```
+phpunit --fail-on-warning --log-junit test-results.xml
 ```
 
 

@@ -39,7 +39,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * A variable is read by its name first and, when that is not set or is
  * empty, by the deprecated name it replaced, whose use is reported once.
- * Each constant that held a deprecated name keeps its name and its value.
+ * Each constant that names a variable holds that name.
  */
 class EnvironmentVariableTests extends TestCase
 {
@@ -75,6 +75,59 @@ class EnvironmentVariableTests extends TestCase
             }
         }
         $this->folders = [];
+    }
+
+    public function testNameIsRead(): void
+    {
+        $this->set('_51DEGREES_TEST_SET', 'new');
+
+        $this->assertSame('new', EnvironmentVariable::read('_51DEGREES_TEST_SET'));
+    }
+
+    public function testNameNotSetGivesAnEmptyString(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testNoExampleKeyGivesNull(): void
+    {
+        $this->set('_51DEGREES_RESOURCE_KEY', null);
+
+        $this->assertNull(ExampleUtils::getResourceKey());
+    }
+
+    public function testAValueOnlyInTheEnvArrayIsNotRead(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+        $_ENV['_51DEGREES_TEST_UNSET'] = 'not-in-the-environment';
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testConstantsHoldTheVariableNames(): void
+    {
+        $this->assertVariableConstant(
+            ExampleConstants::class,
+            'RESOURCE_KEY_VARIABLE',
+            '_51DEGREES_RESOURCE_KEY'
+        );
+        $this->assertVariableConstant(
+            ExampleConstants::class,
+            'IPI_PATH_VARIABLE',
+            '_51DEGREES_IPI_PATH'
+        );
+        $this->assertVariableConstant(
+            Constants::class,
+            'RESOURCE_KEY_VARIABLE',
+            '_51DEGREES_RESOURCE_KEY_BESPOKE'
+        );
+        $this->assertVariableConstant(
+            Constants::class,
+            'IPI_PATH_VARIABLE',
+            '_51DEGREES_IPI_PATH'
+        );
     }
 
     public function testNameIsReadBeforeTheDeprecatedName(): void
@@ -170,7 +223,7 @@ class EnvironmentVariableTests extends TestCase
 
     public function testExampleKeyIsReadFromItsDeprecatedName(): void
     {
-        $this->set('_51DEGREES_RESOURCE_KEY', '!!YOUR_RESOURCE_KEY!!');
+        $this->set('_51DEGREES_RESOURCE_KEY', null);
         $this->set('resource_key', 'old-key');
 
         $this->logged(function (): void {
@@ -184,14 +237,6 @@ class EnvironmentVariableTests extends TestCase
         $this->set('resource_key', 'old-key');
 
         $this->assertSame('new-key', ExampleUtils::getResourceKey());
-    }
-
-    public function testNoExampleKeyGivesNull(): void
-    {
-        $this->set('_51DEGREES_RESOURCE_KEY', '!!YOUR_RESOURCE_KEY!!');
-        $this->set('resource_key', null);
-
-        $this->assertNull(ExampleUtils::getResourceKey());
     }
 
     public function testExampleDataFileIsReadFromItsDeprecatedName(): void
@@ -317,18 +362,6 @@ class EnvironmentVariableTests extends TestCase
             'IP_INTELLIGENCE_DATA_FILE_ENV_VAR',
             'IPINTELLIGENCEDATAFILE'
         );
-        foreach ([ExampleConstants::class, Constants::class] as $class) {
-            $this->assertVariableConstant(
-                $class,
-                'RESOURCE_KEY_VARIABLE',
-                '_51DEGREES_RESOURCE_KEY'
-            );
-            $this->assertVariableConstant(
-                $class,
-                'IPI_PATH_VARIABLE',
-                '_51DEGREES_IPI_PATH'
-            );
-        }
     }
 
     /**
@@ -389,6 +422,48 @@ class EnvironmentVariableTests extends TestCase
     }
 
     /**
+     * Checks that a constant still has its name and its value, and is
+     * marked deprecated.
+     *
+     * @param class-string $class
+     */
+    private function assertDeprecatedConstant(
+        string $class,
+        string $constant,
+        string $value
+    ): void {
+        $this->assertTrue(defined($class . '::' . $constant), $constant);
+        $this->assertSame($value, constant($class . '::' . $constant));
+        $comment = (string) (new \ReflectionClassConstant($class, $constant))
+            ->getDocComment();
+        $this->assertStringContainsString('@deprecated', $comment, $constant);
+    }
+
+    /**
+     * Runs the action and returns the lines it wrote to the PHP error log.
+     * The log is pointed at a file from inside the test, because PHPUnit
+     * points it at a file of its own while a test runs.
+     *
+     * @return string[]
+     */
+    private function logged(callable $action): array
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'env');
+        $previous = ini_set('error_log', $log);
+        try {
+            $action();
+
+            return array_values(array_filter(
+                array_map('trim', (array) file($log)),
+                'strlen'
+            ));
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+    }
+
+    /**
      * A Translations folder beside a data file, holding one country in
      * English and in French.
      */
@@ -427,24 +502,6 @@ class EnvironmentVariableTests extends TestCase
     private $folders = [];
 
     /**
-     * Checks that a constant still has its name and its value, and is
-     * marked deprecated.
-     *
-     * @param class-string $class
-     */
-    private function assertDeprecatedConstant(
-        string $class,
-        string $constant,
-        string $value
-    ): void {
-        $this->assertTrue(defined($class . '::' . $constant), $constant);
-        $this->assertSame($value, constant($class . '::' . $constant));
-        $comment = (string) (new \ReflectionClassConstant($class, $constant))
-            ->getDocComment();
-        $this->assertStringContainsString('@deprecated', $comment, $constant);
-    }
-
-    /**
      * Checks that a constant holds a variable's name.
      *
      * @param class-string $class
@@ -469,29 +526,5 @@ class EnvironmentVariableTests extends TestCase
         }
         putenv($value === null ? $name : $name . '=' . $value);
         unset($_ENV[$name]);
-    }
-
-    /**
-     * Runs the action and returns the lines it wrote to the PHP error log.
-     * The log is pointed at a file from inside the test, because PHPUnit
-     * points it at a file of its own while a test runs.
-     *
-     * @return string[]
-     */
-    private function logged(callable $action): array
-    {
-        $log = (string) tempnam(sys_get_temp_dir(), 'env');
-        $previous = ini_set('error_log', $log);
-        try {
-            $action();
-
-            return array_values(array_filter(
-                array_map('trim', (array) file($log)),
-                'strlen'
-            ));
-        } finally {
-            ini_set('error_log', (string) $previous);
-            unlink($log);
-        }
     }
 }

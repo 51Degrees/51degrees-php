@@ -31,17 +31,48 @@ use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\LicenseKey;
 use fiftyone\pipeline\core\Pipeline;
-use fiftyone\pipeline\engines\AspectDataDictionary;
 use fiftyone\pipeline\engines\Engine;
 
-// Engine that makes a call to the 51Degrees cloud service
-// Returns raw JSON as a "cloud" property under "cloud" dataKey
+/**
+ * Engine that makes a call to the 51Degrees cloud service. Returns raw JSON
+ * as a "json-response" property under the "cloud-response" dataKey.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md
+ */
 class CloudRequestEngine extends Engine
 {
     // Joins license keys in one license key setting.
     private const LICENSE_KEY_SEPARATOR = '|';
 
-    public string $dataKey = 'cloud';
+    // Written in place of a value no message may hold.
+    private const WITHHELD = '[withheld]';
+
+    // Written in place of the License Key, or any part of it.
+    private const HIDDEN = '(hidden)';
+
+    // The fewest characters in a row from a withheld or hidden value that
+    // are taken as part of it in a message.
+    private const PART_LENGTH = 12;
+
+    public string $dataKey = Constants::DATA_KEY;
+
+    /**
+     * @var array<string>
+     */
+    public array $deprecatedDataKeys = [Constants::DEPRECATED_DATA_KEY];
+
+    /**
+     * The metadata of the Element Data's one Property.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    public array $properties = [
+        Constants::JSON_RESPONSE_PROPERTY => [
+            'name' => Constants::JSON_RESPONSE_PROPERTY,
+            'type' => 'string',
+            'description' => 'The raw JSON response body from the HTTP request.',
+        ],
+    ];
 
     // Default base url
     public string $baseURL;
@@ -64,6 +95,9 @@ class CloudRequestEngine extends Engine
     // Set once the requested properties have been compared with an answer.
     private bool $notCoveredReported = false;
 
+    // Set once a read by the Property's deprecated name has been logged.
+    private bool $deprecatedPropertyReported = false;
+
     // Set while the base URL came from the deprecated environment
     // variable and that has yet to be logged.
     private bool $oldEndPointVariableToReport = false;
@@ -76,7 +110,39 @@ class CloudRequestEngine extends Engine
     // The failure of a fetch made for the filter, which processInternal
     // reports rather than fetching again.
     private ?\Throwable $evidenceKeysFailure = null;
+    // Set once the accessible properties have been obtained.
+    private bool $propertiesLoaded = false;
+    // Set while the last request for the accessible properties failed.
+    private bool $propertiesRequestFailed = false;
     private HttpClient $httpClient;
+    private HumanConfidenceTransactions $humanConfidenceTransactions;
+    /**
+     * The values of the request being processed that no message may hold,
+     * being every humanconfidence it carries, under any key, and the
+     * transaction its call holds.
+     *
+     * @var array<string>
+     */
+    private array $secretsInFlight = [];
+
+    /** The object id of the Flow Data whose JSON call was last made. */
+    private ?int $requestMadeFor = null;
+
+    /**
+     * Why the sealed result of the Flow Data the engine last made its call
+     * for is not in that call, as its id and the reason, or null.
+     *
+     * @var null|array{0: int, 1: null|string}
+     */
+    private ?array $sealedResultNotSentFor = null;
+
+    /**
+     * Warnings to log once the engine is added to a pipeline, which has the
+     * logger.
+     *
+     * @var array<string>
+     */
+    private array $pendingWarnings = [];
 
     /**
      * Settings should contain a resourceKey, a licenseKey or both,
@@ -85,17 +151,48 @@ class CloudRequestEngine extends Engine
      *    to ask for, as an array or one comma separated string. Required
      *    with a licenseKey on its own. Beside a resourceKey the cloud
      *    service adds them to the properties the resource key carries.
-     * 2) a cloudEndPoint to overwrite the default baseurl
+     * 2) a cloudEndPoint, the address of the cloud service. When it is
+     *    blank, the _51DEGREES_CLOUD_ENDPOINT environment variable is
+     *    used, then the deprecated FOD_CLOUD_API_URL with a warning, and
+     *    when both are blank, the default address. Blank means unset,
+     *    empty or only whitespace.
      * 3) a cloudRequestOrigin to use when sending requests to cloud.
+     * 4) discoveryResults, what getDiscoveryResults() gave after an earlier
+     *    build with the same keys and cloudEndPoint, so that the engine
+     *    asks the cloud service for nothing when it is built.
+     *
+     * Without discoveryResults the engine asks the cloud service for its
+     * accessible properties and its accepted Evidence keys when it is
+     * built. A 4xx answer, such as for a resource key the cloud service
+     * does not accept, is thrown. Any other failure, 429 (Too Many
+     * Requests) included, is logged as a warning once the engine is in a
+     * pipeline, and the request is made again when the engine is first
+     * used.
+     *
+     * The timeoutSeconds setting is the timeout of each request to the
+     * cloud service, 2 seconds unless set. A given httpClient keeps its own
+     * timeout unless the setting is given.
+     *
+     * The humanConfidenceTransactions setting keeps the transaction of each
+     * page that asks for Human Confidence, and must be the one the pages
+     * were made with. Unless set, it is one that keeps them in the default
+     * folder.
      *
      * @param array{
      *     resourceKey?: string,
      *     licenseKey?: string,
      *     requestedProperties?: array<string>|string,
+     *     timeoutSeconds?: float|int|string,
      *     cloudEndPoint?: string,
      *     cloudRequestOrigin?: string,
-     *     httpClient?: \fiftyone\pipeline\cloudrequestengine\HttpClient
+     *     discoveryResults?: array<string, mixed>,
+     *     httpClient?: \fiftyone\pipeline\cloudrequestengine\HttpClient,
+     *     humanConfidenceTransactions?: \fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions
      * } $settings
+     * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
+     *   for a 4xx answer other than 429 to a discovery request
+     * @throws \Exception for keys, requested properties or discovery
+     *   results the engine cannot be built with
      */
     public function __construct(array $settings)
     {
@@ -104,63 +201,104 @@ class CloudRequestEngine extends Engine
         $this->requestedProperties = self::propertyNames($settings['requestedProperties'] ?? null);
         $this->refuseInvalidCredentials();
 
-        if (isset($settings['cloudEndPoint'])) {
-            $this->baseURL = $settings['cloudEndPoint'];
-        } else {
-            // Check if base URL is set via environment variable
-            $envVarUrl = getenv(Constants::CLOUD_ENDPOINT_VARIABLE);
-            if (empty($envVarUrl)) {
-                // The deprecated variable is read only when the new one
-                // gives nothing.
-                $envVarUrl = getenv(Constants::FOD_CLOUD_API_URL);
-                $this->oldEndPointVariableToReport = !empty($envVarUrl);
-            }
-            if (empty($envVarUrl)) {
-                // Use default if nothing else is set
-                $this->baseURL = Constants::BASE_URL_DEFAULT;
-            } else {
-                $this->baseURL = $envVarUrl;
-            }
-        }
-
-        // Make sure the base URL end with '/'
-        $length = strlen($this->baseURL);
-        if ($length > 0 && substr($this->baseURL, $length - 1) != '/') {
-            $this->baseURL = $this->baseURL . '/';
-        }
+        $this->baseURL = self::cloudAddress(
+            $settings['cloudEndPoint'] ?? null,
+            $this->oldEndPointVariableToReport
+        );
 
         $this->httpClient = $settings['httpClient'] ?? new HttpClient();
+        $timeoutSeconds = self::timeoutSetting($settings['timeoutSeconds'] ?? null);
+        if ($timeoutSeconds !== null) {
+            $this->httpClient->setTimeoutSeconds($timeoutSeconds);
+        }
         $this->cloudRequestOrigin = $settings['cloudRequestOrigin'] ?? null;
+        $this->humanConfidenceTransactions = $settings['humanConfidenceTransactions']
+            ?? new HumanConfidenceTransactions();
 
         parent::__construct();
+
+        if (isset($settings['discoveryResults'])) {
+            $this->useDiscoveryResults($settings['discoveryResults']);
+        } else {
+            $this->discover();
+        }
     }
 
     /**
-     * Logs, as a warning through the logger of the first pipeline the
+     * Logs, as warnings through the logger of the first pipeline the
      * engine is added to, that the base URL came from the deprecated
-     * environment variable. Each engine logs it once, so a site that
-     * builds its pipeline in every request logs it in every request.
+     * environment variable, and anything the engine had to warn about
+     * while it was built. Each engine logs these once, so a site that
+     * builds its pipeline in every request logs them in every request.
      */
     public function onRegistration(Pipeline $pipeline): void
     {
-        if (!$this->oldEndPointVariableToReport) {
-            return;
+        if ($this->oldEndPointVariableToReport) {
+            $this->oldEndPointVariableToReport = false;
+            $pipeline->log('warning', sprintf(
+                Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED,
+                Constants::FOD_CLOUD_API_URL,
+                Constants::CLOUD_ENDPOINT_VARIABLE
+            ));
         }
 
-        $this->oldEndPointVariableToReport = false;
-        $pipeline->log('warning', sprintf(
-            Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED,
-            Constants::FOD_CLOUD_API_URL,
-            Constants::CLOUD_ENDPOINT_VARIABLE
-        ));
+        $warnings = $this->pendingWarnings;
+        $this->pendingWarnings = [];
+        foreach ($warnings as $warning) {
+            $pipeline->log('warning', $warning);
+        }
     }
 
     /**
-     * Instance of EvidenceKeyFilter of the evidence keys the cloud service
-     * lists. The keys are fetched the first time they are needed, which is
-     * when the first Evidence is set, so that the Evidence the cloud service
-     * uses is kept. A failed fetch leaves the list empty, and processInternal
-     * reports the failure.
+     * The discovery results, being the accessible properties and the
+     * accepted Evidence keys, which depend only on the keys and the cloud
+     * endpoint. Pass them as the discoveryResults setting to build an
+     * engine with the same keys and endpoint without asking the cloud
+     * service. They hold no key, and can be stored as JSON. Null until
+     * both have been obtained.
+     *
+     * @return null|array{credentials: string, evidenceKeys: array<string>, accessibleProperties: array<string, array<string, array<string, mixed>>>}
+     */
+    public function getDiscoveryResults(): ?array
+    {
+        if (!$this->propertiesLoaded || !$this->evidenceKeysLoaded) {
+            return null;
+        }
+
+        return [
+            'credentials' => $this->credentialsHash(),
+            'evidenceKeys' => $this->evidenceKeys,
+            'accessibleProperties' => $this->flowElementProperties,
+        ];
+    }
+
+    /**
+     * Whether the accessible properties have been obtained, so that
+     * flowElementProperties lists every product the keys give.
+     */
+    public function propertiesLoaded(): bool
+    {
+        return $this->propertiesLoaded;
+    }
+
+    /**
+     * Whether the accessible properties have not been obtained because the
+     * last request for them failed.
+     */
+    public function propertiesRequestFailed(): bool
+    {
+        return !$this->propertiesLoaded && $this->propertiesRequestFailed;
+    }
+
+    /**
+     * The Evidence the engine accepts, being the evidence keys the cloud
+     * service lists and the page scripts' answers, as
+     * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
+     * them in the cache key. The keys are asked for when the engine is
+     * built. Where that failed, they are asked for again the first time
+     * they are needed, which is when the first Evidence is set, so that the
+     * Evidence the cloud service uses is kept. A failed request leaves the
+     * list empty, and processInternal reports the failure.
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
@@ -172,7 +310,7 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
     }
 
     /**
@@ -180,10 +318,16 @@ class CloudRequestEngine extends Engine
      * Makes a request to the cloud service with the supplied resource key
      * and evidence and returns a JSON object that is then parsed by cloud engines
      * placed later in the pipeline.
+     *
+     * @throws \Exception when the request to the cloud service, or the
+     *   request for the Evidence keys it accepts, fails, with the keys
+     *   masked
      */
     public function processInternal(FlowData $flowData): void
     {
-        if (count($this->flowElementProperties) === 0) {
+        $this->requestMadeFor = null;
+        $this->sealedResultNotSentFor = null;
+        if (!$this->propertiesLoaded) {
             $this->flowElementProperties = $this->getEngineProperties();
         }
 
@@ -205,47 +349,360 @@ class CloudRequestEngine extends Engine
         // The keys go in the body, the license key never in the URL. They
         // and the list are set after the evidence, so evidence cannot
         // replace them.
-        $fields = $this->getContent($flowData);
+        $sealedResult = SealedHumanConfidence::in($flowData);
+        // Every humanconfidence, under any key, is withheld from messages,
+        // and set now, so the warning about conflicting Evidence withholds
+        // it too.
+        $humanConfidences = SealedHumanConfidence::valuesIn($flowData);
+        $this->secretsInFlight = $humanConfidences;
+        try {
+            $fields = $this->getContent($flowData);
+        } finally {
+            $this->secretsInFlight = [];
+        }
+        $requested = $this->requestedProperties;
+        $transaction = null;
+        $sealedResultNotSent = null;
+        if ($sealedResult !== null) {
+            $sealedResultNotSent = $this->redeemFields($flowData, $fields, $requested, $transaction);
+        } elseif (SealedHumanConfidence::elsewhereIn($flowData)) {
+            self::leaveOutUnredeemable($fields);
+        } else {
+            self::leaveOutBlank($fields);
+        }
         if ($this->resourceKey !== '') {
             $fields[Constants::RESOURCE_PARAMETER] = $this->resourceKey;
         }
         if ($this->licenseKey !== '') {
             $fields[Constants::LICENSE_PARAMETER] = $this->licenseKey;
         }
-        if (count($this->requestedProperties) > 0) {
-            $fields[Constants::VALUES_PARAMETER] = implode(',', $this->requestedProperties);
+        if (count($requested) > 0) {
+            $fields[Constants::VALUES_PARAMETER] = implode(',', $requested);
         }
 
         $content = http_build_query($fields);
 
-        $result = $this->request('POST', $url, $content);
+        $this->secretsInFlight = $transaction === null
+            ? $humanConfidences
+            : array_merge($humanConfidences, [$transaction]);
+        $this->requestMadeFor = spl_object_id($flowData);
+        $this->sealedResultNotSentFor = [spl_object_id($flowData), $sealedResultNotSent];
+        try {
+            $result = $this->request('POST', $url, $content);
+        } finally {
+            $this->secretsInFlight = [];
+        }
 
-        $data = new AspectDataDictionary($this, ['cloud' => $result]);
+        $data = new CloudRequestData(
+            $this,
+            $result,
+            $sealedResult !== null && $sealedResultNotSent === null,
+            $sealedResultNotSent
+        );
 
         $flowData->setElementData($data);
 
+        // The configured list alone, so a name added for a sealed result
+        // is never reported.
         $this->reportPropertiesNotCovered($flowData, $result);
     }
 
     /**
-     * A response whose JSON has a top-level member named fodid, in any case,
-     * holds a 51Did created for the one request.
+     * Processes as any Engine does, the cache included, except for a
+     * request that goes to the cloud service whatever the cache holds,
+     * which is neither served from the cache nor stored in it. That is a
+     * request that {@see CloudRequestEngine::bypassesCache()} says belongs to
+     * one visitor, one that carries a sealed Human Confidence result, which
+     * redeems once, and one that carries a humanconfidence under another
+     * key, which is never sent, so that it's never kept in a cache key
+     * either.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#values-created-for-one-request
+     *
+     * @throws \Exception as processInternal does
      */
-    protected function holdsValueForOneRequest(ElementData $data): bool
+    public function process(FlowData $flowData): void
     {
-        $json = json_decode((string) $data->get('cloud'), true);
+        if (SealedHumanConfidence::in($flowData) !== null
+            || SealedHumanConfidence::elsewhereIn($flowData)
+            || (isset($flowData->evidence) && self::bypassesCache($flowData->evidence))
+        ) {
+            $this->processInternal($flowData);
 
-        if (!is_array($json)) {
-            return false;
+            return;
         }
 
-        foreach (array_keys($json) as $member) {
-            if (strcasecmp((string) $member, 'fodid') === 0) {
+        parent::process($flowData);
+    }
+
+    /**
+     * Whether the engine made its JSON call for the Flow Data, whether or
+     * not the call succeeded.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public function requestMadeFor(FlowData $flowData): bool
+    {
+        return $this->requestMadeFor === spl_object_id($flowData);
+    }
+
+    /**
+     * Why the sealed result of the Flow Data was not in the engine's call,
+     * where the engine made the call for it, being no License Key or no
+     * transaction kept for its page, or null where it was in the call or
+     * no call was made. Kept so that a call that then fails still gives
+     * the earlier reason.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+     */
+    public function sealedResultNotSentFor(FlowData $flowData): ?string
+    {
+        if ($this->sealedResultNotSentFor === null ||
+            $this->sealedResultNotSentFor[0] !== spl_object_id($flowData)
+        ) {
+            return null;
+        }
+
+        return $this->sealedResultNotSentFor[1];
+    }
+
+    /**
+     * Makes the fields of a call that carries a sealed result into the
+     * fields that redeem it, and gives why the call does not hold the
+     * sealed result, or null where it does.
+     *
+     * No transaction from the request goes in the call, under either name,
+     * and nor does the page id, which only the package uses. The sealed
+     * result goes in only with a License Key, as the remote server redeems
+     * nothing without one, and only with the transaction kept for the
+     * request's page id, which goes in as transaction. Where no transaction
+     * is kept for the page, as when the request has no page id, an unknown
+     * one, or one whose transaction was taken or has expired, the sealed
+     * result is left out and reads Medium. A call that holds the sealed
+     * result names derived.HumanConfidence and
+     * derived.HumanConfidenceSource.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+     *
+     * @param array<string, int|string> $fields The call's fields so far
+     * @param array<string> $requested The requested properties of this call
+     * @param null|string $transaction Set to the transaction the call holds
+     */
+    private function redeemFields(
+        FlowData $flowData,
+        array &$fields,
+        array &$requested,
+        ?string &$transaction
+    ): ?string {
+        $transaction = null;
+        // The kept transaction is taken only where it is sent, so a request
+        // without a License Key leaves it for the page.
+        if ($this->licenseKey !== '') {
+            $transaction = $this->takeTransaction(SealedHumanConfidence::pageIn($flowData));
+        }
+        foreach (array_keys($fields) as $name) {
+            $name = (string) $name;
+            if (
+                SealedHumanConfidence::isTransactionField($name) ||
+                strcasecmp($name, SealedHumanConfidence::PAGE_FIELD) === 0 ||
+                ($transaction === null && strcasecmp($name, SealedHumanConfidence::FIELD) === 0)
+            ) {
+                unset($fields[$name]);
+            }
+        }
+        if ($this->licenseKey === '') {
+            return SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY;
+        }
+        if ($transaction === null) {
+            return SealedHumanConfidence::MESSAGE_NO_TRANSACTION;
+        }
+
+        $fields[SealedHumanConfidence::TRANSACTION_FIELD] = $transaction;
+        foreach (SealedHumanConfidence::REQUESTED_PROPERTIES as $property) {
+            $named = false;
+            foreach ($requested as $name) {
+                $named = $named || strcasecmp($name, $property) === 0;
+            }
+            if (!$named) {
+                $requested[] = $property;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The transaction kept for the page id, taken from the store so it
+     * redeems once, or null where none is kept. The store's take() is
+     * private, so a consumer has no accessor for a transaction, and the
+     * engine calls it in the store's own scope.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+     */
+    private function takeTransaction(?string $pageId): ?string
+    {
+        $take = \Closure::bind(
+            static fn (HumanConfidenceTransactions $store, ?string $id): ?string => $store->take($id),
+            null,
+            HumanConfidenceTransactions::class
+        );
+
+        return $take($this->humanConfidenceTransactions, $pageId);
+    }
+
+    /**
+     * Leaves humanconfidence, and any transaction or challenge, out of a
+     * call whose request holds a humanconfidence under a key other than
+     * query.humanconfidence. Only that key carries a sealed result, so the
+     * value is never redeemed, and never with a transaction the request
+     * chose.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+     *
+     * @param array<string, int|string> $fields The call's fields so far
+     */
+    private static function leaveOutUnredeemable(array &$fields): void
+    {
+        foreach (array_keys($fields) as $name) {
+            $name = (string) $name;
+            if (
+                SealedHumanConfidence::isTransactionField($name) ||
+                strcasecmp($name, SealedHumanConfidence::FIELD) === 0
+            ) {
+                unset($fields[$name]);
+            }
+        }
+    }
+
+    /**
+     * Leaves a humanconfidence that is empty or only white space out of a
+     * call. It carries no sealed result, so the call is otherwise made as
+     * for a request without one, and no kept transaction is taken.
+     *
+     * @param array<string, int|string> $fields The call's fields so far
+     */
+    private static function leaveOutBlank(array &$fields): void
+    {
+        foreach ($fields as $name => $value) {
+            if (
+                strcasecmp((string) $name, SealedHumanConfidence::FIELD) === 0 &&
+                SealedHumanConfidence::isBlank((string) $value)
+            ) {
+                unset($fields[$name]);
+            }
+        }
+    }
+
+    /**
+     * Whether a request goes to the cloud service whatever the cache holds,
+     * and its answer is not stored. The session id, the sequence, the JA4
+     * and the HTTP/2 settings each belong to one visitor, so a response to a
+     * request carrying one is made for that visitor alone. A request
+     * carrying any of {@see Constants::UNCACHED_EVIDENCE_NAMES}, under any
+     * prefix and in any letter case, therefore bypasses the cache. Any other request is cached unless
+     * its response is made for one visitor, as
+     * {@see CloudRequestEngine::holdsValueForOneRequest()} decides.
+     */
+    public static function bypassesCache(Evidence $evidence): bool
+    {
+        foreach (array_keys($evidence->getAllIncludingUnaccepted()) as $key) {
+            $parts = explode('.', (string) $key, 2);
+            $name = strtolower($parts[1] ?? $parts[0]);
+            if (in_array($name, Constants::UNCACHED_EVIDENCE_NAMES, true)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether a response was made for one visitor, so is neither stored in
+     * the cache nor served from it. That is a response with a top-level
+     * member named fodid, which holds a 51Did, a browserderived member whose
+     * browsertestsjavascript holds the browser tests' script, or a derived
+     * member whose humanconfidence is a sealed result, as
+     * {@see CloudRequestEngine::isSealedHumanConfidence()} decides. Names are
+     * matched in any case.
+     */
+    protected function holdsValueForOneRequest(ElementData $data): bool
+    {
+        $json = json_decode((string) CloudRequestData::jsonResponseOf($data), true);
+
+        if (!is_array($json)) {
+            return false;
+        }
+
+        foreach ($json as $member => $value) {
+            $name = strtolower((string) $member);
+            if ($name === 'fodid') {
+                return true;
+            }
+            if (!is_array($value)) {
+                continue;
+            }
+            foreach ($value as $property => $propertyValue) {
+                $property = strtolower((string) $property);
+                if ($name === 'browserderived'
+                    && $property === 'browsertestsjavascript'
+                    && is_string($propertyValue)
+                    && $propertyValue !== ''
+                ) {
+                    return true;
+                }
+                if ($name === 'derived'
+                    && $property === 'humanconfidence'
+                    && self::isSealedHumanConfidence($propertyValue)
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a HumanConfidence Value from a response is a sealed result,
+     * being text that is not blank and is not one of
+     * {@see Constants::HUMAN_CONFIDENCE_VALUES} in any letter case. The
+     * route a call takes decides whether the service seals the Value, so a
+     * sealed result can be Passive or Active, and HumanConfidenceSource says
+     * nothing about it.
+     *
+     * @param mixed $value The derived member's humanconfidence.
+     */
+    public static function isSealedHumanConfidence($value): bool
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+        foreach (Constants::HUMAN_CONFIDENCE_VALUES as $published) {
+            if (strcasecmp($value, $published) === 0) {
+                return false;
+            }
+        }
+
+        return preg_match(Constants::BLANK_PATTERN, $value) !== 1;
+    }
+
+    /**
+     * Logs, as a warning through the logger of the first pipeline the
+     * engine is added to, that its Element Data was read by the Property's
+     * deprecated name. Each engine logs it once. CloudRequestData calls it.
+     */
+    public function reportDeprecatedProperty(): void
+    {
+        if ($this->deprecatedPropertyReported || count($this->pipelines) === 0) {
+            return;
+        }
+
+        $this->deprecatedPropertyReported = true;
+        $this->pipelines[0]->log('warning', sprintf(
+            Constants::MESSAGE_PROPERTY_DEPRECATED,
+            Constants::DEPRECATED_JSON_RESPONSE_PROPERTY,
+            Constants::JSON_RESPONSE_PROPERTY
+        ));
     }
 
     /**
@@ -341,10 +798,14 @@ class CloudRequestEngine extends Engine
 
                     foreach ($allEvidence as $key => $value) {
                         if (strcasecmp($key, $evidenceKey) !== 0 && stripos($key, $suffix) !== false) {
-                            $conflicts[$key] = $value;
+                            $conflicts[$key] = self::loggable((string) $key, $value);
                         }
                     }
-                    $warningMessage = sprintf(Constants::WARNING_MESSAGE, $evidenceKey, $evidenceValue);
+                    $warningMessage = sprintf(
+                        Constants::WARNING_MESSAGE,
+                        $evidenceKey,
+                        self::loggable((string) $evidenceKey, $evidenceValue)
+                    );
 
                     foreach ($conflicts as $key => $value) {
                         if (!empty($conflictStr)) {
@@ -353,7 +814,11 @@ class CloudRequestEngine extends Engine
                         $conflictStr .= sprintf('%s=>%s', $key, $value);
                     }
                     if (!empty($conflictStr)) {
-                        trigger_error($warningMessage . $conflictStr, E_USER_WARNING);
+                        // An Evidence value can hold the License Key.
+                        trigger_error(
+                            $this->maskLicenseKeys($warningMessage . $conflictStr),
+                            E_USER_WARNING
+                        );
                     }
                 }
 
@@ -365,6 +830,27 @@ class CloudRequestEngine extends Engine
         }
 
         return $queryData;
+    }
+
+    /**
+     * An Evidence value as a warning may show it. The value of a sealed
+     * Human Confidence result, or of a transaction under either name, is
+     * withheld, as no log entry may hold either.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+     *
+     * @param int|string $value
+     * @return int|string
+     */
+    private static function loggable(string $evidenceKey, $value)
+    {
+        $parts = explode(Constants::EVIDENCE_SEPERATOR, $evidenceKey, 2);
+        $name = (string) end($parts);
+
+        return strcasecmp($name, SealedHumanConfidence::FIELD) === 0 ||
+            SealedHumanConfidence::isTransactionField($name)
+            ? self::WITHHELD
+            : $value;
     }
 
     /**
@@ -420,8 +906,33 @@ class CloudRequestEngine extends Engine
      * Get properties for cloud engines from the cloud service.
      *
      * @return array<string, string|array<string, array<string, bool|string>>>
+     * @throws \Exception the error the request for the properties raised,
+     *   with the keys masked
      */
     public function getEngineProperties(): array
+    {
+        try {
+            $flowElementProperties = $this->requestEngineProperties();
+        } catch (\Throwable $e) {
+            $this->propertiesRequestFailed = true;
+
+            throw $e;
+        }
+
+        $this->flowElementProperties = $flowElementProperties;
+        $this->propertiesLoaded = true;
+        $this->propertiesRequestFailed = false;
+
+        return $flowElementProperties;
+    }
+
+    /**
+     * Asks the cloud service for the accessible properties, keyed by Data
+     * Key and then by lower case property name.
+     *
+     * @return array<string, array<string, array<string, bool|string>>>
+     */
+    private function requestEngineProperties(): array
     {
         // Get properties for all engines. A license key goes in the body of
         // a POST rather than in the URL, so it stays out of anything that
@@ -460,9 +971,169 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        $this->flowElementProperties = $flowElementProperties;
-
         return $flowElementProperties;
+    }
+
+    /**
+     * Asks the cloud service for the accessible properties and the
+     * accepted Evidence keys. A 4xx answer other than 429 is thrown, as the
+     * same keys can never succeed. Any other failure, such as a request that could not be
+     * made, a 429 or 5xx answer or an answer that could not be read, is
+     * logged as a warning, and the request is made again when the engine is
+     * first used. A 429 says the service is limiting requests for now
+     * (RFC 6585 section 4), so it passes as a 5xx does.
+     *
+     * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
+     */
+    private function discover(): void
+    {
+        try {
+            $this->getEngineProperties();
+        } catch (\Throwable $e) {
+            $this->deferDiscovery('accessible properties', $e);
+        }
+
+        try {
+            $this->loadEvidenceKeys();
+        } catch (\Throwable $e) {
+            $this->deferDiscovery('accepted Evidence keys', $e);
+        }
+    }
+
+    /**
+     * Throws a 4xx answer other than 429 to a discovery request, and warns
+     * of any other failure, leaving the request to be made on first use.
+     * The warning shows only the last characters of the resource key, as
+     * the failure's message can hold the address it was sent to.
+     *
+     * @throws \fiftyone\pipeline\cloudrequestengine\CloudRequestException
+     */
+    private function deferDiscovery(string $asked, \Throwable $failure): void
+    {
+        if (
+            $failure instanceof CloudRequestException &&
+            $failure->httpStatusCode >= Constants::HTTP_CLIENT_ERROR_MIN &&
+            $failure->httpStatusCode < Constants::HTTP_SERVER_ERROR_MIN &&
+            $failure->httpStatusCode !== Constants::HTTP_TOO_MANY_REQUESTS
+        ) {
+            throw $failure;
+        }
+
+        $message = $failure->getMessage();
+        if ($this->resourceKey !== '') {
+            $message = str_replace(
+                $this->resourceKey,
+                LicenseKey::mask($this->resourceKey),
+                $message
+            );
+        }
+
+        $this->warn(sprintf(
+            Constants::MESSAGE_DISCOVERY_DEFERRED,
+            $asked,
+            $message
+        ));
+    }
+
+    /**
+     * Uses the discovery results getDiscoveryResults() gave, refusing
+     * anything else and results made for other keys or another endpoint.
+     *
+     * @param mixed $results
+     * @throws \Exception
+     */
+    private function useDiscoveryResults($results): void
+    {
+        if (
+            !is_array($results) ||
+            !is_string($results['credentials'] ?? null) ||
+            !is_array($results['evidenceKeys'] ?? null) ||
+            !is_array($results['accessibleProperties'] ?? null)
+        ) {
+            throw new \Exception(Constants::MESSAGE_DISCOVERY_RESULTS_NOT_A_COPY);
+        }
+        foreach ($results['evidenceKeys'] as $key) {
+            if (!is_string($key)) {
+                throw new \Exception(Constants::MESSAGE_DISCOVERY_RESULTS_NOT_A_COPY);
+            }
+        }
+        if (!hash_equals($this->credentialsHash(), $results['credentials'])) {
+            throw new \Exception(Constants::MESSAGE_DISCOVERY_RESULTS_OTHER_CREDENTIALS);
+        }
+
+        $this->evidenceKeys = array_values($results['evidenceKeys']);
+        $this->evidenceKeysLoaded = true;
+        $this->flowElementProperties = $results['accessibleProperties'];
+        $this->propertiesLoaded = true;
+    }
+
+    /**
+     * Stands for the cloud endpoint and the keys in the discovery results,
+     * so that results made for others are refused, without holding a key.
+     */
+    private function credentialsHash(): string
+    {
+        return hash(
+            'sha256',
+            $this->baseURL . "\n" . $this->resourceKey . "\n" . $this->licenseKey
+        );
+    }
+
+    /**
+     * Logs a warning through the logger of the first pipeline the engine
+     * is in, or once it is added to one.
+     */
+    private function warn(string $message): void
+    {
+        if (count($this->pipelines) > 0) {
+            $this->pipelines[0]->log('warning', $message);
+
+            return;
+        }
+
+        $this->pendingWarnings[] = $message;
+    }
+
+    /**
+     * Logs each entry of the warnings array in a response as a warning.
+     *
+     * @param array<string> $warnings
+     */
+    private function logCloudWarnings(array $warnings): void
+    {
+        foreach ($warnings as $warning) {
+            $this->warn(sprintf(
+                Constants::MESSAGE_CLOUD_WARNING,
+                $this->maskLicenseKeys((string) $warning)
+            ));
+        }
+    }
+
+    /**
+     * The entries of the warnings array in a successful response. Most
+     * responses have none, so only one that names the array is decoded.
+     *
+     * @return array<string>
+     */
+    private static function warningsIn(string $body): array
+    {
+        if (stripos($body, '"warnings"') === false) {
+            return [];
+        }
+
+        $json = json_decode($body, true);
+        if (!is_array($json) || !isset($json['warnings']) || !is_array($json['warnings'])) {
+            return [];
+        }
+
+        $warnings = [];
+        foreach ($json['warnings'] as $warning) {
+            $warnings[] = is_scalar($warning)
+                ? (string) $warning
+                : (string) json_encode($warning);
+        }
+
+        return $warnings;
     }
 
     /**
@@ -487,62 +1158,202 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Makes a request to the cloud service. The cloud service's error text
-     * can name the license key it was sent, so each of this engine's
-     * license keys is masked in the message of any error the request
-     * raises.
+     * Makes a request to the cloud service, logging each entry of the
+     * warnings array in its response as a warning. The cloud service's
+     * text can name the license key it was sent, so each of this engine's
+     * license keys is masked in the warnings, and in the message and errors
+     * of any error the request raises.
      *
      * @throws \Exception the error the request raised, with the keys masked
      */
     private function request(string $type, string $url, ?string $content = null): string
     {
         try {
-            return $this->httpClient->makeCloudRequest(
+            $body = $this->httpClient->makeCloudRequest(
                 $type,
                 $url,
                 $content,
                 $this->cloudRequestOrigin
+            );
+        } catch (CloudRequestException $e) {
+            $this->logCloudWarnings($e->warnings);
+            $mask = fn (string $text): string => $this->maskLicenseKeys($text);
+            $message = $mask($e->getMessage());
+            $errors = array_map($mask, $e->errors);
+            $warnings = array_map($mask, $e->warnings);
+            if (
+                $message === $e->getMessage() &&
+                $errors === $e->errors &&
+                $warnings === $e->warnings
+            ) {
+                throw $e;
+            }
+
+            // No previous exception, as its message holds the key.
+            throw new CloudRequestException(
+                $message,
+                $e->httpStatusCode,
+                $e->responseHeaders,
+                $errors,
+                $warnings
             );
         } catch (\Exception $e) {
             $message = $this->maskLicenseKeys($e->getMessage());
             if ($message === $e->getMessage()) {
                 throw $e;
             }
-            if ($e instanceof CloudRequestException) {
-                throw new CloudRequestException(
-                    $message,
-                    $e->httpStatusCode,
-                    $e->responseHeaders
-                );
-            }
 
             // No previous exception, as its message holds the key.
             throw new \Exception($message, (int) $e->getCode());
         }
+
+        $this->logCloudWarnings(self::warningsIn($body));
+
+        return $body;
     }
 
     /**
-     * The text with this engine's license key masked, and then each part
+     * The text with this engine's License Key hidden whole, and each part
      * of the key between vertical bars, so that text naming one of several
-     * joined keys is masked too.
+     * joined keys is hidden too. Every humanconfidence the request carries,
+     * under any key, and the transaction of the call being made are
+     * withheld.
+     *
+     * None of these is ever written in whole or in part, so each is
+     * replaced outright rather than masked to its last characters, as it
+     * is and as it would be sent in a form body or address, or written in
+     * JSON. A key the HTTP client already masked to its last characters, as
+     * it masks a license= value, is hidden the same way. The longest value
+     * is replaced first, and nothing replaced is looked at again, so a
+     * sealed result that is part of the key can't stop the key being
+     * hidden. Then any run of PART_LENGTH or more characters taken from one
+     * of them, such as a cut short copy in a cloud service message, is
+     * replaced too.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
      */
     private function maskLicenseKeys(string $text): string
     {
-        if ($this->licenseKey === '') {
+        $hidden = [];
+        foreach ($this->secretsInFlight as $secret) {
+            foreach (self::writtenForms($secret) as $form) {
+                $hidden[$form] = self::WITHHELD;
+            }
+        }
+        if ($this->licenseKey !== '') {
+            $keys = array_merge(
+                [$this->licenseKey],
+                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
+            );
+            foreach ($keys as $key) {
+                foreach (self::writtenForms($key) as $form) {
+                    $hidden[$form] = self::HIDDEN;
+                }
+            }
+        }
+        if (count($hidden) === 0) {
             return $text;
         }
-
-        $keys = array_merge(
-            [$this->licenseKey],
-            explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
-        );
-        foreach ($keys as $key) {
-            if ($key !== '') {
-                $text = str_replace($key, LicenseKey::mask($key), $text);
+        // The masked form is mostly asterisks, so it's hidden only whole.
+        $whole = $hidden;
+        if ($this->licenseKey !== '') {
+            $keys = array_merge(
+                [$this->licenseKey],
+                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
+            );
+            foreach ($keys as $key) {
+                if ($key !== '') {
+                    $whole[LicenseKey::mask($key)] = self::HIDDEN;
+                }
             }
         }
 
-        return $text;
+        // strtr tries the longest value first at each place in the text, and
+        // never looks again at what it has written.
+        return self::hideParts(strtr($text, $whole), $hidden);
+    }
+
+    /**
+     * A value as it is, and as it is written in a form body or an address,
+     * and inside a JSON string, so that a message that echoes it in any of
+     * these forms is caught. Empty for an empty value.
+     *
+     * @return array<string>
+     */
+    private static function writtenForms(string $value): array
+    {
+        if ($value === '') {
+            return [];
+        }
+        $forms = [$value, rawurlencode($value), urlencode($value)];
+        foreach ([0, JSON_UNESCAPED_SLASHES, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE] as $flags) {
+            $json = json_encode($value, $flags);
+            if (is_string($json)) {
+                $forms[] = substr($json, 1, -1);
+            }
+        }
+
+        return array_values(array_unique($forms));
+    }
+
+    /**
+     * The text with each run of characters that holds PART_LENGTH or more
+     * characters in a row from one of the values replaced by that value's
+     * token, so a part of a value is hidden as the whole is. A value
+     * shorter than PART_LENGTH is hidden only whole.
+     *
+     * @param array<string, string> $tokens Each value and its token, the
+     *   License Key's (hidden) taking precedence
+     */
+    private static function hideParts(string $text, array $tokens): string
+    {
+        $windows = [];
+        foreach ([self::WITHHELD, self::HIDDEN] as $token) {
+            foreach ($tokens as $value => $valueToken) {
+                $value = (string) $value;
+                if ($valueToken !== $token || strlen($value) < self::PART_LENGTH) {
+                    continue;
+                }
+                for ($i = 0; $i + self::PART_LENGTH <= strlen($value); ++$i) {
+                    $windows[substr($value, $i, self::PART_LENGTH)] = $token;
+                }
+            }
+        }
+        $length = strlen($text);
+        if (count($windows) === 0 || $length < self::PART_LENGTH) {
+            return $text;
+        }
+
+        // The token covering each character, where one does.
+        $covered = [];
+        for ($i = 0; $i + self::PART_LENGTH <= $length; ++$i) {
+            $token = $windows[substr($text, $i, self::PART_LENGTH)] ?? null;
+            if ($token === null) {
+                continue;
+            }
+            for ($j = $i; $j < $i + self::PART_LENGTH; ++$j) {
+                if (!isset($covered[$j]) || $token === self::HIDDEN) {
+                    $covered[$j] = $token;
+                }
+            }
+        }
+        if (count($covered) === 0) {
+            return $text;
+        }
+
+        $result = '';
+        $last = null;
+        for ($i = 0; $i < $length; ++$i) {
+            $token = $covered[$i] ?? null;
+            if ($token === null) {
+                $result .= $text[$i];
+            } elseif ($token !== $last) {
+                $result .= $token;
+            }
+            $last = $token;
+        }
+
+        return $result;
     }
 
     /**
@@ -612,6 +1423,35 @@ class CloudRequestEngine extends Engine
     }
 
     /**
+     * The address of the cloud service, ending with a slash. The
+     * cloudEndPoint setting comes first, then the
+     * _51DEGREES_CLOUD_ENDPOINT environment variable, then the deprecated
+     * FOD_CLOUD_API_URL, then the default. A value that is absent, empty or
+     * only whitespace counts as blank and passes to the next, and any other
+     * value is used as given.
+     *
+     * @param string|null $setting The cloudEndPoint setting
+     * @param bool $fromOldVariable Set when the address came from the
+     *   deprecated variable, so its use can be reported
+     */
+    private static function cloudAddress(?string $setting, bool &$fromOldVariable): string
+    {
+        $address = $setting ?? '';
+        if (trim($address) === '') {
+            $address = (string) getenv(Constants::CLOUD_ENDPOINT_VARIABLE);
+        }
+        if (trim($address) === '') {
+            $address = (string) getenv(Constants::FOD_CLOUD_API_URL);
+            $fromOldVariable = trim($address) !== '';
+        }
+        if (trim($address) === '') {
+            $address = Constants::BASE_URL_DEFAULT;
+        }
+
+        return substr($address, -1) === '/' ? $address : $address . '/';
+    }
+
+    /**
      * A key setting as given, or empty when it is absent, empty or only
      * whitespace, which all count as absent.
      *
@@ -622,6 +1462,29 @@ class CloudRequestEngine extends Engine
         $key = (string) ($value ?? '');
 
         return trim($key) === '' ? '' : $key;
+    }
+
+    /**
+     * The timeoutSeconds setting in seconds, or null when it is absent or
+     * empty.
+     *
+     * @param mixed $value
+     * @throws \InvalidArgumentException when the value is not a number
+     *   greater than 0
+     */
+    private static function timeoutSetting($value): ?float
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (!is_numeric($value) || (float) $value <= 0) {
+            throw new \InvalidArgumentException(sprintf(
+                Constants::MESSAGE_TIMEOUT_NOT_POSITIVE,
+                var_export($value, true)
+            ));
+        }
+
+        return (float) $value;
     }
 
     /**

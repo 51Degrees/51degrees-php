@@ -1,0 +1,252 @@
+# HumanConfidence
+#
+# Returns High, Medium or Low for the confidence that the request came
+# from a device being used by a human who is viewing the page. Where the
+# evidence to decide is not there, the property has no value and the
+# message names each source property that could not be read. It never
+# answers a fourth value such as Unknown.
+#
+# THIS SCRIPT IS A DRAFT AT VERSION 0.10.0. The thresholds below have not
+# been reviewed by the 51Degrees Senior Data Operators, which is the one
+# thing holding it below 1.0.0.
+#
+# How it decides
+# --------------
+# Proof of automation answers Low first. Otherwise signals that a human
+# may be there are counted, such as the window being in view or the
+# connection being one people browse on. Every signal passing on a
+# recently updated browser is High, one failing is Medium, and more is
+# Low.
+#
+# The rest of this comment records why the script is the way it is. The
+# exact checks are the Checks and Rules below, and the cases file proves
+# them, so they are not described again here.
+#
+# No value until the window has been measured
+# -------------------------------------------
+# device.IsVisible and device.HasWebDriver are measured by the 51Degrees
+# JavaScript, and until it has run the data holds the string Unknown for
+# both. Nothing has then measured the window, so there is no evidence for
+# any of the three answers. The script compares both properties with
+# true, which reads them as booleans, and the format never reads Unknown
+# as a boolean, so the property has no value and the message names
+# whichever of the two held it. A first page view and every request from
+# an integration that never runs the JavaScript get that message rather
+# than a band. This holds where the consumer hands the script the stored
+# string, as the risks below explain.
+#
+# Every property the script names is read before any rule runs, so the
+# same is true of a request that gives evidence of automation from the
+# request alone, being a declared crawler, a headless browser, or a web
+# driver reported while the window was not measured. Such a request has
+# no value until the JavaScript has run, and is Low once it has. A
+# crawler that never runs the JavaScript therefore never has a value.
+# The format has no way to answer Low for those requests and no value
+# for the rest.
+#
+# A value of either property other than True, False or Unknown cannot be
+# read as a boolean either, so it also leaves no value rather than being
+# counted for or against a human.
+#
+# Why IsMandatory is false
+# ------------------------
+# IsMandatory is false because the property has no value wherever any
+# source property cannot be read, which includes every request before
+# the JavaScript has run. DefaultValue is absent because the rules end in
+# an Else, so nothing ever reads it.
+#
+# The thresholds, and what each rests on
+# --------------------------------------
+# Every number is a draft. Where one comes from a published property
+# description that description is quoted, and where it does not the
+# number is marked as chosen and awaiting review.
+#
+# BrowserReleaseAge and BrowserPreviewAge are whole numbers of months,
+# because their published descriptions read "Indicates the age in months
+# of the browser since the BrowserReleaseYear and BrowserReleaseMonth",
+# and the same for the preview year and month.
+#
+# 24 months for a current browser is chosen and awaiting review. It is
+# about the point past which a browser stops being supported.
+#
+# 3 months for a fresh browser is chosen and awaiting review. It is about
+# the release cadence of the major browsers. Browsers update themselves,
+# so a browser more than three months behind is one whose updates were
+# stopped, such as an image left running, a device nobody tends or a
+# profile kept for automation, and none of those is a person looking at
+# the page, which is what High claims. An older browser does not fail a
+# check, it only stops the answer being High. This rests on the release
+# ages in the data file being maintained, because a stale release date
+# decides whether a request can reach High at all.
+#
+# A browser version the data has seen in preview, as a beta or developer
+# build, but not yet in release carries no release date, and so does a
+# release on its first day until the data catches up. Where there is no
+# release date the preview date stands in for it, so that a person on a
+# beta, a developer build or a release from that morning is not counted
+# against for keeping their browser up to date.
+#
+# The preview thresholds are the release thresholds, chosen so that a
+# browser in preview is judged as a released browser of the same age
+# would be. Whether a preview should be held to a shorter window, since
+# a preview is followed by a release within weeks, awaits review.
+#
+# Ge: 7 on HumanProbability follows the published bands. The property's
+# description reads "A 0-10 value where; 0-3: Low confidence the user is
+# human, 4-6: Medium confidence, 7-10: High confidence. A -1 value
+# indicates that the probability is unknown." So 7 is the published line
+# for high confidence and the script uses it rather than a stricter line
+# nobody has recorded a reason for.
+#
+# Why AddressNotAgainstHuman is written with an Any
+# ------------------------------------------------
+# HumanProbability is mandatory with a default of -1, and -1 means the
+# address has not been rated. An unrated address therefore arrives as a
+# real value rather than as an absent property, so a plain { Ge: 7 }
+# reads -1 as false and counts a failed check against a request that
+# carries no evidence either way.
+#
+# The Any makes the check true where the address says human and also
+# where the address says nothing. The consequence is a choice rather than
+# a fact: an unrated address then counts the same as a rated one, so a
+# request can reach High on an unrated address. The format has no third
+# state, so a check is either true or false, and the alternative was to
+# keep costing real people a failed check for something they did not do.
+#
+# The guard is written Lt: 0 rather than Eq: -1 so that any negative
+# value the data may later use for the same meaning is caught by it.
+#
+# ConnectionCarriesPeople, and what Unknown means
+# -----------------------------------------------
+# A connection people browse on is Broadband or Cellular. The check names
+# those two rather than excluding the others, so a value the data gains
+# later fails the check until somebody has looked at it, which is the
+# safer way round for a signal about automation.
+#
+# THE VALUES ARE WRITTEN AS THE DATA CARRIES THEM, NOT AS THE PROPERTY
+# DESCRIPTION SPELLS THEM. The published description reads "Returns
+# either Broadband, Cellular, or Hosting and Anonymous", with the word
+# and, whilst the data carries "Hosting & Anonymous" with an ampersand. A
+# script trusting the description would never have matched that value.
+# The value set here was read from a production data file.
+#
+# A connection type of Unknown fails this check, so a request that is
+# otherwise perfect comes out Medium rather than High. Unknown means only
+# that we do not know whether the connection can have people attached to
+# it, and not knowing that is enough to stop a request being called High
+# whilst not being evidence of automation, which is Medium.
+#
+# Risks that are not settled
+# --------------------------
+# BrowserReleaseAge and BrowserPreviewAge are not mandatory properties,
+# so either may be absent rather than defaulted, and naming them risks
+# this property having no value on requests where the browser matched
+# but an age was not populated. That needs checking against the data
+# before 1.0.0.
+#
+# A missing release date is stored as N/A. The typed accessor of the
+# device detection engine hands a script 0 for it, which is what the
+# preview checks rely on. A consumer that reads the stored string
+# instead, as the reference evaluator does, cannot read N/A as an Int,
+# so for a browser in preview it gets no value rather than a band.
+#
+# The same typed accessor works the other way for the two JavaScript
+# properties. Its boolean form is true only for the stored string True,
+# so it hands a script false for Unknown. A consumer reading
+# device.IsVisible through it counts an unmeasured window as one that
+# was measured and found out of view, giving Medium or Low where this
+# script means no value. A consumer therefore has to hand the script the
+# stored string for these two, so that Unknown is never read as false,
+# whilst still reading the release dates through the typed accessor. The
+# cases pass both as strings, so they cannot show whether a consumer
+# does this, and each consumer needs its own test against the engine.
+#
+# What holds this script below 1.0.0
+# ----------------------------------
+# The 51Degrees Senior Data Operators have not reviewed the thresholds or
+# the value descriptions, and the numbers above marked as chosen await
+# that review. Being below 1.0.0 is what makes this script a draft, and a
+# draft may be rewritten freely, so the version and removal checks do not
+# apply to it.
+
+Format: 1
+Name: HumanConfidence
+Version: 0.10.0
+Output:
+  Name: HumanConfidence
+  Description: The confidence that the request came from a device being used by a human who is viewing the page. Returns one of High, Medium or Low. Where it can't be worked out, it has no value, with a message saying why.
+  ValueType: string
+  IsList: false
+  IsMandatory: false
+  IsObsolete: false
+  Category: Human Detection
+  IsPopular: true
+  ExportValues: true
+  Values:
+    - Name: High
+      Description: High confidence that the request is from a device being used by a human who is viewing the page.
+    - Name: Medium
+      Description: The evidence is mixed and the request cannot be placed either way. A human may be viewing the page.
+    - Name: Low
+      Description: Almost certainly no human is directly involved in viewing the page content.
+Checks:
+  IsCrawler:    { Property: device.IsCrawler,    Eq: true }
+  # HasWebDriver and IsVisible are read as booleans so that the stored
+  # Unknown, before the JavaScript has run, leaves no value.
+  HasWebDriver: { Property: device.HasWebDriver, Eq: true }
+  IsHeadless:   { Property: device.IsHeadless,   Eq: true }
+  WindowInView: { Property: device.IsVisible,    Eq: true }
+  # A missing release date reaches the script as 0, so Le: 0 is how one
+  # is recognised. The preview year is tested for the reason given on
+  # BrowserIsFresh.
+  PreviewIsFresh:
+    All:
+      - { Property: device.BrowserReleaseYear, Le: 0 }
+      - { Property: device.BrowserPreviewYear, Gt: 0 }
+      - { Property: device.BrowserPreviewAge,  Le: 3 }
+  PreviewIsCurrent:
+    All:
+      - { Property: device.BrowserReleaseYear, Le: 0 }
+      - { Property: device.BrowserPreviewYear, Gt: 0 }
+      - { Property: device.BrowserPreviewAge,  Lt: 24 }
+  BrowserIsCurrent:
+    Any:
+      - All:
+          - { Property: device.BrowserReleaseYear, Gt: 0 }
+          - { Property: device.BrowserReleaseAge,  Lt: 24 }
+      - { Check: PreviewIsCurrent }
+  # Only High reads this one, so an older browser caps the answer rather
+  # than counting against it. The year is tested as well as the age
+  # because an unmatched browser leaves the age at its default of 0,
+  # which would otherwise read as the freshest possible.
+  BrowserIsFresh:
+    Any:
+      - All:
+          - { Property: device.BrowserReleaseYear, Gt: 0 }
+          - { Property: device.BrowserReleaseAge,  Le: 3 }
+      - { Check: PreviewIsFresh }
+  AddressNotAgainstHuman:
+    Any:
+      - { Property: ip.HumanProbability, Ge: 7 }
+      - { Property: ip.HumanProbability, Lt: 0 }
+  ConnectionCarriesPeople:
+    Property: ip.ConnectionType
+    In: ["Broadband", "Cellular"]
+Rules:
+  - When: { Check: IsCrawler }
+    Then: Low
+  - When: { Check: HasWebDriver }
+    Then: Low
+  - When: { Check: IsHeadless }
+    Then: Low
+  - When:
+      Failed: [WindowInView, BrowserIsFresh, BrowserIsCurrent,
+        AddressNotAgainstHuman, ConnectionCarriesPeople]
+      Eq: 0
+    Then: High
+  - When:
+      Failed: [WindowInView, BrowserIsCurrent,
+        AddressNotAgainstHuman, ConnectionCarriesPeople]
+      Le: 1
+    Then: Medium
+  - Else: Low

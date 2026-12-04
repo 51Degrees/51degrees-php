@@ -32,7 +32,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * A variable is read by its name first and, when that is not set or is
  * empty, by the deprecated name it replaced, whose use is reported once.
- * Each constant that held a deprecated name keeps its name and its value.
+ * Each constant that names a variable holds that name.
  */
 class EnvironmentVariableTests extends TestCase
 {
@@ -50,6 +50,37 @@ class EnvironmentVariableTests extends TestCase
             }
         }
         $this->previous = [];
+    }
+
+    public function testNameIsRead(): void
+    {
+        $this->set('_51DEGREES_TEST_SET', 'new');
+
+        $this->assertSame('new', EnvironmentVariable::read('_51DEGREES_TEST_SET'));
+    }
+
+    public function testNameNotSetGivesAnEmptyString(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testAValueOnlyInTheEnvArrayIsNotRead(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+        $_ENV['_51DEGREES_TEST_UNSET'] = 'not-in-the-environment';
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testConstantsHoldTheVariableNames(): void
+    {
+        $this->assertVariableConstant(
+            Constants::class,
+            'RESOURCE_KEY_VARIABLE',
+            '_51DEGREES_RESOURCE_KEY'
+        );
     }
 
     public function testNameIsReadBeforeTheDeprecatedName(): void
@@ -190,6 +221,30 @@ class EnvironmentVariableTests extends TestCase
     }
 
     /**
+     * Runs the action and returns the lines it wrote to the PHP error log.
+     * The log is pointed at a file from inside the test, because PHPUnit
+     * points it at a file of its own while a test runs.
+     *
+     * @return string[]
+     */
+    private function logged(callable $action): array
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'env');
+        $previous = ini_set('error_log', $log);
+        try {
+            $action();
+
+            return array_values(array_filter(
+                array_map('trim', (array) file($log)),
+                'strlen'
+            ));
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+    }
+
+    /**
      * Checks that a constant holds a variable's name.
      *
      * @param class-string $class
@@ -214,29 +269,5 @@ class EnvironmentVariableTests extends TestCase
         }
         putenv($value === null ? $name : $name . '=' . $value);
         unset($_ENV[$name]);
-    }
-
-    /**
-     * Runs the action and returns the lines it wrote to the PHP error log.
-     * The log is pointed at a file from inside the test, because PHPUnit
-     * points it at a file of its own while a test runs.
-     *
-     * @return string[]
-     */
-    private function logged(callable $action): array
-    {
-        $log = (string) tempnam(sys_get_temp_dir(), 'env');
-        $previous = ini_set('error_log', $log);
-        try {
-            $action();
-
-            return array_values(array_filter(
-                array_map('trim', (array) file($log)),
-                'strlen'
-            ));
-        } finally {
-            ini_set('error_log', (string) $previous);
-            unlink($log);
-        }
     }
 }

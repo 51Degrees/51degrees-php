@@ -28,7 +28,6 @@ namespace fiftyone\pipeline\devicedetection\tests;
 use fiftyone\pipeline\devicedetection\examples\cloud\classes\EnvironmentVariable;
 use fiftyone\pipeline\devicedetection\examples\cloud\classes\ExampleUtils;
 use fiftyone\pipeline\devicedetection\tests\classes\Constants;
-use fiftyone\pipeline\devicedetection\tests\classes\ResourceKeys;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -203,93 +202,52 @@ class EnvironmentVariableTests extends TestCase
         $this->assertNull(ExampleUtils::getCloudEndpoint());
     }
 
-    public function testTestKeysAreReadFromTheirDeprecatedNames(): void
+    public function testAValueOnlyInTheEnvArrayIsNotRead(): void
     {
-        foreach (self::TEST_KEY_NAMES as $name => $deprecated) {
-            $this->set($name, ResourceKeys::PLACEHOLDER);
-            $this->set($deprecated, 'old-' . $deprecated);
-            $this->logged(function () use ($name, $deprecated): void {
-                $this->assertSame(
-                    'old-' . $deprecated,
-                    ResourceKeys::find($name),
-                    $deprecated
-                );
-            });
+        $this->set('_51DEGREES_TEST_UNSET', null);
+        $_ENV['_51DEGREES_TEST_UNSET'] = 'not-in-the-environment';
 
-            $this->set($name, 'new-' . $deprecated);
-            $this->assertSame(
-                'new-' . $deprecated,
-                ResourceKeys::find($name),
-                $name
-            );
-
-            $this->set($name, ResourceKeys::PLACEHOLDER);
-            $this->set($deprecated, null);
-            $this->assertNull(ResourceKeys::find($name), $name);
-        }
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
     }
 
-    public function testDeprecatedConstantsKeepTheirNamesAndValues(): void
+    public function testConstantsHoldTheVariableNames(): void
     {
-        $this->assertDeprecatedConstant(
+        $this->assertVariableConstant(
             ExampleUtils::class,
-            'LEGACY_RESOURCE_KEY_ENV_VAR',
-            'resource_key'
-        );
-        $this->assertDeprecatedConstant(
-            ExampleUtils::class,
-            'ENDPOINT_ENV_VAR',
-            'cloud_endpoint'
+            'RESOURCE_KEY_ENV_VAR',
+            '_51DEGREES_RESOURCE_KEY'
         );
         $this->assertVariableConstant(
             ExampleUtils::class,
             'CLOUD_ENDPOINT_VARIABLE',
             '_51DEGREES_CLOUD_ENDPOINT'
         );
-
-        $legacy = [
-            'LEGACY_RESOURCE_ENV_VAR' => 'resource_key',
-            'LEGACY_PLATFORM_ENV_VAR' => 'AcceptChPlatformKey',
-            'LEGACY_HARDWARE_ENV_VAR' => 'AcceptChHardwareKey',
-            'LEGACY_BROWSER_ENV_VAR' => 'AcceptChBrowserKey',
-            'LEGACY_NO_ACCEPTCH_ENV_VAR' => 'AcceptChNoneKey',
-        ];
-        foreach ($legacy as $constant => $value) {
-            $this->assertDeprecatedConstant(Constants::class, $constant, $value);
-        }
-        $this->assertTrue(defined(Constants::class . '::LEGACY_ENV_VARS'));
-        $this->assertSame(
-            self::TEST_KEY_NAMES,
-            constant(Constants::class . '::LEGACY_ENV_VARS')
+        $this->assertVariableConstant(
+            Constants::class,
+            'RESOURCE_ENV_VAR',
+            '_51DEGREES_RESOURCE_KEY_BESPOKE'
         );
-    }
-
-    // Each variable the tests read a resource key from, and the deprecated
-    // name it replaced.
-    private const TEST_KEY_NAMES = [
-        '_51DEGREES_RESOURCE_KEY' => 'resource_key',
-        '_51DEGREES_RESOURCE_KEY_ACCEPTCH_PLATFORM' => 'AcceptChPlatformKey',
-        '_51DEGREES_RESOURCE_KEY_ACCEPTCH_HARDWARE' => 'AcceptChHardwareKey',
-        '_51DEGREES_RESOURCE_KEY_ACCEPTCH_BROWSER' => 'AcceptChBrowserKey',
-        '_51DEGREES_RESOURCE_KEY_ACCEPTCH_NONE' => 'AcceptChNoneKey',
-    ];
-
-    /**
-     * Checks that a constant still has its name and its value, and is
-     * marked deprecated.
-     *
-     * @param class-string $class
-     */
-    private function assertDeprecatedConstant(
-        string $class,
-        string $constant,
-        string $value
-    ): void {
-        $this->assertTrue(defined($class . '::' . $constant), $constant);
-        $this->assertSame($value, constant($class . '::' . $constant));
-        $comment = (string) (new \ReflectionClassConstant($class, $constant))
-            ->getDocComment();
-        $this->assertStringContainsString('@deprecated', $comment, $constant);
+        $this->assertVariableConstant(
+            Constants::class,
+            'LICENSE_ENV_VAR',
+            '_51DEGREES_LICENSE_KEY_BESPOKE'
+        );
+        $this->assertVariableConstant(
+            Constants::class,
+            'BASIC_RESOURCE_ENV_VAR',
+            '_51DEGREES_RESOURCE_KEY_BASIC'
+        );
+        // The two names only CI sets, for the staging cloud service.
+        $this->assertVariableConstant(
+            Constants::class,
+            'STAGING_ENDPOINT_ENV_VAR',
+            'CLOUD_STAGING_ENDPOINT'
+        );
+        $this->assertVariableConstant(
+            Constants::class,
+            'STAGING_RESOURCE_ENV_VAR',
+            'RESOURCE_KEY_BESPOKE_STAGING'
+        );
     }
 
     /**

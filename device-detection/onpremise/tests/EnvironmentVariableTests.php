@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\devicedetection\tests;
 
 use fiftyone\pipeline\devicedetection\examples\onpremise\classes\EnvironmentVariable;
 use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
+use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -39,8 +40,18 @@ class EnvironmentVariableTests extends TestCase
     /** @var array<string, array{0: string|false, 1: mixed}> */
     private $previous = [];
 
+    /** @var array<string> Files a test wrote, removed after it */
+    private $written = [];
+
     protected function tearDown(): void
     {
+        foreach ($this->written as $file) {
+            PhpMessage::take(function () use (&$file) {
+                return unlink($file);
+            });
+        }
+        $this->written = [];
+
         foreach ($this->previous as $name => $was) {
             putenv($was[0] === false ? $name : $name . '=' . $was[0]);
             if ($was[1] === null) {
@@ -182,13 +193,16 @@ class EnvironmentVariableTests extends TestCase
         $this->assertNull(ExampleUtils::useDataFileFromEnv(null, null));
     }
 
-    public function testDeprecatedConstantKeepsItsNameAndValue(): void
+    public function testAValueOnlyInTheEnvArrayIsNotRead(): void
     {
-        $this->assertDeprecatedConstant(
-            ExampleUtils::class,
-            'DATA_FILE_ENV_VAR',
-            '51DEGREES_DD_PATH'
-        );
+        $this->set('_51DEGREES_TEST_UNSET', null);
+        $_ENV['_51DEGREES_TEST_UNSET'] = 'not-in-the-environment';
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testConstantsHoldTheVariableNames(): void
+    {
         $this->assertVariableConstant(
             ExampleUtils::class,
             'DD_PATH_VARIABLE',
@@ -203,7 +217,8 @@ class EnvironmentVariableTests extends TestCase
             [__DIR__ . '/../configuration-tests/testForkSafety.php'],
             [
                 'FIFTYONE_DATA_FILE' => $missing,
-                'FIFTYONE_UA_CSV' => 'agents.csv',
+                '_51DEGREES_EVIDENCE_YAML' => $this->evidenceFile(),
+                'FIFTYONE_UA_CSV' => 'user-agents.csv',
                 'FIFTYONE_WRAPPER' => 'wrapper.php',
             ],
             ['_51DEGREES_DD_PATH', '_51DEGREES_UA_CSV']
@@ -213,7 +228,7 @@ class EnvironmentVariableTests extends TestCase
         // The data file is not there, so the script stops and names the
         // file it looked for, which is the one the deprecated name gave.
         $this->assertStringContainsString(
-            "data file not found (set _51DEGREES_DD_PATH or pass it as the first argument): '{$missing}'",
+            "data file not found (set _51DEGREES_DD_PATH): '{$missing}'",
             $written
         );
         $this->assertStringContainsString(
@@ -221,7 +236,7 @@ class EnvironmentVariableTests extends TestCase
             $written
         );
         $this->assertStringContainsString(
-            'FIFTYONE_UA_CSV, which is deprecated. _51DEGREES_UA_CSV replaces it',
+            'FIFTYONE_UA_CSV is no longer read. Set _51DEGREES_EVIDENCE_YAML',
             $written
         );
         $this->assertStringContainsString(
@@ -238,13 +253,29 @@ class EnvironmentVariableTests extends TestCase
             [
                 '_51DEGREES_DD_PATH' => $missing,
                 'FIFTYONE_DATA_FILE' => 'missing-under-the-old-name.hash',
+                '_51DEGREES_EVIDENCE_YAML' => $this->evidenceFile(),
             ],
-            ['_51DEGREES_UA_CSV', 'FIFTYONE_UA_CSV', 'FIFTYONE_WRAPPER']
+            ['FIFTYONE_UA_CSV', 'FIFTYONE_WRAPPER', '_51DEGREES_UA_CSV']
         );
         $written = $output . $errors;
 
         $this->assertStringContainsString("'{$missing}'", $written);
         $this->assertStringNotContainsString('deprecated', $written);
+        $this->assertStringNotContainsString('no longer read', $written);
+    }
+
+    /**
+     * An evidence file, which the fork-safety script needs before it looks
+     * for the data file. The script stops at the missing data file before
+     * it reads the evidence.
+     */
+    private function evidenceFile(): string
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'evidence');
+        file_put_contents($file, "header.user-agent: Mozilla/5.0\n");
+        $this->written[] = $file;
+
+        return $file;
     }
 
     /**
@@ -279,24 +310,6 @@ class EnvironmentVariableTests extends TestCase
         proc_close($process);
 
         return [$output, $errors];
-    }
-
-    /**
-     * Checks that a constant still has its name and its value, and is
-     * marked deprecated.
-     *
-     * @param class-string $class
-     */
-    private function assertDeprecatedConstant(
-        string $class,
-        string $constant,
-        string $value
-    ): void {
-        $this->assertTrue(defined($class . '::' . $constant), $constant);
-        $this->assertSame($value, constant($class . '::' . $constant));
-        $comment = (string) (new \ReflectionClassConstant($class, $constant))
-            ->getDocComment();
-        $this->assertStringContainsString('@deprecated', $comment, $constant);
     }
 
     /**

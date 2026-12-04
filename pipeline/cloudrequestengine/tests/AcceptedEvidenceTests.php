@@ -82,16 +82,19 @@ class AcceptedEvidenceTests extends TestCase
 
     /**
      * The engine knows the cloud service's keys before any Evidence is set,
-     * so the Evidence the cloud service uses is kept, and it accepts no
-     * other key.
+     * so the Evidence the cloud service uses is kept. It also accepts each
+     * page script's answer, a query or cookie value whose name starts 51D_,
+     * and accepts no other key.
      */
-    public function testCloudRequestEngineAcceptsOnlyTheCloudsKeys()
+    public function testCloudRequestEngineAcceptsTheCloudsKeysAndTheAnswers()
     {
         $engine = $this->cloudEngine();
 
         $this->assertTrue($engine->filterEvidenceKey('header.user-agent'));
         $this->assertTrue($engine->filterEvidenceKey('Query.User-Agent'));
-        foreach (['header.if-none-match', 'header.x-test', 'cookie.51d_test',
+        $this->assertTrue($engine->filterEvidenceKey('cookie.51d_test'));
+        $this->assertTrue($engine->filterEvidenceKey('query.51D_test'));
+        foreach (['header.if-none-match', 'header.x-test', 'header.51d_test',
             'server.client-ip'] as $key) {
             $this->assertFalse(
                 $engine->filterEvidenceKey($key),

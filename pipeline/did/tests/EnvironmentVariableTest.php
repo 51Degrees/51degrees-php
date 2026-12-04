@@ -50,6 +50,28 @@ class EnvironmentVariableTest extends TestCase
         $this->previous = [];
     }
 
+    public function testNameIsRead(): void
+    {
+        $this->set('_51DEGREES_TEST_SET', 'new');
+
+        $this->assertSame('new', EnvironmentVariable::read('_51DEGREES_TEST_SET'));
+    }
+
+    public function testNameNotSetGivesAnEmptyString(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
+    public function testAValueOnlyInTheEnvArrayIsNotRead(): void
+    {
+        $this->set('_51DEGREES_TEST_UNSET', null);
+        $_ENV['_51DEGREES_TEST_UNSET'] = 'not-in-the-environment';
+
+        $this->assertSame('', EnvironmentVariable::read('_51DEGREES_TEST_UNSET'));
+    }
+
     public function testNameIsReadBeforeTheDeprecatedName(): void
     {
         $this->set('_51DEGREES_TEST_BOTH', 'new');
@@ -244,19 +266,6 @@ class EnvironmentVariableTest extends TestCase
     }
 
     /**
-     * Sets a variable until the test ends, or removes it when the value is
-     * null.
-     */
-    private function set(string $name, ?string $value): void
-    {
-        if (!array_key_exists($name, $this->previous)) {
-            $this->previous[$name] = [getenv($name), $_ENV[$name] ?? null];
-        }
-        putenv($value === null ? $name : $name . '=' . $value);
-        unset($_ENV[$name]);
-    }
-
-    /**
      * Runs the action and returns the lines it wrote to the PHP error log.
      * The log is pointed at a file from inside the test, because PHPUnit
      * points it at a file of its own while a test runs.
@@ -278,5 +287,18 @@ class EnvironmentVariableTest extends TestCase
             ini_set('error_log', (string) $previous);
             unlink($log);
         }
+    }
+
+    /**
+     * Sets a variable until the test ends, or removes it when the value is
+     * null.
+     */
+    private function set(string $name, ?string $value): void
+    {
+        if (!array_key_exists($name, $this->previous)) {
+            $this->previous[$name] = [getenv($name), $_ENV[$name] ?? null];
+        }
+        putenv($value === null ? $name : $name . '=' . $value);
+        unset($_ENV[$name]);
     }
 }

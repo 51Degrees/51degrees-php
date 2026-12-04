@@ -47,9 +47,31 @@ class Constants
     // Default base url
     public const BASE_URL_DEFAULT = 'https://cloud.51degrees.com/api/v4/';
 
+    // The Cloud Request Engine's Data Key.
+    public const DATA_KEY = 'cloud-response';
+
+    // The Data Key the Cloud Request Engine had before DATA_KEY, which still
+    // finds the engine and its data and is logged as deprecated.
+    public const DEPRECATED_DATA_KEY = 'cloud';
+
+    // The one Property of the Cloud Request Engine's Element Data, the raw
+    // JSON response body.
+    public const JSON_RESPONSE_PROPERTY = 'json-response';
+
+    // The name the Property had before JSON_RESPONSE_PROPERTY, which still
+    // gives the response and is logged as deprecated.
+    public const DEPRECATED_JSON_RESPONSE_PROPERTY = 'cloud';
+
+    // Logged once by each engine whose Element Data is read by the
+    // Property's deprecated name, which is named first, then the new one.
+    public const MESSAGE_PROPERTY_DEPRECATED =
+        "The Cloud Request Engine's Property '%s' is deprecated and will be " .
+        "removed in a later release. Use '%s', which gives the same raw " .
+        'JSON response.';
+
     // No Data in response message to be set in exception when cloud neither
     // return any data nor any error messages
-    public const MESSAGE_NO_DATA_IN_RESPONSE = 'No data in response from cloud service at %s';
+    public const MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at '%s'";
 
     // Message when multiple errors are returned from cloud service
     public const EXCEPTION_CLOUD_ERRORS_MULTIPLE =
@@ -60,6 +82,43 @@ class Constants
     public const EXCEPTION_CLOUD_ERROR =
             "Error returned from 51Degrees cloud service: '%s'";
 
+    // Logged for each entry of the warnings array in a response.
+    public const MESSAGE_CLOUD_WARNING =
+            "Warning returned from 51Degrees cloud service: '%s'";
+
+    // The lowest status of an answer that refuses the request itself, and
+    // the lowest of one that says the service failed.
+    public const HTTP_CLIENT_ERROR_MIN = 400;
+    public const HTTP_SERVER_ERROR_MIN = 500;
+
+    // Too Many Requests (RFC 6585 section 4). The service is limiting
+    // requests for now, so asking again later can succeed.
+    public const HTTP_TOO_MANY_REQUESTS = 429;
+
+    // Logged when a discovery request made as the engine is built fails
+    // with anything but a 4xx answer other than 429. The first placeholder
+    // is what was asked for, and the second the failure.
+    public const MESSAGE_DISCOVERY_DEFERRED =
+        'CloudRequestEngine could not get the %s from the cloud service ' .
+        'when it was built, and will ask again when it is first used. %s';
+
+    // Refused when the discoveryResults setting is not what
+    // CloudRequestEngine::getDiscoveryResults() gives.
+    public const MESSAGE_DISCOVERY_RESULTS_NOT_A_COPY =
+        'The discoveryResults setting is not a copy of the discovery ' .
+        'results that CloudRequestEngine::getDiscoveryResults() gives. ' .
+        'Leave the setting out so that the engine asks the cloud service, ' .
+        'then keep what getDiscoveryResults() gives once it is built.';
+
+    // Refused when the discoveryResults setting was made for other keys or
+    // another cloud endpoint.
+    public const MESSAGE_DISCOVERY_RESULTS_OTHER_CREDENTIALS =
+        'The discoveryResults setting holds the discovery results for other ' .
+        'keys or another cloud endpoint, and the results depend on both. ' .
+        'Leave the setting out so that the engine asks the cloud service ' .
+        'for these keys, then keep what getDiscoveryResults() gives once ' .
+        'it is built.';
+
     // Error message when non-success status is returned.
     public const MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '%s' returned status code '%s' with content %s";
 
@@ -67,6 +126,17 @@ class Constants
     // example where the name does not resolve, the connection is refused,
     // the certificate cannot be checked or the request times out.
     public const MESSAGE_REQUEST_FAILED = "The request to the cloud service at '%s' could not be made: %s";
+
+    // Message when the cloud service answers a request with a redirect,
+    // which the request does not follow. It names the endpoint and the
+    // status, and nothing from the answer.
+    public const MESSAGE_REDIRECT =
+        "The cloud service at '%s' answered with the redirect status %d. " .
+        'Requests to the cloud service do not follow a redirect, so the ' .
+        'request failed.';
+
+    // Stands in for the Resource Key in the endpoint a message names.
+    public const RESOURCE_KEY_IN_ENDPOINT = '{resource key}';
 
     // The names the cloud service reads the keys and the requested
     // properties from, in the query string of a GET and the body of a POST.
@@ -84,7 +154,7 @@ class Constants
         'CloudRequestEngine needs a resourceKey or a licenseKey to ' .
         'authenticate with, as the cloud service answers 401 to a request ' .
         'that carries neither. Create a resource key for free at ' .
-        'https://configure.51degrees.com?utm_source=code&utm_medium=comment&utm_campaign=51degrees-php&utm_content=src-constants.php&utm_term=no-credential';
+        'https://51degrees.com/configure?utm_source=code&utm_medium=comment&utm_campaign=51degrees-php&utm_content=src-constants.php&utm_term=no-credential';
     public const MESSAGE_LICENSE_KEY_NEEDS_PROPERTIES =
         'CloudRequestEngine has a licenseKey and no resourceKey or ' .
         'requestedProperties. A license key names no properties of its own, ' .
@@ -137,6 +207,36 @@ class Constants
         'resource', 'license', 'licence', 'values',
     ];
 
+    // Evidence names, under any prefix, that belong to one visitor. A
+    // request carrying one goes to the service whatever the cache holds, and
+    // its response is not stored. See CloudRequestEngine::bypassesCache().
+    public const UNCACHED_EVIDENCE_NAMES = [
+        'session-id', 'sequence', 'ja4', 'h2',
+    ];
+
+    // A page's scripts send their answers as query and cookie values whose
+    // name starts with this, in any letter case. The rest of the name changes
+    // with each script, so the service's list of evidence keys cannot hold
+    // every one. See CloudRequestEvidenceKeyFilter.
+    public const ANSWER_NAME_START = '51d_';
+
+    // The Evidence prefixes the answers arrive under.
+    public const ANSWER_PREFIXES = ['query', 'cookie'];
+
+    // The HumanConfidence Values the service gives when it does not seal
+    // the Value, with letter case ignored. Any other text that is not
+    // blank, Unknown included, is a sealed result. See
+    // CloudRequestEngine::isSealedHumanConfidence().
+    public const HUMAN_CONFIDENCE_VALUES = ['High', 'Medium', 'Low'];
+
+    // A value that is empty or white space only, as .NET's
+    // Char.IsWhiteSpace decides, which is how the service decides that a
+    // value is blank. Written out so it stays the service's test whatever
+    // Unicode version PCRE moves to.
+    public const BLANK_PATTERN = '/\A[\x{0009}-\x{000D}\x{0020}\x{0085}'
+        . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
+        . '\x{205F}\x{3000}]*\z/u';
+
     // warning message to be shown for conflicted evidences
     public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
 
@@ -166,4 +266,23 @@ class Constants
 
     public const CLOUDREQUESTENGINE_EXCEPTION_MESSAGE =
         'CloudRequestEngine needs to be placed before cloud elements in Pipeline';
+
+    // Logged once when a cloud engine is given a cache, which it ignores.
+    // The placeholder is the engine's class.
+    public const MESSAGE_CLOUD_ENGINE_CACHE =
+        "'%s' ignores the cache it was given, because a cloud engine takes " .
+        'its results from the Cloud Request Engine and has no cache of its ' .
+        'own. Give the cache to the CloudRequestEngine with setCache instead.';
+
+    // The timeout of a request to the cloud service unless the
+    // timeoutSeconds setting gives one.
+    public const TIMEOUT_SECONDS_DEFAULT = 2.0;
+
+    // Refused as a timeout, with the value given, by the engine when it is
+    // built and by HttpClient::setTimeoutSeconds.
+    public const MESSAGE_TIMEOUT_NOT_POSITIVE =
+        'The timeout of requests to the cloud service is %s, and it must ' .
+        'be a number of seconds greater than 0, because a request with no ' .
+        "timeout can wait forever. Leave CloudRequestEngine's " .
+        'timeoutSeconds setting out for the default of 2 seconds.';
 }

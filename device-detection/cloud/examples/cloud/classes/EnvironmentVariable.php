@@ -46,17 +46,17 @@ class EnvironmentVariable
      * one. The deprecated name is read only when the name gives nothing.
      *
      * @param string $name The variable's name
-     * @param string $deprecated The name it replaced
+     * @param string $deprecated The name it replaced, if any
      * @param string $placeholder A value that counts as not set, which is
      * how a phpunit.xml file marks a value nobody has filled in
      */
     public static function read(
         string $name,
-        string $deprecated,
+        string $deprecated = '',
         string $placeholder = ''
     ): string {
         $value = self::value($name, $placeholder);
-        if ($value !== '') {
+        if ($value !== '' || $deprecated === '') {
             return $value;
         }
 
@@ -71,11 +71,7 @@ class EnvironmentVariable
 
     private static function value(string $name, string $placeholder): string
     {
-        $value = getenv($name);
-        if ($value === false) {
-            $value = $_ENV[$name] ?? '';
-        }
-        $value = (string) $value;
+        $value = (string) getenv($name);
 
         return $value === $placeholder ? '' : $value;
     }

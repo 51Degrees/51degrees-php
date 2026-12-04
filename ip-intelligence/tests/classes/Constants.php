@@ -33,8 +33,9 @@ namespace fiftyone\pipeline\ipintelligence\tests\classes;
 class Constants
 {
     // The environment variables the tests read a resource key and a data
-    // file from.
-    public const RESOURCE_KEY_VARIABLE = '_51DEGREES_RESOURCE_KEY';
+    // file from. The resource key is the one that carries every property
+    // the tests ask for.
+    public const RESOURCE_KEY_VARIABLE = '_51DEGREES_RESOURCE_KEY_BESPOKE';
     public const IPI_PATH_VARIABLE = '_51DEGREES_IPI_PATH';
 
     /**

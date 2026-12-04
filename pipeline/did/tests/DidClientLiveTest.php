@@ -32,31 +32,63 @@ use fiftyone\pipeline\did\IdType;
 use fiftyone\pipeline\did\Usage;
 use fiftyone\pipeline\did\NotSupportedException;
 use fiftyone\pipeline\did\SignatureOutcome;
+use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Live tests against the cloud, skipped without a resource key in
- * `_51DEGREES_RESOURCE_KEY`. The licence key is read from
- * `_51DEGREES_LICENSE_KEY` and the API base
- * from `_51DEGREES_CLOUD_ENDPOINT`, the same variables the examples read. Each test
- * costs uses against the subscription behind the resource key.
+ * Live tests against the cloud, run once for each resource key in
+ * {@see DidClientLiveTest::keys()} and skipped for a key that is not set.
+ * The 51Did key is given the licence key of its own account, because the
+ * service opens a sealed result only for a licence key of the account whose
+ * resource key sealed it. The API base is read from
+ * `_51DEGREES_CLOUD_ENDPOINT`, as the examples read it. Each test costs uses
+ * against the subscription behind the resource key.
  */
 class DidClientLiveTest extends TestCase
 {
     private string $resource;
     private DidClient $client;
 
-    protected function setUp(): void
+    /**
+     * The variable each resource key is read from, with the variable of the
+     * licence key that goes with it, or null where none does.
+     *
+     * @return array<string, array{0: string, 1: ?string}>
+     */
+    public static function keys(): array
     {
-        $resource = EnvironmentVariable::read('_51DEGREES_RESOURCE_KEY', 'RESOURCE_KEY');
-        if (!$resource) {
+        return [
+            'Bespoke' => ['_51DEGREES_RESOURCE_KEY_BESPOKE', null],
+            '51Did' => [
+                '_51DEGREES_RESOURCE_KEY_51DID',
+                '_51DEGREES_LICENSE_KEY_51DID'
+            ],
+        ];
+    }
+
+    /**
+     * Makes the client for the resource key the variable names, or skips the
+     * test when the variable is not set.
+     */
+    private function connect(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $resource = EnvironmentVariable::read($resourceVariable);
+        if ($resource === '') {
             $this->markTestSkipped(
-                'Set _51DEGREES_RESOURCE_KEY to run the live tests.'
+                'Set ' . $resourceVariable . ' to run the live tests with it.'
             );
         }
         $this->resource = $resource;
-        $licence = EnvironmentVariable::read('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY');
-        $this->client = new DidClient($resource, $licence ?: null);
+        $licence = $licenceVariable === null
+            ? ''
+            : EnvironmentVariable::read($licenceVariable);
+        $this->client = new DidClient(
+            $resource,
+            $licence === '' ? null : $licence
+        );
     }
 
     /**
@@ -64,9 +96,37 @@ class DidClientLiveTest extends TestCase
      * of the client because the identifier describes the caller's own
      * connection. Evidence given is sent with the request.
      *
+     * Where the call requested HumanConfidence, being where the response
+     * holds the browser tests, the remote server decides whether the first
+     * call holds a 51Did, so null is returned when it holds none and the
+     * test that needed one ends there. Where the call did not request
+     * HumanConfidence, the 51Did comes on the first call and is returned.
+     *
      * @param array<string, string> $evidence
      */
-    private function create(array $evidence = []): FodId
+    private function create(array $evidence = []): ?FodId
+    {
+        $json = $this->json($evidence);
+        $value = self::probabilistic($json);
+        if ($value === null && self::requestedHumanConfidence($json)) {
+            return null;
+        }
+        $this->assertIsString(
+            $value,
+            'The json endpoint returned no probabilistic identifier: '
+            . substr((string) json_encode($json), 0, 200)
+        );
+        return FodId::fromBase64($value);
+    }
+
+    /**
+     * Calls the cloud `json` endpoint for the probabilistic 51Dids with the
+     * evidence given, and returns the answer.
+     *
+     * @param array<string, string> $evidence
+     * @return array<string, mixed>
+     */
+    private function json(array $evidence): array
     {
         $url = $this->client->getEndpoint() . 'json?' . http_build_query([
             'resource' => $this->resource,
@@ -75,8 +135,11 @@ class DidClientLiveTest extends TestCase
         $context = stream_context_create(['http' => [
             'header' => "User-Agent: fiftyone-pipeline-did-php-tests\r\n",
             'ignore_errors' => true,
+            'follow_location' => 0,
         ]]);
-        $body = @file_get_contents($url, false, $context);
+        $body = PhpMessage::take(function () use (&$url, &$context) {
+            return file_get_contents($url, false, $context);
+        });
         $this->assertNotFalse($body, 'No response from the json endpoint.');
         $json = json_decode($body, true);
         $this->assertIsArray(
@@ -84,20 +147,53 @@ class DidClientLiveTest extends TestCase
             'The json endpoint did not answer with JSON: '
             . substr($body, 0, 200)
         );
-        $value = $json['fodid']['idproblic']
-            ?? $json['fodid']['idprobglobal']
-            ?? null;
-        $this->assertIsString(
-            $value,
-            'The json endpoint returned no probabilistic identifier: '
-            . substr($body, 0, 200)
-        );
-        return FodId::fromBase64($value);
+        return $json;
     }
 
-    public function testCreatedIdentifierVerifiesOfflineAndThroughTheCloud(): void
+    /**
+     * The probabilistic 51Did in a `json` answer, licensed first, or null
+     * where the answer holds none.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function probabilistic(array $json): ?string
     {
+        foreach (['idproblic', 'idprobglobal'] as $field) {
+            $value = $json['fodid'][$field] ?? null;
+            if (is_string($value) && $value !== '') {
+                return $value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether the call requested HumanConfidence, being whether the answer
+     * holds the browser tests the remote server hands out with it.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function requestedHumanConfidence(array $json): bool
+    {
+        $script = $json['browserderived']['browsertestsjavascript'] ?? null;
+        return is_string($script) && $script !== '';
+    }
+
+    /**
+     * @dataProvider keys
+     */
+    #[DataProvider('keys')]
+    public function testCreatedIdentifierVerifiesOfflineAndThroughTheCloud(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         $this->assertTrue(
             $this->client->verifySignature($fodId),
             'Offline signature check failed.'
@@ -112,9 +208,21 @@ class DidClientLiveTest extends TestCase
         );
     }
 
-    public function testRedeemWithGarbageResultIsUnreadable(): void
-    {
+    /**
+     * @dataProvider keys
+     */
+    #[DataProvider('keys')]
+    public function testRedeemWithGarbageResultIsUnreadable(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         try {
             $result = $this->client->redeem($fodId, 'not-base64url!!', 'challenge');
         } catch (NotSupportedException $exception) {
@@ -141,15 +249,26 @@ class DidClientLiveTest extends TestCase
      * service only opens the result for a license key of the resource
      * key's account, so without one it must answer unreadable and with one
      * it must answer a verdict.
+     *
+     * @dataProvider keys
      */
-    public function testRedeemSealedResultReadsVerdictWithLicenseKey(): void
-    {
+    #[DataProvider('keys')]
+    public function testRedeemSealedResultReadsVerdictWithLicenseKey(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $this->connect($resourceVariable, $licenceVariable);
         // A browser User-Agent unlike the one verify-context sees below, so
         // the factors move and the verdict reports every one of them.
         $fodId = $this->create(['user-agent' =>
             'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
             . 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
             . 'Mobile/15E148 Safari/604.1']);
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         $challenge = bin2hex(random_bytes(16));
         $url = $this->client->getEndpoint() . 'id/verify-context/'
             . rawurlencode($this->resource) . '?' . http_build_query([
@@ -160,7 +279,9 @@ class DidClientLiveTest extends TestCase
             'header' => "User-Agent: fiftyone-pipeline-did-php-tests\r\n",
             'ignore_errors' => true,
         ]]);
-        $body = @file_get_contents($url, false, $context);
+        $body = PhpMessage::take(function () use (&$url, &$context) {
+            return file_get_contents($url, false, $context);
+        });
         $this->assertNotFalse($body, 'No response from verify-context.');
         $sealed = json_decode($body, true)['result'] ?? null;
         if (!is_string($sealed)) {
@@ -178,7 +299,7 @@ class DidClientLiveTest extends TestCase
             );
         }
 
-        if (!$this->client->hasLicenceKey()) {
+        if (!$this->client->hasLicenseKey()) {
             $this->assertSame(
                 ContextOutcome::Unreadable,
                 $result->context,
@@ -231,7 +352,9 @@ class DidClientLiveTest extends TestCase
             'header' => "User-Agent: fiftyone-pipeline-did-php-tests\r\n",
             'ignore_errors' => true,
         ]]);
-        $body = @file_get_contents($url, false, $context);
+        $body = PhpMessage::take(function () use (&$url, &$context) {
+            return file_get_contents($url, false, $context);
+        });
         $this->assertNotFalse($body, 'No response from the json endpoint.');
         $json = json_decode($body, true);
         $this->assertIsArray(
@@ -287,9 +410,15 @@ class DidClientLiveTest extends TestCase
      * and those are the rows that show the service wrote the byte, because
      * an identifier from a service predating the Terms release ends at the
      * match key and reads as no terms.
+     *
+     * @dataProvider keys
      */
-    public function testEveryUsageReadsBackTheTermsAndFlagsTheServiceWrote(): void
-    {
+    #[DataProvider('keys')]
+    public function testEveryUsageReadsBackTheTermsAndFlagsTheServiceWrote(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $this->connect($resourceVariable, $licenceVariable);
         $cases = [
             ['non-marketing', Usage::NonMarketing, null],
             ['standard', Usage::Standard, self::MODEL_TERMS_FOR_MARKETING_2],
@@ -342,9 +471,15 @@ class DidClientLiveTest extends TestCase
      * repeated here rather than shared, for the same reason as the address
      * above. The first grants all twelve purposes and the second the
      * Appendix 1 standard set of 1, 2, 7, 8 and 11.
+     *
+     * @dataProvider keys
      */
-    public function testConsentStringSetsTheUsageIsIndirectBit(): void
-    {
+    #[DataProvider('keys')]
+    public function testConsentStringSetsTheUsageIsIndirectBit(
+        string $resourceVariable,
+        ?string $licenceVariable
+    ): void {
+        $this->connect($resourceVariable, $licenceVariable);
         $cases = [
             ['AAAAAAAAAAAAAAAAAAAAAAAAAP_w', Usage::Personalized],
             ['AAAAAAAAAAAAAAAAAAAAAAAAAMMg', Usage::Standard],

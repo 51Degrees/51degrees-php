@@ -20,6 +20,58 @@
  * such notice(s) shall fulfill the requirements of that article.
  * ********************************************************************* */
 
+// The engine is built once, when PHP starts, and is supported only where PHP
+// serves each request from a process forked after that, as Apache with the
+// prefork MPM and php-fpm do. A thread-safe (ZTS) PHP would share the engine
+// between threads instead, so the build stops here. The wrapper includes
+// php.h first, which defines ZTS for a thread-safe PHP.
+%{
+#ifdef ZTS
+#error "The 51Degrees device detection extension needs a non-thread-safe (NTS) PHP, and this PHP is thread-safe (ZTS). Build it for Apache with the prefork MPM and mod_php, or for php-fpm, with a non-thread-safe PHP."
+#endif
+%}
+
+/*
+ * A collection's configuration, from a getter such as getStrings, is a copy
+ * that still points into the configuration it comes from, and the engine's
+ * metadata and list of evidence keys are part of the engine. So each returned
+ * object holds the object it comes from, which PHP then frees only after the
+ * returned object, as in (new ConfigHashSwig())->getStrings()->getCapacity().
+ * The object is held in the returned object's own property table, under a
+ * protected name, as the class takes no properties from PHP code.
+ */
+%{
+    static void hash_hold_owner(zval *result, zval *owner) {
+        if (Z_TYPE_P(result) != IS_OBJECT || Z_TYPE_P(owner) != IS_OBJECT) {
+            return;
+        }
+        HashTable *properties = Z_OBJPROP_P(result);
+        Z_ADDREF_P(owner);
+        zend_hash_str_update(properties, "\0*\0owner", sizeof("\0*\0owner") - 1,
+            owner);
+    }
+%}
+%typemap(out, phptype="SWIGTYPE") CollectionConfig {
+  CollectionConfig *resultobj = new CollectionConfig($1);
+  SWIG_SetPointerZval($result, (void *)resultobj, $&1_descriptor, 1);
+  hash_hold_owner($result, ZEND_THIS);
+}
+%typemap(out, phptype="?SWIGTYPE") MetaData *getMetaData,
+    std::vector<std::string> *getKeys {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  hash_hold_owner($result, ZEND_THIS);
+}
+
+/*
+ * A null file name would reach the C library as a null string. It throws a
+ * TypeError instead.
+ */
+%typemap(check) const char *fileName {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+  }
+}
+
 %include "cxx/src/dd/hash/hash.i"
 
 // Add a void constructor. This is not to be used, but a workaround for a bug
@@ -41,14 +93,13 @@ public:
 
 };
 
-// SWIG's PHP wrapper hands the stored pointer straight to the methods that
-// EvidenceDeviceDetection inherits from std::map, without converting it to
-// the map. The evidence classes have virtual methods, so the map sits after
-// the vtable pointer and the inherited methods would read and write the wrong
-// memory. These definitions take the pointer as an EvidenceDeviceDetection
-// instead, and replace the inherited methods of the same names with the
-// behaviour of SWIG's std_map.i.
-%extend EvidenceDeviceDetection {
+// The evidence classes inherit their map methods from std::map, but SWIG's
+// PHP wrapper hands those methods the stored pointer without converting it
+// to the map, which sits after EvidenceBase's vtable pointer. These
+// definitions take the pointer as an EvidenceBase, where every evidence
+// class starts, so each method reaches the map, and replace the inherited
+// methods of the same names with the behavior of SWIG's std_map.i.
+%extend EvidenceBase {
 public:
     unsigned int size() const {
         return (unsigned int)self->size();
@@ -82,12 +133,19 @@ public:
 }
 
 %{
-    EngineHash *engine;
-    ConfigHash *config;
-    RequiredPropertiesConfig *properties;
+    #include <string.h>
+    #include <sys/stat.h>
+
+    EngineHash *engine = NULL;
+    ConfigHash *config = NULL;
+    RequiredPropertiesConfig *properties = NULL;
+
+    // The file loaded when php.ini does not set
+    // FiftyOneDegreesHashEngine.data_file, when there is a file there.
+    #define FIFTYONE_DEGREES_DEFAULT_DATA_FILE "/usr/lib/php5/51Degrees.hash"
 
     PHP_INI_BEGIN()
-    PHP_INI_ENTRY("FiftyOneDegreesHashEngine.data_file", "/usr/lib/php5/51Degrees.hash", PHP_INI_ALL, NULL)
+    PHP_INI_ENTRY("FiftyOneDegreesHashEngine.data_file", FIFTYONE_DEGREES_DEFAULT_DATA_FILE, PHP_INI_ALL, NULL)
     PHP_INI_ENTRY("FiftyOneDegreesHashEngine.required_properties", NULL, PHP_INI_ALL, NULL)
     PHP_INI_ENTRY("FiftyOneDegreesHashEngine.performance_profile", NULL, PHP_INI_ALL, NULL)
     PHP_INI_ENTRY("FiftyOneDegreesHashEngine.drift", "0", PHP_INI_ALL, NULL)
@@ -188,11 +246,43 @@ EngineHash *engine;
     else {
         properties = new RequiredPropertiesConfig();
     }
-    
-    engine = new EngineHash(
-        filePath,
-        config,
-        properties);
+
+    // PHP always starts. The engine is built only from a data file that
+    // exists, and a file or settings it cannot be built from give a warning
+    // rather than stopping PHP. With no engine, engine_get() gives null and
+    // DeviceDetectionOnPremise says which setting to set. Leaving the setting
+    // out, when there is no file at the default path, gives no warning.
+    struct stat dataFileStat;
+    bool dataFileSet = filePath != NULL && strlen(filePath) > 0;
+    if (dataFileSet && stat(filePath, &dataFileStat) != 0) {
+        if (strcmp(filePath, FIFTYONE_DEGREES_DEFAULT_DATA_FILE) != 0) {
+            php_error_docref(NULL, E_WARNING,
+                "There is no data file at '%s', which "
+                "FiftyOneDegreesHashEngine.data_file names, so no device "
+                "detection engine was built.",
+                filePath);
+        }
+    }
+    else if (dataFileSet) {
+        try {
+            engine = new EngineHash(
+                filePath,
+                config,
+                properties);
+        }
+        catch (const std::exception &e) {
+            php_error_docref(NULL, E_WARNING,
+                "No device detection engine was built from '%s', which "
+                "FiftyOneDegreesHashEngine.data_file names. %s",
+                filePath, e.what());
+        }
+        catch (...) {
+            php_error_docref(NULL, E_WARNING,
+                "No device detection engine was built from '%s', which "
+                "FiftyOneDegreesHashEngine.data_file names.",
+                filePath);
+        }
+    }
 }
 
 %mshutdown {
@@ -200,4 +290,12 @@ EngineHash *engine;
     delete engine;
     delete properties;
     delete config;
+
+    /*
+     * The settings leave with the extension. PHP removes them itself only for
+     * an extension with no shutdown function, and when a request that loaded
+     * this one with dl() ends, PHP frees their names and default values, so
+     * settings left behind are read after they are freed when PHP stops.
+     */
+    UNREGISTER_INI_ENTRIES();
 }

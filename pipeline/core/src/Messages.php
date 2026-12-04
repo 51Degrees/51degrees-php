@@ -33,12 +33,72 @@ namespace fiftyone\pipeline\core;
 class Messages
 {
     /**
+     * Written to PHP's error log, with the entry, when the Logger cannot
+     * write to its file. The placeholder is the file.
+     */
+    public const LOG_FILE_NOT_WRITTEN = "The pipeline log entry could not be written to '%s', so it is written here:";
+
+    /**
      * Error message thrown when there is no matching element in the FlowData.
      */
     public const NO_ELEMENT_DATA = "There is no element data for '%s' against this flow data. Available element data keys are: '%s'";
     public const NO_ELEMENT_DATA_NULL = "There is no element data for '%s' against this flow data.'";
+
+    /**
+     * Thrown when a configuration gives an element's builder a build
+     * parameter it has no method for. This takes the parameter, then the
+     * builder.
+     */
+    public const BUILD_PARAMETER_NOT_SUPPORTED = "The build parameter '%s' has no set or add method in the builder '%s'.";
+
+    /**
+     * Logged once when a deprecated Data Key is used. This takes the
+     * deprecated key, then the key that replaces it.
+     */
+    public const DATA_KEY_DEPRECATED = "The Data Key '%s' is deprecated and will be removed in a later release. Use '%s', which gives the same element and data.";
     public const PASS_KEY_VALUE = 'Must pass key and value';
     public const FLOW_DATA_PROCESSED = 'FlowData already processed';
+
+    /**
+     * Logged once for each kind of write when something is added to a
+     * FlowData that has finished processing. The write still takes effect.
+     * This takes what was added.
+     */
+    public const FLOW_DATA_FINISHED = '%s was added to a FlowData that has finished processing. It is kept, but a finished FlowData should not be changed. Add it before processing, or in a FlowElement.';
+
+    /**
+     * Logged once for each class and name when a property is set on
+     * ElementData once the FlowElement that writes it has finished. The
+     * value is still set. This takes the name, then the element's Data Key.
+     */
+    public const ELEMENT_DATA_FINISHED = "'%s' was set on the data for element '%s' after the FlowElement that writes it has finished processing. The value is kept, but finished data should not be changed. Set it while the FlowElement processes instead.";
+
+    /**
+     * Logged when a property of a Pipeline other than a setting, such as
+     * flowElements, is set. The Pipeline is left as it was. This takes the
+     * name of the property as a format argument.
+     */
+    public const PIPELINE_IMMUTABLE = "A Pipeline cannot be changed once it is built, so '%s' was not set. Build a new Pipeline with the FlowElements it needs instead.";
+
+    /**
+     * Logged once for each setting, such as suppressProcessExceptions, set
+     * on a Pipeline once it is built. The new value is used. This takes the
+     * name of the setting as a format argument.
+     */
+    public const PIPELINE_SETTING_CHANGED = "'%s' was set on a Pipeline after it was built. The new value is used, but give it in the settings when the Pipeline is built instead.";
+
+    /**
+     * Logged when a filter function is set on the evidence key filter a
+     * Pipeline gives, which every caller shares, so it is not set. This
+     * takes the name of the property as a format argument.
+     */
+    public const PIPELINE_FILTER_SHARED = "The Pipeline's evidence key filter is shared by every caller, so '%s' was not set on it. Filter the Evidence in your own code, or give a FlowElement the filter it needs.";
+
+    /**
+     * Thrown when a Pipeline has no element with the key asked for. This
+     * takes the key, then the Data Keys of the Pipeline's elements.
+     */
+    public const NO_ELEMENT = "There is no element for '%s' in this Pipeline. Available element keys are: '%s'";
 
     /**
      * A client-side response was asked for with a FlowData that has been
@@ -74,4 +134,25 @@ class Messages
      * and property names as format arguments.
      */
     public const PROPERTY_NOT_FOUND = "Property '%s' is not present in the FlowData against '%s' ElementData. ";
+
+    /**
+     * Logged once for each class and name when a typed getter reads a
+     * Property that is not there, or is null, which reads as the type's
+     * empty value. This takes the name, then the element's Data Key.
+     */
+    public const PROPERTY_NOT_FOUND_READ_EMPTY = "Property '%s' is not present, or is null, in the data for element '%s', so it was read as an empty value. Check the property name, or read it with get() and check for null.";
+
+    /**
+     * A typed getter was asked for a Property whose value is not a single
+     * value, such as a list. This takes the property name, then the type
+     * asked for, as format arguments.
+     */
+    public const PROPERTY_NOT_SCALAR = "The value of property '%s' is not a single value, so it cannot be read as %s.";
+
+    /**
+     * Logged once for each class and name when a typed getter reads a value
+     * that is not a single value, which reads as earlier releases read it.
+     * This takes the property name, then the type asked for.
+     */
+    public const PROPERTY_NOT_SCALAR_READ_AS_BEFORE = "The value of property '%s' is not a single value, so it was read as %s the way earlier releases read it. Read it with get() instead.";
 }

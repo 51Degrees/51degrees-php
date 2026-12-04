@@ -168,16 +168,24 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
     New-Item -ItemType Directory -Path $project | Out-Null
 
     # Only the examples and the tests of the release, never its src folder.
-    $parts = @('examples', 'tests') | Where-Object {
-        git -C $repoRoot cat-file -e "${tag}:$path/$_" 2>$null
-        $LASTEXITCODE -eq 0
+    # Each is archived from its own subtree. A package may mark examples and
+    # tests export-ignore so they stay out of the archive Composer installs,
+    # as device detection does, and git archive drops an export-ignore path.
+    # Archiving the subtree reads the attributes of that subtree, not the
+    # package root, so the examples and tests come through for the check,
+    # which takes them from the tag rather than from the published archive.
+    foreach ($part in 'examples', 'tests') {
+        git -C $repoRoot cat-file -e "${tag}:$path/$part" 2>$null
+        if ($LASTEXITCODE -ne 0) { continue }
+        $archive = Join-Path $WorkFolder "$name-$part.tar"
+        git -C $repoRoot archive --format=tar --output=$archive "${tag}:$path/$part"
+        Assert-Success "Taking the $part from $tag"
+        $into = Join-Path $project $part
+        New-Item -ItemType Directory -Path $into | Out-Null
+        tar -xf $archive -C $into
+        Assert-Success "Unpacking the $part of $tag"
+        Remove-Item $archive
     }
-    $archive = Join-Path $WorkFolder "$name.tar"
-    git -C $repoRoot archive --format=tar --output=$archive "${tag}:$path" @parts
-    Assert-Success "Taking the examples and tests from $tag"
-    tar -xf $archive -C $project
-    Assert-Success "Unpacking the examples and tests of $tag"
-    Remove-Item $archive
 
     # A composer.json with the released versions and no repositories, so
     # Composer takes every 51Degrees package from Packagist. autoload-dev is

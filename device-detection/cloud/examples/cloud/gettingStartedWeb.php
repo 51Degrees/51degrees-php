@@ -25,7 +25,15 @@
 /**
  * @example cloud/gettingStartedWeb.php
  *
- * @include{doc} example-getting-started-web.txt
+ * This example shows how to use the 51Degrees Cloud Service in a web page to
+ * find out about the device from its User-Agent and User-Agent Client Hint
+ * HTTP header values.
+ *
+ * You will learn:
+ * 1. How to pass the evidence in a web request to the Pipeline
+ * 2. How to set the response headers the Pipeline needs, such as Accept-CH
+ *    for User-Agent Client Hints
+ * 3. How to read the results on the server and in client-side JavaScript
  * 
  * This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-php/blob/main/device-detection/cloud/examples/cloud/gettingStartedWeb.php). 
  * 

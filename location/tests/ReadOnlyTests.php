@@ -30,11 +30,12 @@ use fiftyone\pipeline\geolocation\GeoLocationPipelineBuilder;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The ElementData of GeoLocationCloud is read only once it has finished.
+ * A write to the ElementData of GeoLocationCloud once it has finished
+ * is kept, with a warning.
  */
 class ReadOnlyTests extends TestCase
 {
-    public function testGeoLocationCloudElementDataIsReadOnlyOnceProcessed(): void
+    public function testGeoLocationCloudElementDataKeepsAWriteOnceProcessed(): void
     {
         $client = new class extends HttpClient {
             public function makeCloudRequest(string $type, string $url, ?string $content, ?string $originHeader): string
@@ -59,7 +60,7 @@ class ReadOnlyTests extends TestCase
         $flowData->evidence->set('query.51D_Pos_longitude', '-0.9');
         $flowData->process();
 
-        $this->expectExceptionMessage('has finished processing');
         $flowData->location->probe = 1;
+        $this->assertSame(1, $flowData->location->probe);
     }
 }

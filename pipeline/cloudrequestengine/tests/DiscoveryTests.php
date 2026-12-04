@@ -30,6 +30,7 @@ use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
 use fiftyone\pipeline\cloudrequestengine\Constants;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\LicenseKey;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\PipelineBuilder;
 use PHPUnit\Framework\TestCase;
@@ -37,10 +38,11 @@ use PHPUnit\Framework\TestCase;
 /**
  * The Start-up activity section of the cloud request engine specification.
  * The engine asks the cloud service for its accessible properties and its
- * accepted Evidence keys when it is built. A 4xx answer fails the build,
- * and any other failure logs a warning, completes the build and is tried
- * again on first use. An engine can instead be built from a copy of the
- * discovery results an earlier build gave, and then asks nothing.
+ * accepted Evidence keys when it is built. A 4xx answer other than 429
+ * fails the build, and any other failure logs a warning, completes the
+ * build and is tried again on first use. An engine can instead be built
+ * from a copy of the discovery results an earlier build gave, and then
+ * asks nothing.
  */
 class DiscoveryTests extends TestCase
 {
@@ -105,6 +107,61 @@ class DiscoveryTests extends TestCase
                     $this->assertSame("refused {$status}", $e->getMessage());
                 }
             }
+        }
+    }
+
+    /**
+     * A 429 answer to either discovery request says the service is limiting
+     * requests for now (RFC 6585 section 4), so the build completes with a
+     * warning that shows only the last characters of the resource key, and
+     * the engine asks again on first use. A 403 still fails the build.
+     */
+    public function testA429AnswerAtBuildIsTriedAgainOnFirstUse(): void
+    {
+        foreach (['properties', 'keys'] as $kind) {
+            $url = 'https://cloud.51degrees.com/api/v4/accessibleProperties?resource=' .
+                self::RESOURCE_KEY;
+            $this->failures = [$kind => new CloudRequestException(
+                "Cloud service at '{$url}' returned status code '429' with content busy",
+                429
+            )];
+            $this->requests = [];
+            $engine = $this->engine();
+            $this->assertSame(['properties', 'keys'], $this->kinds(), $kind);
+
+            $logger = self::memoryLogger();
+            $pipeline = (new PipelineBuilder([
+                'addJavaScriptBuilder' => false,
+                'useSetHeaderProperties' => false,
+            ]))->addLogger($logger)->add($engine)->build();
+            $warnings = array_values(array_filter(
+                $logger->entries,
+                static fn (array $entry): bool => $entry['level'] === 'warning'
+            ));
+            $this->assertCount(1, $warnings, $kind);
+            $message = $warnings[0]['message'];
+            $this->assertStringContainsString("'429'", $message, $kind);
+            $this->assertStringNotContainsString(self::RESOURCE_KEY, $message, $kind);
+            $this->assertStringContainsString(LicenseKey::mask(self::RESOURCE_KEY), $message, $kind);
+
+            // The limit has passed, so first use asks again.
+            $this->failures = [];
+            $this->requests = [];
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('query.User-Agent', 'iPhone');
+            $flowData->process();
+
+            $this->assertSame([$kind, 'data'], $this->kinds(), $kind);
+            $this->assertArrayNotHasKey($engine->dataKey, $flowData->errors, $kind);
+            $this->assertNotNull($engine->getDiscoveryResults(), $kind);
+        }
+
+        $this->failures = ['properties' => new CloudRequestException('refused', 403)];
+        try {
+            $this->engine();
+            $this->fail('A 403 answer did not fail the build.');
+        } catch (CloudRequestException $e) {
+            $this->assertSame(403, $e->httpStatusCode);
         }
     }
 

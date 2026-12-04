@@ -50,9 +50,9 @@ namespace fiftyone\pipeline\core;
 class Pipeline
 {
     /**
-     * The properties that __get gives as copies, so that the Pipeline
-     * cannot be changed once it is built. __set refuses every property the
-     * Pipeline declares.
+     * The properties that __get gives as copies, so that the Pipeline's
+     * elements cannot be changed once it is built. __set leaves every
+     * property the Pipeline declares as it is, apart from the settings.
      */
     private const READABLE = [
         'flowElements',
@@ -174,6 +174,13 @@ class Pipeline
     private ?bool $acceptsRequestLine = null;
 
     /**
+     * What logOnce has already logged a message about.
+     *
+     * @var array<string, bool>
+     */
+    private array $loggedOnce = [];
+
+    /**
      * The Evidence the Pipeline accepts, which getEvidenceKeyFilter gives.
      * It is always needed and the elements it asks do not change once the
      * Pipeline is built, so the constructor builds it once. It holds no
@@ -222,7 +229,7 @@ class Pipeline
             $flowElement->onRegistration($this);
         }
 
-        $this->evidenceKeyFilter = new PipelineEvidenceKeyFilter($this->flowElements);
+        $this->evidenceKeyFilter = new PipelineEvidenceKeyFilter($this->flowElements, $this);
     }
 
     /**
@@ -262,8 +269,10 @@ class Pipeline
      * empty read it. The element lists always are, and so is
      * propertyDatabase, which __get builds when it is first read. A setting
      * is there unless it is null.
+     *
+     * @return bool
      */
-    public function __isset(string $name): bool
+    public function __isset(string $name)
     {
         if (in_array($name, self::SETTINGS, true)) {
             return isset($this->{$name});
@@ -273,26 +282,64 @@ class Pipeline
     }
 
     /**
-     * Refuses to set any property the Pipeline declares, because a Pipeline
-     * cannot be changed once it is built. A setting is given when the
-     * Pipeline is built instead. Any other property is set.
+     * A setting set once the Pipeline is built takes the new value, with a
+     * warning logged once for each setting, so code that sets
+     * suppressProcessExceptions or the logger this way keeps working. A
+     * setting is better given when the Pipeline is built.
+     *
+     * Any other property the Pipeline declares, such as flowElements, is
+     * left as it is, because the Pipeline's elements cannot change once it
+     * is built, and a warning is logged. Any property the Pipeline does not
+     * declare is set.
      *
      * @param mixed $value
-     * @throws \Exception
+     * @return void
      */
-    public function __set(string $name, $value): void
+    public function __set(string $name, $value)
     {
         if (in_array($name, self::SETTINGS, true)) {
-            throw new \Exception(
-                sprintf(Messages::PIPELINE_SETTING_IMMUTABLE, $name)
-            );
+            $this->changeSetting($name, $value);
+
+            return;
         }
 
         if (property_exists(self::class, $name)) {
-            throw new \Exception(sprintf(Messages::PIPELINE_IMMUTABLE, $name));
+            $this->log('warning', sprintf(Messages::PIPELINE_IMMUTABLE, $name));
+
+            return;
         }
 
         $this->{$name} = $value;
+    }
+
+    /**
+     * Sets a setting once the Pipeline is built, logging a warning the
+     * first time each is set. The warning goes to the logger in use before
+     * the change, so a new logger does not hide it.
+     *
+     * @param mixed $value
+     */
+    private function changeSetting(string $name, $value): void
+    {
+        $this->logOnce(
+            'warning',
+            'setting ' . $name,
+            sprintf(Messages::PIPELINE_SETTING_CHANGED, $name)
+        );
+
+        switch ($name) {
+            case 'logger':
+                $this->logger = $value ?? new Logger(null);
+                break;
+            case 'suppressProcessExceptions':
+                $this->suppressProcessExceptions = (bool) $value;
+                break;
+            case 'autoCloseElements':
+                $this->autoCloseElements = (bool) $value;
+                break;
+            default:
+                $this->{$name} = $value;
+        }
     }
 
     /**
@@ -342,6 +389,24 @@ class Pipeline
     public function log(string $level, string $message): void
     {
         $this->logger->log($level, $message);
+    }
+
+    /**
+     * Logs a message the first time it is given for what it is about, and
+     * not again for the life of the Pipeline, for a warning that would
+     * otherwise repeat on every request.
+     *
+     * @param string $about what the message is about, such as a setting's
+     *   name, which decides whether it has been logged
+     */
+    public function logOnce(string $level, string $about, string $message): void
+    {
+        if (isset($this->loggedOnce[$about])) {
+            return;
+        }
+
+        $this->loggedOnce[$about] = true;
+        $this->log($level, $message);
     }
 
     /**

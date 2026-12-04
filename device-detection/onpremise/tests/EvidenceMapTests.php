@@ -27,8 +27,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The map methods of the extension's evidence class. They are defined on
- * EvidenceDeviceDetectionSwig itself (see hash-php.i), because the ones
- * inherited from the map class work on the wrong memory.
+ * EvidenceBaseSwig, which every evidence class extends (see hash-php.i), in
+ * place of the ones inherited from the map class.
  */
 class EvidenceMapTests extends TestCase
 {

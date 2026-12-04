@@ -58,7 +58,99 @@ IPI_RETURN_COPY(WeightedValue< bool >)
 IPI_RETURN_COPY(WeightedValue< int >)
 IPI_RETURN_COPY(WeightedValue< double >)
 
+/*
+ * A collection's configuration, from a getter such as getStrings, is part of
+ * the configuration it comes from, and a change made through it changes that
+ * configuration. So the returned object holds the configuration, which PHP
+ * then frees only after the returned object, as in
+ * (new FiftyOneDegreesIpiConfigIpiSwig())->getStrings()->getCapacity().
+ * The configuration is held in the returned object's own property table,
+ * under a protected name, as the class takes no properties from PHP code.
+ */
+%{
+    static void ipi_hold_owner(zval *result, zval *owner) {
+        if (Z_TYPE_P(result) != IS_OBJECT || Z_TYPE_P(owner) != IS_OBJECT) {
+            return;
+        }
+        HashTable *properties = Z_OBJPROP_P(result);
+        Z_ADDREF_P(owner);
+        zend_hash_str_update(properties, "\0*\0owner", sizeof("\0*\0owner") - 1,
+            owner);
+    }
+%}
+%typemap(out, phptype="SWIGTYPE") const CollectionConfig & {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  ipi_hold_owner($result, ZEND_THIS);
+}
+
+/*
+ * The engine's metadata and list of evidence keys are part of the engine, so
+ * each holds the engine in the same way, as in
+ * (new FiftyOneDegreesIpiEngineIpiSwig(...))->getKeys()->size().
+ */
+%typemap(out, phptype="?SWIGTYPE") MetaData *getMetaData,
+    std::vector<std::string> *getKeys {
+  SWIG_SetPointerZval($result, (void *)$1, $1_descriptor, 0);
+  ipi_hold_owner($result, ZEND_THIS);
+}
+
+/*
+ * A null file name or address would reach the C library as a null string.
+ * Each throws a TypeError instead.
+ */
+%typemap(check) const char *fileName {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The file name must be a string, not null.");
+  }
+}
+%typemap(check) const char *ipAddressString {
+  if ($1 == NULL) {
+    SWIG_exception(SWIG_TypeError, "The IP address must be a string, not null.");
+  }
+}
+
 %include "cxx/src/ipi/ipi.i"
+
+/*
+ * The evidence classes inherit their map methods from std::map, but SWIG's
+ * PHP wrapper hands those methods the stored pointer without converting it
+ * to the map, which sits after EvidenceBase's vtable pointer. These
+ * definitions take the pointer as an EvidenceBase, where every evidence
+ * class starts, so each method reaches the map, and replace the inherited
+ * methods of the same names with the behavior of SWIG's std_map.i.
+ */
+%extend EvidenceBase {
+public:
+    unsigned int size() const {
+        return (unsigned int)self->size();
+    }
+    void clear() {
+        self->clear();
+    }
+    const std::string& get(const std::string& key) throw (std::out_of_range) {
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        return i->second;
+    }
+    void set(const std::string& key, const std::string& value) {
+        (*self)[key] = value;
+    }
+    void del(const std::string& key) throw (std::out_of_range) {
+        std::map<std::string, std::string>::iterator i = self->find(key);
+        if (i == self->end()) {
+            throw std::out_of_range("key not found");
+        }
+        self->erase(i);
+    }
+    bool has_key(const std::string& key) {
+        return self->find(key) != self->end();
+    }
+    bool is_empty() const {
+        return self->empty();
+    }
+}
 
 /*
  * Class names.

@@ -37,6 +37,12 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
 {
     public const testEndPoint = 'http://testEndPoint/';
     public const testEnvVarEndPoint = 'http://testEnvVarEndPoint/';
+    public const testOldEnvVarEndPoint = 'http://testOldEnvVarEndPoint/';
+
+    // The deprecated environment variable for the endpoint, written out
+    // so that a test of what the engine reads does not depend on the
+    // constant that holds the name.
+    private const oldEndPointVariable = 'FOD_CLOUD_API_URL';
 
     /**
      * The end point variable's value before the test, or false when it was
@@ -45,6 +51,14 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
      * @var string|false
      */
     private $endPointVariable = false;
+
+    /**
+     * The deprecated end point variable's value before the test, or false
+     * when it was not set.
+     *
+     * @var string|false
+     */
+    private $oldEndPointVariableValue = false;
 
     /**
      * Test the explicit setting of cloudEndPoint via constructor take
@@ -231,6 +245,126 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
     public function testEndPointConstantNamesTheVariable()
     {
         $this->assertSame('_51DEGREES_CLOUD_ENDPOINT', Constants::CLOUD_ENDPOINT_VARIABLE);
+    }
+
+    /**
+     * The deprecated variable is read when the new one is not set, or is
+     * blank, and the new one wins when both are set.
+     */
+    public function testOldEndPointVariableIsReadOnlyWhenTheNewOneIsBlank()
+    {
+        $cases = [
+            'new one unset' => [null, self::testOldEnvVarEndPoint],
+            'new one empty' => ['', self::testOldEnvVarEndPoint],
+            'new one only white space' => [' ', self::testOldEnvVarEndPoint],
+            'both set' => [self::testEnvVarEndPoint, self::testEnvVarEndPoint],
+        ];
+        foreach ($cases as $name => [$new, $expected]) {
+            $this->assertTrue(putenv($new === null
+                ? Constants::CLOUD_ENDPOINT_VARIABLE
+                : Constants::CLOUD_ENDPOINT_VARIABLE . '=' . $new));
+            $this->assertTrue(putenv(self::oldEndPointVariable . '=' . self::testOldEnvVarEndPoint));
+
+            $engine = new CloudRequestEngine([
+                'resourceKey' => CloudRequestEngineTests::resourceKey,
+                'httpClient' => $this->mockHttp()
+            ]);
+
+            $this->assertSame($expected, $engine->baseURL, $name);
+        }
+
+        $this->assertTrue(putenv(Constants::CLOUD_ENDPOINT_VARIABLE));
+        $this->assertTrue(putenv(self::oldEndPointVariable));
+        $engine = new CloudRequestEngine([
+            'resourceKey' => CloudRequestEngineTests::resourceKey,
+            'httpClient' => $this->mockHttp()
+        ]);
+        $this->assertSame(Constants::BASE_URL_DEFAULT, $engine->baseURL);
+    }
+
+    /**
+     * The constants that held the deprecated name and its message are kept
+     * under their names, so code that names them still runs.
+     */
+    public function testOldEndPointConstantsAreKept()
+    {
+        $this->assertSame(self::oldEndPointVariable, Constants::FOD_CLOUD_API_URL);
+        $this->assertIsString(Constants::MESSAGE_ENDPOINT_VARIABLE_DEPRECATED);
+
+        $comment = (string) (new \ReflectionClassConstant(
+            Constants::class,
+            'FOD_CLOUD_API_URL'
+        ))->getDocComment();
+        $this->assertStringContainsString('@deprecated', $comment);
+        $this->assertStringContainsString('CLOUD_ENDPOINT_VARIABLE', $comment);
+    }
+
+    /**
+     * An engine that took its end point from the deprecated variable says
+     * so once, as a warning naming the variable that replaces it, through
+     * the logger of the pipeline it is added to.
+     */
+    public function testOldEndPointVariableIsLoggedOnce()
+    {
+        $this->assertTrue(putenv(self::oldEndPointVariable . '=' . self::testOldEnvVarEndPoint));
+
+        $engine = new CloudRequestEngine([
+            'resourceKey' => CloudRequestEngineTests::resourceKey,
+            'httpClient' => $this->mockHttp()
+        ]);
+        $logger = self::memoryLogger();
+        (new PipelineBuilder())->add($engine)->addLogger($logger)->build();
+        (new PipelineBuilder())->add($engine)->addLogger($logger)->build();
+
+        $this->assertSame(['warning'], $logger->levels);
+        $this->assertStringContainsString(self::oldEndPointVariable, $logger->messages[0]);
+        $this->assertStringContainsString('deprecated', $logger->messages[0]);
+        $this->assertStringContainsString(Constants::CLOUD_ENDPOINT_VARIABLE, $logger->messages[0]);
+    }
+
+    /**
+     * Nothing is logged about the deprecated variable when the end point
+     * did not come from it.
+     *
+     * @dataProvider provider_testOldEndPointVariableNotLogged
+     */
+    #[DataProvider('provider_testOldEndPointVariableNotLogged')]
+    public function testOldEndPointVariableNotLogged(?string $new, ?string $old, ?string $setting)
+    {
+        if ($new !== null) {
+            $this->assertTrue(putenv(Constants::CLOUD_ENDPOINT_VARIABLE . '=' . $new));
+        }
+        if ($old !== null) {
+            $this->assertTrue(putenv(self::oldEndPointVariable . '=' . $old));
+        }
+        $settings = [
+            'resourceKey' => CloudRequestEngineTests::resourceKey,
+            'httpClient' => $this->mockHttp()
+        ];
+        if ($setting !== null) {
+            $settings['cloudEndPoint'] = $setting;
+        }
+
+        $logger = self::memoryLogger();
+        (new PipelineBuilder())
+            ->add(new CloudRequestEngine($settings))
+            ->addLogger($logger)
+            ->build();
+
+        $this->assertSame([], $logger->messages);
+    }
+
+    // Data Provider for testOldEndPointVariableNotLogged, each case being
+    // the new variable, the old variable and the cloudEndPoint setting,
+    // with null for one that is not set.
+    public static function provider_testOldEndPointVariableNotLogged()
+    {
+        return [
+            'both variables set' => [self::testEnvVarEndPoint, self::testOldEnvVarEndPoint, null],
+            'only the new variable set' => [self::testEnvVarEndPoint, null, null],
+            'neither variable set' => [null, null, null],
+            'the old variable set beside the setting' => [null, self::testOldEnvVarEndPoint, self::testEndPoint],
+        ];
     }
 
     /**
@@ -782,6 +916,8 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
     {
         $this->endPointVariable = getenv(Constants::CLOUD_ENDPOINT_VARIABLE);
         $this->assertTrue(putenv(Constants::CLOUD_ENDPOINT_VARIABLE));
+        $this->oldEndPointVariableValue = getenv(self::oldEndPointVariable);
+        $this->assertTrue(putenv(self::oldEndPointVariable));
     }
 
     /**
@@ -798,6 +934,11 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
             $this->endPointVariable === false
                 ? Constants::CLOUD_ENDPOINT_VARIABLE
                 : Constants::CLOUD_ENDPOINT_VARIABLE . '=' . $this->endPointVariable
+        ));
+        $this->assertTrue(putenv(
+            $this->oldEndPointVariableValue === false
+                ? self::oldEndPointVariable
+                : self::oldEndPointVariable . '=' . $this->oldEndPointVariableValue
         ));
     }
 

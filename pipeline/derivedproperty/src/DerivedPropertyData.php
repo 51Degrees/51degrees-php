@@ -54,10 +54,8 @@ class DerivedPropertyData extends ElementDataDictionary
 
     /**
      * Sets the value of a derived property. Only the derived property
-     * elements write the data, while they process, so this throws once
-     * they have finished.
-     *
-     * @throws \Exception once the elements that write the data have finished
+     * elements are meant to write the data, while they process, so a value
+     * set once they have finished is kept with a warning.
      */
     public function setValue(string $name, AspectPropertyValue $value): void
     {

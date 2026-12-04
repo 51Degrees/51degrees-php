@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\did\tests;
 
+use ArgumentCountError;
 use DateTimeImmutable;
 use DateTimeZone;
 use fiftyone\pipeline\did\CloudException;
@@ -34,9 +35,13 @@ use fiftyone\pipeline\did\FactorOutcome;
 use fiftyone\pipeline\did\FodId;
 use fiftyone\pipeline\did\FodIdLayout;
 use fiftyone\pipeline\did\FodIdParseStatus;
+use fiftyone\pipeline\did\HumanConfidence;
 use fiftyone\pipeline\did\NotSupportedException;
+use fiftyone\pipeline\did\RedeemResult;
+use fiftyone\pipeline\did\RedeemStatus;
 use fiftyone\pipeline\did\SignatureCheck;
 use fiftyone\pipeline\did\SignatureOutcome;
+use fiftyone\pipeline\did\VerifyResponse;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -44,6 +49,7 @@ use RuntimeException;
 use SwanCommunity\Owid\Crypto;
 use SwanCommunity\Owid\ParseStatus;
 use SwanCommunity\Owid\Version;
+use Throwable;
 
 /**
  * Unit tests for {@see DidClient} with an injected transport, no network.
@@ -61,6 +67,7 @@ class DidClientTest extends TestCase
      * constants.
      */
     private const NEW_VARIABLE = '_51DEGREES_CLOUD_ENDPOINT';
+    private const OLD_VARIABLE = 'FOD_CLOUD_API_URL';
 
     /** The message the cloud sends for a value that does not parse. */
     private const NOT_A_51DID =
@@ -351,6 +358,50 @@ class DidClientTest extends TestCase
     {
         $logged = $this->withEndpointVariables(
             'https://other.example/api/v4',
+            null,
+            function (): void {
+                $this->assertSame(
+                    'https://other.example/api/v4/',
+                    (new DidClient(self::RESOURCE))->getEndpoint()
+                );
+            }
+        );
+        $this->assertSame([], $logged);
+    }
+
+    public function testEndpointReadsOldVariableWhenNewOneIsUnset(): void
+    {
+        $this->withEndpointVariables(
+            null,
+            'https://old.example/api/v4',
+            function (): void {
+                $this->assertSame(
+                    'https://old.example/api/v4/',
+                    (new DidClient(self::RESOURCE))->getEndpoint()
+                );
+            }
+        );
+    }
+
+    public function testEndpointReadsOldVariableWhenNewOneIsEmpty(): void
+    {
+        $this->withEndpointVariables(
+            '',
+            'https://old.example/api/v4',
+            function (): void {
+                $this->assertSame(
+                    'https://old.example/api/v4/',
+                    (new DidClient(self::RESOURCE))->getEndpoint()
+                );
+            }
+        );
+    }
+
+    public function testEndpointReadsNewVariableWhenBothAreSet(): void
+    {
+        $logged = $this->withEndpointVariables(
+            'https://other.example/api/v4',
+            'https://old.example/api/v4',
             function (): void {
                 $this->assertSame(
                     'https://other.example/api/v4/',
@@ -365,6 +416,7 @@ class DidClientTest extends TestCase
     {
         $logged = $this->withEndpointVariables(
             null,
+            null,
             function (): void {
                 $this->assertSame(
                     DidClient::DEFAULT_ENDPOINT,
@@ -375,17 +427,53 @@ class DidClientTest extends TestCase
         $this->assertSame([], $logged);
     }
 
-    public function testEndpointConstantNamesTheVariable(): void
+    public function testEndpointArgumentIsUsedBeforeTheOldVariable(): void
     {
+        $logged = $this->withEndpointVariables(
+            null,
+            'https://old.example/api/v4',
+            function (): void {
+                $client = new DidClient(self::RESOURCE, null, self::ENDPOINT);
+                $this->assertSame(self::ENDPOINT, $client->getEndpoint());
+            }
+        );
+        $this->assertSame([], $logged);
+    }
+
+    public function testOldVariableInUseIsLoggedOnce(): void
+    {
+        $logged = $this->withEndpointVariables(
+            null,
+            'https://old.example/api/v4',
+            function (): void {
+                new DidClient(self::RESOURCE);
+                new DidClient(self::RESOURCE);
+            }
+        );
+        $this->assertCount(1, $logged);
+        $this->assertStringContainsString(self::OLD_VARIABLE, $logged[0]);
+        $this->assertStringContainsString('deprecated', $logged[0]);
+        $this->assertStringContainsString(self::NEW_VARIABLE, $logged[0]);
+    }
+
+    public function testEndpointConstantsKeepTheirNamesAndValues(): void
+    {
+        $this->assertSame(self::OLD_VARIABLE, DidClient::ENDPOINT_VARIABLE);
         $this->assertSame(
             self::NEW_VARIABLE,
             DidClient::CLOUD_ENDPOINT_VARIABLE
         );
+
+        $comment = (string) (new ReflectionClass(DidClient::class))
+            ->getReflectionConstant('ENDPOINT_VARIABLE')
+            ->getDocComment();
+        $this->assertStringContainsString('@deprecated', $comment);
+        $this->assertStringContainsString('CLOUD_ENDPOINT_VARIABLE', $comment);
     }
 
     /**
-     * Runs the action with the endpoint variable set as given, or not set
-     * when null.
+     * Runs the action with the two endpoint variables set as given, null
+     * for one that is not set, and with the old variable not yet reported.
      * Returns the lines written to the PHP error log meanwhile, and puts
      * the environment and the log back as they were.
      *
@@ -393,13 +481,19 @@ class DidClientTest extends TestCase
      */
     private function withEndpointVariables(
         ?string $new,
+        ?string $old,
         callable $action
     ): array {
-        $given = [self::NEW_VARIABLE => $new];
+        $given = [self::NEW_VARIABLE => $new, self::OLD_VARIABLE => $old];
         $previous = [];
         foreach ($given as $name => $value) {
             $previous[$name] = getenv($name);
             putenv($value === null ? $name : $name . '=' . $value);
+        }
+        $class = new ReflectionClass(DidClient::class);
+        if ($class->hasProperty('oldEndpointVariableReported')) {
+            $class->getProperty('oldEndpointVariableReported')
+                ->setValue(null, false);
         }
         $log = (string) tempnam(sys_get_temp_dir(), 'did');
         ini_set('error_log', $log);
@@ -1550,7 +1644,7 @@ class DidClientTest extends TestCase
             'secondsSinceVerified' => 2,
         ]);
         $fodId = $this->signedAt(self::at(self::T0), $this->keyA);
-        $this->client()->redeem($fodId, 'SEALED', 'CHALLENGE');
+        $this->client()->redeem($fodId, 'SEALED', 'TRANSACTION');
         $request = $this->lastRequest();
         $this->assertSame('POST', $request['method']);
         // The bare path. The cloud's POST route takes the resource key from
@@ -1563,14 +1657,154 @@ class DidClientTest extends TestCase
         $this->assertSame([
             'resource' => self::RESOURCE,
             '51did' => $fodId->asBase64Url(),
+            'sealedResult' => 'SEALED',
             'result' => 'SEALED',
-            'challenge' => 'CHALLENGE',
+            'transaction' => 'TRANSACTION',
+            'challenge' => 'TRANSACTION',
             'license' => self::LICENCE,
         ], $form);
         $this->assertContains(
             'Content-Type: application/x-www-form-urlencoded',
             $request['headers']
         );
+    }
+
+    /**
+     * A client built with the arguments given by name, and the test's
+     * endpoint, transport and clock.
+     *
+     * @param array<string, string|null> $arguments
+     */
+    private function clientNamed(array $arguments): DidClient
+    {
+        return new DidClient(self::RESOURCE, ...array_merge($arguments, [
+            'endpoint' => self::ENDPOINT,
+            'transport' => function (
+                string $method,
+                string $url,
+                array $headers,
+                string $body
+            ): array {
+                $this->requests[] = compact('method', 'url', 'headers', 'body');
+                if ($this->responses === []) {
+                    throw new RuntimeException("No response queued for {$url}.");
+                }
+                return array_shift($this->responses);
+            },
+            'clock' => fn (): int => $this->now,
+        ]));
+    }
+
+    /**
+     * The License Key given by name as licenseKey is held and sent with
+     * redeem as `license`.
+     */
+    public function testTheLicenseKeyIsGivenByNameAsLicenseKey(): void
+    {
+        $client = $this->clientNamed(['licenseKey' => self::LICENCE]);
+        $this->assertTrue($client->hasLicenseKey());
+        $this->queueJson(200, ['context' => 'unreadable']);
+        $client->redeem($this->someId(), 'SEALED', 'TRANSACTION');
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame(self::LICENCE, $form['license'] ?? null);
+    }
+
+    /**
+     * The deprecated name licenceKey still gives the License Key, which
+     * is held and sent with redeem as `license`, and the deprecated
+     * hasLicenceKey() still answers.
+     */
+    public function testTheDeprecatedNameLicenceKeyStillGivesTheLicenseKey(): void
+    {
+        $client = null;
+        $this->assertSame(
+            ['The licenceKey parameter of DidClient::__construct() is '
+                . 'obsolete. Use licenseKey.'],
+            self::deprecations(function () use (&$client): void {
+                $client = $this->clientNamed(['licenceKey' => self::LICENCE]);
+            })
+        );
+        $this->assertTrue($client->hasLicenseKey());
+        $this->assertSame(
+            ['DidClient::hasLicenceKey() is obsolete. Use hasLicenseKey().'],
+            self::deprecations(function () use ($client): void {
+                $this->assertTrue($client->hasLicenceKey());
+            })
+        );
+        $this->queueJson(200, ['context' => 'unreadable']);
+        $client->redeem($this->someId(), 'SEALED', 'TRANSACTION');
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame(self::LICENCE, $form['license'] ?? null);
+    }
+
+    public function testHasLicenceKeyAnswersAsHasLicenseKey(): void
+    {
+        $this->assertTrue($this->client()->hasLicenseKey());
+        $this->assertFalse($this->client(null)->hasLicenseKey());
+        $this->assertFalse($this->client('')->hasLicenseKey());
+        $this->assertCount(2, self::deprecations(function (): void {
+            $this->assertTrue($this->client()->hasLicenceKey());
+            $this->assertFalse($this->client(null)->hasLicenceKey());
+        }));
+    }
+
+    /**
+     * Neither the resource key nor the License Key appears in the message
+     * when the cloud cannot be reached, or in a message or body that
+     * carries the cloud's answer.
+     */
+    public function testTheKeysAreHiddenInMessages(): void
+    {
+        $unreachable = new DidClient(
+            self::RESOURCE,
+            self::LICENCE,
+            self::ENDPOINT,
+            static function (string $method, string $url): array {
+                throw new RuntimeException(
+                    "No response from {$url}. Failed to open {$url}."
+                );
+            }
+        );
+        try {
+            $unreachable->publicKeys();
+            $this->fail('Expected a RuntimeException.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getMessage()
+            );
+            $this->assertStringContainsString(
+                'id/key/(hidden)',
+                $exception->getMessage()
+            );
+        }
+
+        $this->queue(400, json_encode([
+            'errors' => ["'" . self::RESOURCE . "' could not be read."],
+        ]));
+        try {
+            $this->client()->publicKeys();
+            $this->fail('Expected a CloudException.');
+        } catch (CloudException $exception) {
+            $this->assertSame(400, $exception->getStatusCode());
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getMessage()
+            );
+            $this->assertStringNotContainsString(
+                self::RESOURCE,
+                $exception->getBody()
+            );
+        }
+    }
+
+    public function testALicenseKeyGivenUnderBothNamesIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->clientNamed([
+            'licenseKey' => self::LICENCE,
+            'licenceKey' => self::LICENCE,
+        ]);
     }
 
     public function testRedeemOmitsLicenceWhenNoneGiven(): void
@@ -1580,7 +1814,8 @@ class DidClientTest extends TestCase
         parse_str($this->lastRequest()['body'], $form);
         $this->assertArrayNotHasKey('license', $form);
         $this->assertSame(
-            ['resource', '51did', 'result', 'challenge'],
+            ['resource', '51did', 'sealedResult', 'result', 'transaction',
+                'challenge'],
             array_keys($form)
         );
     }
@@ -1920,6 +2155,27 @@ class DidClientTest extends TestCase
         }
     }
 
+    public function testRedeem404NamesTheEndpointWithoutKeys(): void
+    {
+        $this->queue(404, '');
+        try {
+            $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->fail('Expected a NotSupportedException.');
+        } catch (NotSupportedException $exception) {
+            $message = $exception->getMessage();
+            $this->assertStringContainsString(
+                self::ENDPOINT . 'id/redeem',
+                $message
+            );
+            $this->assertStringContainsString(
+                'does not offer the creator context',
+                $message
+            );
+            $this->assertStringNotContainsString(self::RESOURCE, $message);
+            $this->assertStringNotContainsString(self::LICENCE, $message);
+        }
+    }
+
     public function testRedeemOtherStatusThrowsCloudException(): void
     {
         $this->queue(500, 'server error');
@@ -1936,6 +2192,81 @@ class DidClientTest extends TestCase
         }
     }
 
+    /**
+     * Each call the client makes, with the endpoint its errors name.
+     *
+     * @return array<string, array{string, callable(DidClient): mixed}>
+     */
+    private function everyCall(): array
+    {
+        $id = $this->someId();
+        return [
+            'key list' => [
+                self::ENDPOINT . 'id/key',
+                static fn (DidClient $client) => $client->publicKeys(),
+            ],
+            'verify' => [
+                self::ENDPOINT . 'id/verify',
+                static fn (DidClient $client) => $client->verify($id),
+            ],
+            'detailed verify' => [
+                self::ENDPOINT . 'id/verify',
+                static fn (DidClient $client) => $client->verifyDetailed($id),
+            ],
+            'redeem' => [
+                self::ENDPOINT . 'id/redeem',
+                static fn (DidClient $client) => $client->redeem(
+                    $id,
+                    'SEALEDRESULTVALUE',
+                    'TRANSACTIONVALUE'
+                ),
+            ],
+        ];
+    }
+
+    public function testARedirectIsAFailureNamingTheEndpointAndStatus(): void
+    {
+        foreach ([301, 302, 303, 307, 308] as $status) {
+            foreach ($this->everyCall() as $name => [$endpoint, $call]) {
+                $this->requests = [];
+                // A body that repeats what was sent, as a redirect page can.
+                $this->queue(
+                    $status,
+                    'Moved: ' . self::ENDPOINT . 'id/verify/' . self::RESOURCE
+                    . ' ' . self::LICENCE
+                    . ' SEALEDRESULTVALUE TRANSACTIONVALUE'
+                );
+                try {
+                    $call($this->client());
+                    $this->fail("Expected a CloudException for {$name}.");
+                } catch (CloudException $exception) {
+                    $message = $exception->getMessage();
+                    $this->assertSame($status, $exception->getStatusCode());
+                    $this->assertStringContainsString(
+                        "The endpoint {$endpoint} answered {$status}, "
+                        . 'a redirect',
+                        $message,
+                        $name
+                    );
+                    foreach ([
+                        self::RESOURCE,
+                        self::LICENCE,
+                        'SEALEDRESULTVALUE',
+                        'TRANSACTIONVALUE',
+                    ] as $secret) {
+                        $this->assertStringNotContainsString(
+                            $secret,
+                            $message,
+                            $name
+                        );
+                    }
+                    $this->assertSame('', $exception->getBody(), $name);
+                }
+                $this->assertCount(1, $this->requests, $name);
+            }
+        }
+    }
+
     public function testTransportFailurePropagatesAsRuntimeException(): void
     {
         $client = new DidClient(
@@ -1948,6 +2279,919 @@ class DidClientTest extends TestCase
         );
         $this->expectException(RuntimeException::class);
         $client->redeem($this->someId(), 'SEALED', 'C');
+    }
+
+    // ----- Sealed result, transaction, status and Human Confidence -----
+
+    /** The message the cloud adds for the obsolete `result` input. */
+    private const OBSOLETE_RESULT = 'result is obsolete. Use sealedResult.';
+
+    /** The message the cloud adds for the obsolete `challenge` input. */
+    private const OBSOLETE_CHALLENGE =
+        'challenge is obsolete. Use transaction.';
+
+    /**
+     * The reason the cloud gives in place of the Value to a call without a
+     * License Key valid for Human Confidence.
+     */
+    private const NULL_REASON = 'humanConfidence is a paid feature. You '
+        . 'need a License Key valid for Human Confidence, presented on '
+        . 'this call, to retrieve it. Visit https://51degrees.com/pricing '
+        . 'for details';
+
+    /**
+     * The specification's message where an answer that verified or redeemed
+     * a 51Did holds neither `humanConfidence` nor
+     * `humanConfidenceNullReason`.
+     */
+    private const NOT_RETURNED =
+        'No value: the remote server returned no Human Confidence Value. Check that the cloud endpoint supports Human Confidence.';
+
+    /**
+     * Recorded redeem answers, each as the cloud wrote it before `status`
+     * was added and as it writes it now, with the HTTP status. The new
+     * answers add `status`, `humanConfidence` or
+     * `humanConfidenceNullReason` on success, and `obsolete` where the call
+     * used an obsolete name, and change nothing else.
+     *
+     * @return array<string, array{int, string, string}>
+     */
+    private static function redeemAnswers(): array
+    {
+        return [
+            'success with a Value' => [
+                200,
+                '{"signature":"verified","context":"verified",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":2}',
+                '{"signature":"verified","context":"verified",'
+                    . '"humanConfidence":"High","status":"success",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":2}',
+            ],
+            'success with factors and a null reason' => [
+                200,
+                '{"signature":"verified","context":"mismatch",'
+                    . '"factors":' . json_encode(self::NINE_FACTORS) . ','
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":2}',
+                '{"signature":"verified","context":"mismatch",'
+                    . '"factors":' . json_encode(self::NINE_FACTORS) . ','
+                    . '"humanConfidenceNullReason":'
+                    . json_encode(self::NULL_REASON, JSON_UNESCAPED_SLASHES)
+                    . ',"status":"success",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":2}',
+            ],
+            'success with Absent and obsolete names' => [
+                200,
+                '{"signature":"invalid","context":"verified",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":0}',
+                '{"signature":"invalid","context":"verified",'
+                    . '"humanConfidence":"Absent","status":"success",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":0,'
+                    . '"obsolete":["' . self::OBSOLETE_RESULT . '","'
+                    . self::OBSOLETE_CHALLENGE . '"]}',
+            ],
+            'expired' => [
+                200,
+                '{"context":"expired","verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":14}',
+                '{"context":"expired","status":"expired",'
+                    . '"verifiedAt":"2026-08-07T09:15:32Z",'
+                    . '"secondsSinceVerified":14}',
+            ],
+            'replayed' => [
+                200,
+                '{"context":"replayed"}',
+                '{"context":"replayed","status":"replayed"}',
+            ],
+            'unreadable with an obsolete name' => [
+                200,
+                '{"context":"unreadable"}',
+                '{"context":"unreadable","status":"unreadable",'
+                    . '"obsolete":["' . self::OBSOLETE_RESULT . '"]}',
+            ],
+            'unconfirmed' => [
+                503,
+                '{"context":"unconfirmed"}',
+                '{"context":"unconfirmed","status":"unconfirmed"}',
+            ],
+        ];
+    }
+
+    /**
+     * Runs the call and answers the `E_USER_DEPRECATED` messages it raised,
+     * so a test can show which obsolete names were reported.
+     *
+     * @return string[]
+     */
+    private static function deprecations(callable $call): array
+    {
+        $messages = [];
+        set_error_handler(
+            static function (int $level, string $message) use (&$messages): bool {
+                if ($level !== E_USER_DEPRECATED) {
+                    return false;
+                }
+                $messages[] = $message;
+                return true;
+            }
+        );
+        try {
+            $call();
+        } finally {
+            restore_error_handler();
+        }
+        return $messages;
+    }
+
+    /**
+     * Every member a redeem answer had before `status` was added, so two
+     * answers can be compared on exactly what today's callers read.
+     *
+     * @return array<string, mixed>
+     */
+    private static function todaysMembers(RedeemResult $result): array
+    {
+        return [
+            'context' => $result->context,
+            'rawContext' => $result->rawContext,
+            'signature' => $result->signature,
+            'factors' => $result->factors,
+            'verifiedAt' => $result->verifiedAt?->format(DATE_ATOM),
+            'secondsSinceVerified' => $result->secondsSinceVerified,
+            'statusCode' => $result->statusCode,
+            'toArray' => $result->toArray(),
+        ];
+    }
+
+    public function testEveryNewRedeemAnswerReadsAsTodaysDid(): void
+    {
+        foreach (self::redeemAnswers() as $name => [$code, $today, $now]) {
+            $this->queue($code, $today);
+            $before = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->queue($code, $now);
+            $after = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame(
+                self::todaysMembers($before),
+                self::todaysMembers($after),
+                $name
+            );
+            // A service that sends no status gives the same status, read
+            // from context and the HTTP status.
+            $this->assertSame($after->status, $before->status, $name);
+            $this->assertNull($before->humanConfidence, $name);
+            // A service from before the Value sends neither field, and
+            // the client says so where the sealed result redeemed.
+            $this->assertSame(
+                $before->status === RedeemStatus::Success
+                    ? self::NOT_RETURNED
+                    : null,
+                $before->humanConfidenceNullReason,
+                $name
+            );
+            $this->assertSame($now, $after->raw, $name);
+        }
+    }
+
+    public function testRedeemReadsStatusIntoItsOwnEnumeration(): void
+    {
+        $expected = [
+            'success with a Value' => RedeemStatus::Success,
+            'success with factors and a null reason' => RedeemStatus::Success,
+            'success with Absent and obsolete names' => RedeemStatus::Success,
+            'expired' => RedeemStatus::Expired,
+            'replayed' => RedeemStatus::Replayed,
+            'unreadable with an obsolete name' => RedeemStatus::Unreadable,
+            'unconfirmed' => RedeemStatus::Unconfirmed,
+        ];
+        foreach (self::redeemAnswers() as $name => [$code, , $now]) {
+            $this->queue($code, $now);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame($expected[$name], $result->status, $name);
+        }
+    }
+
+    public function testRedeemReadsTheStatusFromContextWhenNoneIsSent(): void
+    {
+        $expected = [
+            'verified' => RedeemStatus::Success,
+            'mismatch' => RedeemStatus::Success,
+            'nocontext' => RedeemStatus::Success,
+            // Not one of the five verdicts, so it can't read as a pass.
+            'notcheckable' => RedeemStatus::Unreadable,
+            'misconfigured' => RedeemStatus::Success,
+            'invaliddate' => RedeemStatus::Success,
+            'expired' => RedeemStatus::Expired,
+            'replayed' => RedeemStatus::Replayed,
+            'unreadable' => RedeemStatus::Unreadable,
+            'unconfirmed' => RedeemStatus::Unconfirmed,
+            // "success" is a status word, never a context word.
+            'success' => RedeemStatus::Unreadable,
+            'somethingnew' => RedeemStatus::Unreadable,
+        ];
+        foreach ($expected as $context => $status) {
+            $this->queueJson(200, ['context' => $context]);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame($status, $result->status, $context);
+        }
+    }
+
+    public function testWithoutAStatusOnlyTheFiveVerdictsReadAsSuccess(): void
+    {
+        // https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#the-redemption-outcome
+        $verdicts = ['verified', 'mismatch', 'nocontext', 'misconfigured', 'invaliddate'];
+        $reasons = ['expired', 'replayed', 'unreadable', 'unconfirmed'];
+        foreach (ContextOutcome::cases() as $outcome) {
+            $word = $outcome->value;
+            $expected = in_array($word, $verdicts, true)
+                ? RedeemStatus::Success
+                : (in_array($word, $reasons, true)
+                    ? RedeemStatus::from($word)
+                    : RedeemStatus::Unreadable);
+            $this->assertSame(
+                $expected,
+                RedeemStatus::fromAnswer(null, $word),
+                $word
+            );
+        }
+        $this->assertSame(
+            RedeemStatus::Unreadable,
+            RedeemStatus::fromAnswer(null, 'notcheckable')
+        );
+    }
+
+    public function testA200WithNeitherStatusNorContextReadsNoOutcome(): void
+    {
+        // https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#a-sealed-creator-context-result
+        $bodies = [
+            'signature only' => '{"signature":"verified"}',
+            'invalid signature only' => '{"signature":"invalid"}',
+            'signature with every other member' => json_encode([
+                'signature' => 'verified',
+                'factors' => ['transport' => 'verified'],
+                'verifiedAt' => '2026-08-07T09:15:32Z',
+                'secondsSinceVerified' => 3,
+                'humanConfidence' => 'High',
+            ]),
+            'status and context not strings' => '{"signature":"verified","status":null,"context":1}',
+            'empty object' => '{}',
+            'array holding an object' => '[{"signature":"verified","context":"verified","status":"success"}]',
+            'array of words' => '["signature","verified"]',
+            'empty array' => '[]',
+            'string' => '"verified"',
+            'number' => '42',
+            'true' => 'true',
+            'null' => 'null',
+            'empty' => '',
+            'not JSON' => '<html>proxy</html>',
+        ];
+        foreach ($bodies as $name => $body) {
+            $this->queue(200, $body);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame(RedeemStatus::Unreadable, $result->status, $name);
+            $this->assertSame(ContextOutcome::Unreadable, $result->context, $name);
+            $this->assertSame(SignatureOutcome::Unknown, $result->signature, $name);
+            $this->assertNull($result->humanConfidence, $name);
+            $this->assertArrayNotHasKey('signature', $result->toArray(), $name);
+            $this->assertSame($body, $result->raw, $name);
+        }
+    }
+
+    public function testA200WithStatusOrContextReadsTheSignature(): void
+    {
+        $bodies = [
+            'context only' => ['signature' => 'verified', 'context' => 'verified'],
+            'status only' => ['signature' => 'verified', 'status' => 'success'],
+            'both' => [
+                'signature' => 'verified',
+                'context' => 'verified',
+                'status' => 'success',
+            ],
+        ];
+        foreach ($bodies as $name => $json) {
+            $this->queueJson(200, $json);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame(SignatureOutcome::Verified, $result->signature, $name);
+        }
+    }
+
+    public function testRedeemWithNoContextAndNoStatusIsUnreadable(): void
+    {
+        $this->queueJson(200, ['signature' => 'verified']);
+        $empty = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(RedeemStatus::Unreadable, $empty->status);
+
+        $this->queue(200, '<html>proxy</html>');
+        $html = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(RedeemStatus::Unreadable, $html->status);
+    }
+
+    public function testRedeem503IsUnconfirmedWhateverTheBodySays(): void
+    {
+        $bodies = [
+            'empty object' => '{}',
+            'not JSON' => '<html>busy</html>',
+            'empty' => '',
+            'success status' => json_encode([
+                'signature' => 'verified',
+                'context' => 'verified',
+                'status' => 'success',
+            ]),
+            'verdict only' => json_encode(['context' => 'verified']),
+            'other failure' => json_encode([
+                'context' => 'replayed',
+                'status' => 'replayed',
+            ]),
+            'success with every field' => json_encode([
+                'signature' => 'verified',
+                'context' => 'mismatch',
+                'status' => 'success',
+                'factors' => ['transport' => 'verified', 'asn' => 'mismatch'],
+                'verifiedAt' => '2026-08-07T09:15:32Z',
+                'secondsSinceVerified' => 3,
+                'humanConfidence' => 'High',
+                'humanConfidenceNullReason' => self::NULL_REASON,
+            ]),
+        ];
+        foreach ($bodies as $name => $body) {
+            $this->queue(503, $body);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame(RedeemStatus::Unconfirmed, $result->status, $name);
+            $this->assertSame(
+                ContextOutcome::Unconfirmed,
+                $result->context,
+                $name
+            );
+            $this->assertSame('unconfirmed', $result->rawContext, $name);
+            $this->assertSame(503, $result->statusCode, $name);
+            $this->assertSame($body, $result->raw, $name);
+            // Nothing else is read from the body of a 503.
+            $this->assertSame(
+                SignatureOutcome::Unknown,
+                $result->signature,
+                $name
+            );
+            $this->assertNull($result->factors, $name);
+            $this->assertNull($result->verifiedAt, $name);
+            $this->assertNull($result->secondsSinceVerified, $name);
+            $this->assertNull($result->humanConfidence, $name);
+            $this->assertNull($result->rawHumanConfidence, $name);
+            $this->assertNull($result->humanConfidenceNullReason, $name);
+            $this->assertSame(
+                ['context' => 'unconfirmed'],
+                $result->toArray(),
+                $name
+            );
+        }
+    }
+
+    public function testARedeemResultBuiltWithoutAStatusReadsOne(): void
+    {
+        $replayed = new RedeemResult(
+            ContextOutcome::Replayed,
+            'replayed',
+            SignatureOutcome::Unknown,
+            null,
+            null,
+            null,
+            200,
+            '{"context":"replayed"}'
+        );
+        $this->assertSame(RedeemStatus::Replayed, $replayed->status);
+        // The constructor takes its values as given, so the status comes
+        // from the context passed. Only fromResponse reads the HTTP status.
+        $busy = new RedeemResult(
+            ContextOutcome::Unconfirmed,
+            'unconfirmed',
+            SignatureOutcome::Unknown,
+            null,
+            null,
+            null,
+            503,
+            '{}'
+        );
+        $this->assertSame(RedeemStatus::Unconfirmed, $busy->status);
+    }
+
+    public function testRedeemReadsAnUnknownStatusAsUnreadable(): void
+    {
+        $this->queueJson(200, ['context' => 'verified', 'status' => 'new']);
+        $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(RedeemStatus::Unreadable, $result->status);
+    }
+
+    public function testTheStatusesAreTheWordsTheCloudWrites(): void
+    {
+        $this->assertSame(
+            ['success', 'expired', 'replayed', 'unconfirmed', 'unreadable'],
+            array_map(
+                static fn (RedeemStatus $status): string => $status->value,
+                RedeemStatus::cases()
+            )
+        );
+    }
+
+    public function testRedeemReadsTheHumanConfidenceValue(): void
+    {
+        $answers = self::redeemAnswers();
+        $this->queue(200, $answers['success with a Value'][2]);
+        $high = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(HumanConfidence::High, $high->humanConfidence);
+        $this->assertNull($high->humanConfidenceNullReason);
+
+        $this->queue(200, $answers['success with Absent and obsolete names'][2]);
+        $absent = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(HumanConfidence::Absent, $absent->humanConfidence);
+
+        $this->queue(200, $answers['success with factors and a null reason'][2]);
+        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertNull($withheld->humanConfidence);
+        $this->assertSame(
+            self::NULL_REASON,
+            $withheld->humanConfidenceNullReason
+        );
+
+        $this->queue(200, $answers['expired'][2]);
+        $expired = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertNull($expired->humanConfidence);
+        $this->assertNull($expired->humanConfidenceNullReason);
+    }
+
+    public function testEachHumanConfidenceValueIsRead(): void
+    {
+        foreach (['High', 'Medium', 'Low', 'Absent'] as $word) {
+            $this->queueJson(200, [
+                'signature' => 'verified',
+                'context' => 'verified',
+                'humanConfidence' => $word,
+                'status' => 'success',
+            ]);
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $this->assertSame(
+                HumanConfidence::from($word),
+                $result->humanConfidence
+            );
+        }
+    }
+
+    public function testAHumanConfidenceWordIsReadInAnyCaseAndAnUnknownOneIsAbsent(): void
+    {
+        $this->assertSame(HumanConfidence::Low, HumanConfidence::fromCloud('low'));
+        $this->assertSame(HumanConfidence::High, HumanConfidence::fromCloud('HIGH'));
+        $this->assertSame(
+            HumanConfidence::Absent,
+            HumanConfidence::fromCloud('Unknown')
+        );
+        $this->assertSame(HumanConfidence::Absent, HumanConfidence::fromCloud(''));
+        $this->assertNull(HumanConfidence::fromCloud(null));
+    }
+
+    public function testRedeemReadsAnUnknownHumanConfidenceWordAsAbsent(): void
+    {
+        $this->queueJson(200, [
+            'signature' => 'verified',
+            'context' => 'verified',
+            'humanConfidence' => 'VeryHigh',
+            'status' => 'success',
+        ]);
+        $unknown = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(HumanConfidence::Absent, $unknown->humanConfidence);
+        $this->assertSame('VeryHigh', $unknown->rawHumanConfidence);
+        $this->assertNull($unknown->humanConfidenceNullReason);
+
+        $this->queueJson(200, [
+            'signature' => 'verified',
+            'context' => 'verified',
+            'humanConfidence' => 3,
+            'status' => 'success',
+        ]);
+        $notAString = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(HumanConfidence::Absent, $notAString->humanConfidence);
+        $this->assertNull($notAString->rawHumanConfidence);
+    }
+
+    /**
+     * The message where an answer holds neither `humanConfidence` nor
+     * `humanConfidenceNullReason` is the specification's, character for
+     * character.
+     */
+    public function testTheNotReturnedMessageIsTheSpecificationsWording(): void
+    {
+        $this->assertSame(self::NOT_RETURNED, HumanConfidence::NOT_RETURNED);
+    }
+
+    public function testRedeemReadsAMissingHumanConfidenceAsNotSent(): void
+    {
+        $this->queueJson(200, [
+            'signature' => 'verified',
+            'context' => 'verified',
+            'humanConfidenceNullReason' => self::NULL_REASON,
+            'status' => 'success',
+        ]);
+        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertNull($withheld->humanConfidence);
+        $this->assertNull($withheld->rawHumanConfidence);
+        $this->assertSame(
+            self::NULL_REASON,
+            $withheld->humanConfidenceNullReason
+        );
+
+        $this->queue(
+            200,
+            '{"signature":"verified","context":"verified",'
+                . '"humanConfidence":null,"status":"success"}'
+        );
+        $null = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertNull($null->humanConfidence);
+        $this->assertNull($null->rawHumanConfidence);
+        $this->assertSame(
+            self::NOT_RETURNED,
+            $null->humanConfidenceNullReason
+        );
+    }
+
+    public function testRedeemKeepsTheHumanConfidenceWordAsSent(): void
+    {
+        $this->queueJson(200, [
+            'signature' => 'verified',
+            'context' => 'verified',
+            'humanConfidence' => 'medium',
+            'status' => 'success',
+        ]);
+        $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $this->assertSame(HumanConfidence::Medium, $result->humanConfidence);
+        $this->assertSame('medium', $result->rawHumanConfidence);
+    }
+
+    public function testRedeemToArrayLeavesOutStatusAndHumanConfidence(): void
+    {
+        $answers = self::redeemAnswers();
+        $this->queue(200, $answers['success with a Value'][2]);
+        $array = $this->client()->redeem($this->someId(), 'SEALED', 'C')
+            ->toArray();
+        $this->assertArrayNotHasKey('status', $array);
+        $this->assertArrayNotHasKey('humanConfidence', $array);
+        $this->assertArrayNotHasKey('obsolete', $array);
+    }
+
+    public function testRedeemByPositionRaisesNoDeprecation(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $messages = self::deprecations(
+            fn () => $this->client()->redeem($this->someId(), 'SEALED', 'T')
+        );
+        $this->assertSame([], $messages);
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('SEALED', $form['sealedResult']);
+        $this->assertSame('T', $form['transaction']);
+    }
+
+    public function testRedeemByTheCurrentNames(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $messages = self::deprecations(
+            fn () => $this->client()->redeem(
+                fodId: $this->someId(),
+                sealedResult: 'SEALED',
+                transaction: 'T'
+            )
+        );
+        $this->assertSame([], $messages);
+        parse_str($this->lastRequest()['body'], $form);
+        // Both names go with the same values, so a service that reads
+        // only the older names still redeems.
+        $this->assertSame('SEALED', $form['sealedResult']);
+        $this->assertSame('SEALED', $form['result']);
+        $this->assertSame('T', $form['transaction']);
+        $this->assertSame('T', $form['challenge']);
+    }
+
+    public function testRedeemNeedsNoTransaction(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $this->client()->redeem($this->someId(), 'SEALED');
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('', $form['transaction']);
+        $this->assertSame('', $form['challenge']);
+    }
+
+    public function testRedeemByTheObsoleteNamesStillWorksAndIsDeprecated(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $result = null;
+        $messages = self::deprecations(
+            function () use (&$result): void {
+                $result = $this->client()->redeem(
+                    fodId: $this->someId(),
+                    result: 'SEALED',
+                    challenge: 'T'
+                );
+            }
+        );
+        $this->assertSame([
+            'The result parameter of DidClient::redeem() is obsolete. '
+                . 'Use sealedResult.',
+            'The challenge parameter of DidClient::redeem() is obsolete. '
+                . 'Use transaction.',
+        ], $messages);
+        $this->assertSame(RedeemStatus::Replayed, $result->status);
+        parse_str($this->lastRequest()['body'], $form);
+        // Whichever names the caller used, the cloud gets both.
+        // Both names go with the same values, so a service that reads
+        // only the older names still redeems.
+        $this->assertSame('SEALED', $form['sealedResult']);
+        $this->assertSame('SEALED', $form['result']);
+        $this->assertSame('T', $form['transaction']);
+        $this->assertSame('T', $form['challenge']);
+    }
+
+    public function testRedeemPrefersTheCurrentNamesWhenBothArePassed(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $messages = self::deprecations(
+            fn () => $this->client()->redeem(
+                fodId: $this->someId(),
+                sealedResult: 'CURRENT',
+                transaction: 'NEW',
+                result: 'OLD',
+                challenge: 'OLDER'
+            )
+        );
+        $this->assertCount(2, $messages);
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('CURRENT', $form['sealedResult']);
+        $this->assertSame('CURRENT', $form['result']);
+        $this->assertSame('NEW', $form['transaction']);
+        $this->assertSame('NEW', $form['challenge']);
+    }
+
+    public function testAnEmptySealedResultGivesWayToTheObsoleteOne(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $messages = self::deprecations(
+            fn () => $this->client()->redeem(
+                fodId: $this->someId(),
+                sealedResult: '',
+                transaction: 'T',
+                result: 'OLD'
+            )
+        );
+        $this->assertCount(1, $messages);
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('OLD', $form['sealedResult']);
+        $this->assertSame('OLD', $form['result']);
+    }
+
+    public function testAGivenTransactionIsSentExactlyAsGiven(): void
+    {
+        // https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#a-sealed-creator-context-result
+        $cases = [
+            'empty beside an obsolete challenge' => ['', 'other', ''],
+            'value beside an obsolete challenge' => ['T', 'other', 'T'],
+            'white space beside an obsolete challenge' => [' ', 'other', ' '],
+            'not given, obsolete challenge' => [null, 'other', 'other'],
+            'not given, empty obsolete challenge' => [null, '', ''],
+            'empty, no challenge' => ['', null, ''],
+            'not given, no challenge' => [null, null, ''],
+        ];
+        foreach ($cases as $name => [$transaction, $challenge, $sent]) {
+            $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+            $arguments = ['fodId' => $this->someId(), 'sealedResult' => 'SEALED'];
+            if ($transaction !== null) {
+                $arguments['transaction'] = $transaction;
+            }
+            if ($challenge !== null) {
+                $arguments['challenge'] = $challenge;
+            }
+            self::deprecations(
+                fn () => $this->client()->redeem(...$arguments)
+            );
+            parse_str($this->lastRequest()['body'], $form);
+            $this->assertSame($sent, $form['transaction'], $name);
+            $this->assertSame($sent, $form['challenge'], $name);
+        }
+    }
+
+    public function testAnExplicitNullTransactionCountsAsNotGiven(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        $this->client()->redeem($this->someId(), 'SEALED', null);
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('', $form['transaction']);
+        $this->assertSame('', $form['challenge']);
+    }
+
+    public function testAnEmptyObsoleteNameLeavesTheCurrentOne(): void
+    {
+        $this->queueJson(200, ['context' => 'replayed', 'status' => 'replayed']);
+        self::deprecations(
+            fn () => $this->client()->redeem(
+                fodId: $this->someId(),
+                sealedResult: 'CURRENT',
+                transaction: 'NEW',
+                result: '',
+                challenge: ''
+            )
+        );
+        parse_str($this->lastRequest()['body'], $form);
+        $this->assertSame('CURRENT', $form['sealedResult']);
+        $this->assertSame('NEW', $form['transaction']);
+    }
+
+    public function testRedeemWithoutASealedResultIsRefusedBeforeAnyRequest(): void
+    {
+        try {
+            $this->client()->redeem($this->someId());
+            $this->fail('The redeem was accepted.');
+        } catch (ArgumentCountError $error) {
+            $this->assertStringContainsString(
+                'sealedResult',
+                $error->getMessage()
+            );
+        }
+        $this->assertCount(0, $this->requests);
+    }
+
+    public function testTheObsoleteContextOutcomesKeepTheirValues(): void
+    {
+        $this->assertSame('expired', ContextOutcome::Expired->value);
+        $this->assertSame('replayed', ContextOutcome::Replayed->value);
+        $this->assertSame('unreadable', ContextOutcome::Unreadable->value);
+        $this->assertSame('unconfirmed', ContextOutcome::Unconfirmed->value);
+    }
+
+    public function testVerifyReadsANewAnswerAsBefore(): void
+    {
+        $this->queueJson(200, [
+            'valid' => true,
+            'humanConfidenceNullReason' => self::NULL_REASON,
+        ]);
+        $this->assertTrue($this->client()->verify($this->someId()));
+        $this->queueJson(200, ['valid' => true, 'humanConfidence' => 'Low']);
+        $this->assertTrue($this->client()->verify($this->someId()));
+        $this->queueJson(400, ['valid' => false]);
+        $this->assertFalse($this->client()->verify($this->someId()));
+    }
+
+    public function testVerifySendsNoLicenceKey(): void
+    {
+        $this->queueJson(200, ['valid' => true]);
+        $this->client()->verify($this->someId());
+        foreach ($this->lastRequest()['headers'] as $header) {
+            $this->assertStringNotContainsString(self::LICENCE, $header);
+        }
+    }
+
+    public function testVerifyDetailedReadsTheHumanConfidenceValue(): void
+    {
+        $body = json_encode(['valid' => true, 'humanConfidence' => 'Medium']);
+        $this->queue(200, $body);
+        $fodId = $this->signedAt(self::at(self::T0), $this->keyA);
+        $answer = $this->client()->verifyDetailed($fodId);
+        $this->assertInstanceOf(VerifyResponse::class, $answer);
+        $this->assertTrue($answer->valid);
+        $this->assertSame(HumanConfidence::Medium, $answer->humanConfidence);
+        $this->assertNull($answer->humanConfidenceNullReason);
+        $this->assertSame(200, $answer->statusCode);
+        $this->assertSame($body, $answer->raw);
+        $request = $this->lastRequest();
+        // The licence key travels in a header and never in the URL.
+        $this->assertContains(
+            'X-51D-License-Key: ' . self::LICENCE,
+            $request['headers']
+        );
+        $this->assertStringNotContainsString(self::LICENCE, $request['url']);
+        $this->assertSame(
+            self::ENDPOINT . 'id/verify/' . self::RESOURCE
+                . '?51did=' . $fodId->asBase64Url()
+                . '&owid=' . $fodId->asBase64Url(),
+            $request['url']
+        );
+    }
+
+    public function testVerifyDetailedReadsTheNullReason(): void
+    {
+        $this->queueJson(200, [
+            'valid' => true,
+            'humanConfidenceNullReason' => self::NULL_REASON,
+        ]);
+        $answer = $this->client(null)->verifyDetailed($this->someId());
+        $this->assertTrue($answer->valid);
+        $this->assertNull($answer->humanConfidence);
+        $this->assertSame(self::NULL_REASON, $answer->humanConfidenceNullReason);
+        foreach ($this->lastRequest()['headers'] as $header) {
+            $this->assertStringStartsNotWith('X-51D-License-Key', $header);
+        }
+    }
+
+    public function testVerifyDetailedReadsAnUnknownHumanConfidenceWordAsAbsent(): void
+    {
+        $this->queueJson(200, ['valid' => true, 'humanConfidence' => 'Maybe']);
+        $answer = $this->client()->verifyDetailed($this->someId());
+        $this->assertTrue($answer->valid);
+        $this->assertSame(HumanConfidence::Absent, $answer->humanConfidence);
+        $this->assertSame('Maybe', $answer->rawHumanConfidence);
+        $this->assertNull($answer->humanConfidenceNullReason);
+    }
+
+    public function testVerifyDetailedReadsAMissingHumanConfidenceAsNotSent(): void
+    {
+        $this->queueJson(200, [
+            'valid' => true,
+            'humanConfidenceNullReason' => self::NULL_REASON,
+        ]);
+        $withheld = $this->client()->verifyDetailed($this->someId());
+        $this->assertNull($withheld->humanConfidence);
+        $this->assertNull($withheld->rawHumanConfidence);
+        $this->assertSame(
+            self::NULL_REASON,
+            $withheld->humanConfidenceNullReason
+        );
+
+        $this->queueJson(200, ['valid' => true]);
+        $none = $this->client()->verifyDetailed($this->someId());
+        $this->assertNull($none->humanConfidence);
+        $this->assertNull($none->rawHumanConfidence);
+        // A service from before the Value sends neither field, and the
+        // client says so.
+        $this->assertSame(
+            self::NOT_RETURNED,
+            $none->humanConfidenceNullReason
+        );
+
+        $this->queueJson(200, ['valid' => false]);
+        $invalid = $this->client()->verifyDetailed($this->someId());
+        $this->assertNull($invalid->humanConfidenceNullReason);
+
+        $this->queueJson(200, ['valid' => true, 'humanConfidence' => 'High']);
+        $high = $this->client()->verifyDetailed($this->someId());
+        $this->assertSame(HumanConfidence::High, $high->humanConfidence);
+        $this->assertSame('High', $high->rawHumanConfidence);
+    }
+
+    public function testVerifyDetailedReadsAnInvalidSignature(): void
+    {
+        $this->queueJson(400, ['valid' => false]);
+        $answer = $this->client()->verifyDetailed($this->someId());
+        $this->assertFalse($answer->valid);
+        $this->assertNull($answer->humanConfidence);
+        $this->assertSame(400, $answer->statusCode);
+    }
+
+    public function testOnlyA200VerifyCanBeValid(): void
+    {
+        $body = [
+            'valid' => true,
+            'humanConfidence' => 'High',
+            'humanConfidenceNullReason' => self::NULL_REASON,
+        ];
+        // A 400 is invalid whatever its body says.
+        $this->queueJson(400, $body);
+        $this->assertFalse($this->client()->verify($this->someId()));
+        $this->queueJson(400, $body);
+        $answer = $this->client()->verifyDetailed($this->someId());
+        $this->assertFalse($answer->valid);
+        $this->assertNull($answer->humanConfidence);
+        $this->assertNull($answer->rawHumanConfidence);
+        $this->assertNull($answer->humanConfidenceNullReason);
+        $this->assertSame(400, $answer->statusCode);
+        // Any other status is an error whatever its body says.
+        foreach ([201, 403, 500, 503] as $status) {
+            foreach (['verify', 'verifyDetailed'] as $method) {
+                $this->queueJson($status, $body);
+                try {
+                    $this->client()->{$method}($this->someId());
+                    $this->fail("{$method} accepted a {$status}.");
+                } catch (CloudException $exception) {
+                    $this->assertStringContainsString(
+                        (string) $status,
+                        $exception->getMessage(),
+                        "{$method} {$status}"
+                    );
+                }
+            }
+        }
+    }
+
+    public function testVerifyDetailedErrorsThrowAsVerifyDoes(): void
+    {
+        $this->queueJson(400, ['errors' => [self::NOT_A_51DID]]);
+        try {
+            $this->client()->verifyDetailed($this->someId());
+            $this->fail('Expected an InvalidArgumentException.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString(
+                self::NOT_A_51DID,
+                $exception->getMessage()
+            );
+        }
+        $this->queue(500, 'server error');
+        $this->expectException(CloudException::class);
+        $this->client()->verifyDetailed($this->someId());
     }
 
     // ----- Detailed offline verification -----
@@ -2099,10 +3343,13 @@ class DidClientTest extends TestCase
         }
     }
 
-    /** The 20 character licence with all but its last 4 replaced. */
-    private const MASKED_LICENCE = '****************NURL';
+    /** What the client writes in place of a hidden value. */
+    private const HIDDEN = '(hidden)';
 
-    public function testErrorMessagesHoldOnlyTheMaskedLicenceKey(): void
+    /** The last 4 characters of the licence. */
+    private const LICENCE_END = 'NURL';
+
+    public function testErrorMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $this->queueJson(400, [
             'errors' => ['The license ' . self::LICENCE . ' is not valid.']
@@ -2113,17 +3360,17 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (InvalidArgumentException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
         }
     }
 
-    public function testServerErrorMessagesHoldOnlyTheMaskedLicenceKey(): void
+    public function testServerErrorMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $this->queue(500, 'Failed for ' . self::LICENCE);
 
@@ -2132,17 +3379,17 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (CloudException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
         }
     }
 
-    public function testTransportFailureMessagesHoldOnlyTheMaskedLicenceKey(): void
+    public function testTransportFailureMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $transport = function (): array {
             throw new RuntimeException(
@@ -2162,14 +3409,226 @@ class DidClientTest extends TestCase
             $this->fail('The redeem was accepted.');
         } catch (RuntimeException $exception) {
             $this->assertStringNotContainsString(
-                self::LICENCE,
+                self::LICENCE_END,
                 $exception->getMessage()
             );
             $this->assertStringContainsString(
-                self::MASKED_LICENCE,
+                self::HIDDEN,
                 $exception->getMessage()
             );
             $this->assertNull($exception->getPrevious());
+        }
+    }
+
+    // ----- No part of a secret in an error -----
+
+    /**
+     * A licence key, sealed result and transaction long enough that any 4
+     * characters of one are found nowhere in the client's own message text
+     * or in each other. The sealed result and transaction hold `+`, `/` and
+     * `=`, which URL encoding and JSON write differently.
+     */
+    private const SECRET_LICENCE = 'QZ7XK2JW9VQ4PX8ZJK3WMQ6T';
+    private const SECRET_SEALED = 'sx9q+z4jk/7wvq2xz8kj=w5qv3zx';
+    private const SECRET_TRANSACTION = 'tq8vz3+xj6/kw9qz2vxj7k=Y';
+
+    /** The statuses the stand-in cloud answers with. */
+    private const ERROR_STATUSES = [400, 401, 404, 500];
+
+    /**
+     * Bodies a stand-in cloud answers with that repeat each value given, in
+     * the `errors` list and in the body: whole, URL encoded both ways and,
+     * in the JSON body, JSON escaped. The text body puts the values across
+     * the point where a long body is cut short in a message.
+     *
+     * @param string[] $values
+     * @return array<string, string>
+     */
+    private static function echoingBodies(array $values): array
+    {
+        $errors = [];
+        $detail = [];
+        foreach ($values as $value) {
+            $errors[] = "Invalid license key(s) supplied: '{$value}'";
+            $errors[] = 'Encoded ' . rawurlencode($value) . ' and '
+                . urlencode($value);
+            $detail[] = $value;
+        }
+        $text = str_repeat('.', 190);
+        foreach ($values as $value) {
+            $text .= ' ' . $value . ' ' . rawurlencode($value) . ' '
+                . urlencode($value);
+        }
+        return [
+            'json' => json_encode([
+                'errors' => $errors,
+                'detail' => implode(' ', $detail),
+            ]),
+            'text' => $text,
+        ];
+    }
+
+    /**
+     * Asserts that no run of 4 characters from any of the values is in the
+     * text.
+     *
+     * @param string[] $values
+     */
+    private function assertNoPartOf(
+        array $values,
+        string $text,
+        string $case
+    ): void {
+        foreach ($values as $value) {
+            for ($at = 0; $at + 4 <= strlen($value); $at++) {
+                $part = substr($value, $at, 4);
+                $this->assertStringNotContainsString(
+                    $part,
+                    $text,
+                    "{$case} holds '{$part}'."
+                );
+            }
+        }
+    }
+
+    /**
+     * Runs the call against a stand-in cloud answering each error status
+     * with each echoing body, and asserts that the exception's message, the
+     * message of any exception it wraps, the body it carries, and every PHP
+     * error the client raises hold no part of the values.
+     *
+     * @param string[] $values
+     */
+    private function assertNoPartInAnyError(
+        string $name,
+        callable $call,
+        array $values
+    ): void {
+        foreach (self::ERROR_STATUSES as $status) {
+            foreach (self::echoingBodies($values) as $kind => $body) {
+                $case = "{$name} {$status} {$kind}";
+                $this->responses = [];
+                for ($i = 0; $i < 4; $i++) {
+                    $this->queue($status, $body);
+                }
+                $raised = [];
+                set_error_handler(
+                    static function (int $level, string $message) use (&$raised): bool {
+                        $raised[] = $message;
+                        return true;
+                    }
+                );
+                $thrown = null;
+                try {
+                    $call($this->client(self::SECRET_LICENCE));
+                } catch (Throwable $exception) {
+                    $thrown = $exception;
+                } finally {
+                    restore_error_handler();
+                }
+                $this->assertNotNull($thrown, "{$case} threw nothing.");
+                $texts = $raised;
+                for ($e = $thrown; $e !== null; $e = $e->getPrevious()) {
+                    $texts[] = $e->getMessage();
+                    if ($e instanceof CloudException) {
+                        $texts[] = $e->getBody();
+                    }
+                }
+                $this->assertNoPartOf($values, implode("\n", $texts), $case);
+            }
+        }
+    }
+
+    public function testNoErrorFromRedeemHoldsAnyPartOfTheLicenceKeySealedResultOrTransaction(): void
+    {
+        $values = [
+            self::SECRET_LICENCE,
+            self::SECRET_SEALED,
+            self::SECRET_TRANSACTION,
+        ];
+        $this->assertNoPartInAnyError(
+            'redeem',
+            fn (DidClient $client) => $client->redeem(
+                $this->someId(),
+                self::SECRET_SEALED,
+                self::SECRET_TRANSACTION
+            ),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'redeem by the obsolete names',
+            fn (DidClient $client) => $client->redeem(
+                $this->someId(),
+                result: self::SECRET_SEALED,
+                challenge: self::SECRET_TRANSACTION
+            ),
+            $values
+        );
+    }
+
+    public function testNoErrorFromVerifyOrTheKeyListHoldsAnyPartOfTheLicenceKey(): void
+    {
+        $values = [self::SECRET_LICENCE];
+        $this->assertNoPartInAnyError(
+            'verify',
+            fn (DidClient $client) => $client->verify($this->someId()),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'verifyDetailed',
+            fn (DidClient $client) => $client->verifyDetailed($this->someId()),
+            $values
+        );
+        $this->assertNoPartInAnyError(
+            'publicKeys',
+            fn (DidClient $client) => $client->publicKeys(),
+            $values
+        );
+    }
+
+    public function testATransportFailureHoldsNoPartOfTheSealedResultOrTransaction(): void
+    {
+        $values = [
+            self::SECRET_LICENCE,
+            self::SECRET_SEALED,
+            self::SECRET_TRANSACTION,
+        ];
+        $client = new DidClient(
+            self::RESOURCE,
+            self::SECRET_LICENCE,
+            self::ENDPOINT,
+            static function (
+                string $method,
+                string $url,
+                array $headers,
+                string $body
+            ): array {
+                parse_str($body, $form);
+                throw new RuntimeException(
+                    'Could not send license=' . $form['license']
+                    . ' sealedResult=' . rawurlencode($form['sealedResult'])
+                    . ' transaction=' . json_encode($form['transaction'])
+                );
+            },
+            fn (): int => $this->now
+        );
+        try {
+            $client->redeem(
+                $this->someId(),
+                self::SECRET_SEALED,
+                self::SECRET_TRANSACTION
+            );
+            $this->fail('The redeem was accepted.');
+        } catch (RuntimeException $exception) {
+            $this->assertNoPartOf(
+                $values,
+                $exception->getMessage(),
+                'transport failure'
+            );
+            $this->assertStringContainsString(
+                self::HIDDEN,
+                $exception->getMessage()
+            );
         }
     }
 }

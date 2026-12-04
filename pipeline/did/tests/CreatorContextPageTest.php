@@ -209,6 +209,10 @@ class CreatorContextPageTest extends TestCase
         );
         $this->assertStringContainsString('51D_ProfileIds=1-2-3', $verify[0]);
         $this->assertStringNotContainsString('unrelated=ignored', $verify[0]);
+        $this->assertStringContainsString(
+            'transaction=test-challenge&challenge=test-challenge',
+            $verify[0]
+        );
     }
 
     /**
@@ -223,7 +227,14 @@ class CreatorContextPageTest extends TestCase
             static fn (string $a): bool => str_starts_with($a, '/redeem?')
         ));
         $this->assertCount(1, $redeem);
-        $this->assertStringContainsString('result=sealed-result', $redeem[0]);
+        $this->assertStringContainsString(
+            'sealedResult=sealed-result',
+            $redeem[0]
+        );
+        $this->assertStringContainsString(
+            'transaction=test-challenge',
+            $redeem[0]
+        );
         $this->assertSame('verified', $record['rows']['s-signature']);
         $this->assertSame('verified', $record['rows']['s-context']);
     }

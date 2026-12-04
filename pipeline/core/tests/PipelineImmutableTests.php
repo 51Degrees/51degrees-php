@@ -58,8 +58,9 @@ class RanElement extends FlowElement
 }
 
 /**
- * A Pipeline cannot be changed once it is built, as conceptual-overview.md
- * in the Pipeline specification asks, and its elements can still be read.
+ * A Pipeline's elements cannot be changed once it is built, as
+ * conceptual-overview.md in the Pipeline specification asks, and can still
+ * be read. A setting set once it is built takes effect, with a warning.
  */
 class PipelineImmutableTests extends TestCase
 {
@@ -131,19 +132,19 @@ class PipelineImmutableTests extends TestCase
         $this->assertFalse(isset($pipeline->flowElementsList['second']));
     }
 
-    public function testTheListsCannotBeReplaced()
+    /**
+     * Replacing a list of elements leaves the Pipeline as it was, with a
+     * warning that names the list.
+     */
+    public function testTheListsAreNotReplaced()
     {
-        $pipeline = self::pipeline();
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([new RanElement('first')], ['logger' => $logger]);
 
         foreach (['flowElements', 'flowElementsList'] as $name) {
-            $refusal = null;
-            try {
-                $pipeline->{$name} = [];
-            } catch (\Exception $e) {
-                $refusal = $e->getMessage();
-            }
-            $this->assertNotNull($refusal, "{$name} was replaced.");
-            $this->assertStringContainsString($name, $refusal);
+            $pipeline->{$name} = [];
+            $this->assertCount(1, $pipeline->{$name}, $name);
+            $this->assertCount(1, self::warningsNaming($logger, "'{$name}'"), $name);
         }
         $this->assertSame(['first'], self::ran($pipeline));
     }
@@ -186,57 +187,64 @@ class PipelineImmutableTests extends TestCase
         $this->assertTrue($pipeline->autoCloseElements);
     }
 
-    public function testTheLoggerCannotBeSet()
+    /**
+     * A logger set once the Pipeline is built is used, and the warning goes
+     * to the logger in use before.
+     */
+    public function testTheLoggerSetAfterBuildIsUsed()
     {
         $logger = self::keepingLogger();
         $pipeline = new Pipeline(
             [new RanElement('first')],
             ['logger' => $logger]
         );
+        $other = self::keepingLogger();
 
-        $this->assertSettingRefused($pipeline, 'logger', self::keepingLogger());
+        $pipeline->logger = $other;
 
-        $this->assertSame($logger, $pipeline->logger);
+        $this->assertSame($other, $pipeline->logger);
+        $this->assertCount(1, self::warningsNaming($logger, "'logger'"));
         $pipeline->log('error', 'logged');
-        $this->assertSame(['logged'], $logger->messages);
+        $this->assertContains('logged', $other->messages);
+        $this->assertNotContains('logged', $logger->messages);
     }
 
-    public function testTheMetaDataStoreCannotBeSet()
+    public function testTheMetaDataStoreSetAfterBuildIsUsed()
     {
+        $logger = self::keepingLogger();
         $pipeline = new Pipeline(
             [new RanElement('first')],
-            ['metaDataStore' => 'built']
+            ['metaDataStore' => 'built', 'logger' => $logger]
         );
 
-        $this->assertSettingRefused($pipeline, 'metaDataStore', 'other');
+        $pipeline->metaDataStore = 'other';
 
-        $this->assertSame('built', $pipeline->metaDataStore);
+        $this->assertSame('other', $pipeline->metaDataStore);
+        $this->assertCount(1, self::warningsNaming($logger, "'metaDataStore'"));
     }
 
     /**
-     * The Pipeline still throws the error of an element that fails.
+     * The Pipeline then keeps the error of an element that fails rather
+     * than throwing it.
      */
-    public function testSuppressProcessExceptionsCannotBeSet()
+    public function testSuppressProcessExceptionsSetAfterBuildIsUsed()
     {
-        $pipeline = new Pipeline([new ErrorFlowData()], []);
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([new ErrorFlowData()], ['logger' => $logger]);
 
-        $this->assertSettingRefused(
-            $pipeline,
-            'suppressProcessExceptions',
-            true
-        );
+        $pipeline->suppressProcessExceptions = true;
 
-        $this->assertFalse($pipeline->suppressProcessExceptions);
+        $this->assertTrue($pipeline->suppressProcessExceptions);
         $flowData = $pipeline->createFlowData();
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Something went wrong');
         $flowData->process();
+        $this->assertArrayHasKey('error', $flowData->errors);
+        $this->assertCount(1, self::warningsNaming($logger, "'suppressProcessExceptions'"));
     }
 
     /**
-     * Closing the Pipeline still closes its elements.
+     * Closing the Pipeline then leaves its elements open.
      */
-    public function testAutoCloseElementsCannotBeSet()
+    public function testAutoCloseElementsSetAfterBuildIsUsed()
     {
         $element = new class() extends RanElement {
             public int $closes = 0;
@@ -251,83 +259,68 @@ class PipelineImmutableTests extends TestCase
                 ++$this->closes;
             }
         };
-        $pipeline = new Pipeline([$element], []);
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([$element], ['logger' => $logger]);
 
-        $this->assertSettingRefused($pipeline, 'autoCloseElements', false);
+        $pipeline->autoCloseElements = false;
 
-        $this->assertTrue($pipeline->autoCloseElements);
+        $this->assertFalse($pipeline->autoCloseElements);
         $pipeline->close();
-        $this->assertSame(1, $element->closes);
+        $this->assertSame(0, $element->closes);
+        $this->assertCount(1, self::warningsNaming($logger, "'autoCloseElements'"));
     }
 
     /**
      * The database the Pipeline builds from its elements' properties can be
      * read, but neither replaced nor changed.
      */
-    public function testThePropertyDatabaseCannotBeSet()
+    public function testThePropertyDatabaseIsNotReplaced()
     {
-        $pipeline = self::pipeline();
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([new RanElement('first')], ['logger' => $logger]);
         $built = $pipeline->propertyDatabase;
 
-        $refusal = null;
-        try {
-            $pipeline->propertyDatabase = [];
-        } catch (\Exception $e) {
-            $refusal = $e->getMessage();
-        }
-        $this->assertNotNull($refusal, 'propertyDatabase was replaced.');
-        $this->assertStringContainsString("'propertyDatabase'", $refusal);
-
+        $pipeline->propertyDatabase = [];
         $pipeline->propertyDatabase['type'] = [];
 
         $this->assertArrayHasKey('bool', $built['type']);
         $this->assertSame($built, $pipeline->propertyDatabase);
+        $this->assertCount(1, self::warningsNaming($logger, "'propertyDatabase'"));
     }
 
     /**
-     * Nor can a property the Pipeline keeps to itself be set from outside.
+     * Nor is a property the Pipeline keeps to itself set from outside.
      */
-    public function testNoOtherPropertyItDeclaresCanBeSet()
+    public function testNoOtherPropertyItDeclaresIsSet()
     {
-        $pipeline = self::pipeline();
+        $logger = self::keepingLogger();
+        $pipeline = new Pipeline([new RanElement('first')], ['logger' => $logger]);
 
         foreach (['deprecatedDataKeys', 'deprecatedDataKeysLogged'] as $name) {
-            $refusal = null;
-            try {
-                $pipeline->{$name} = ['other' => 'first'];
-            } catch (\Exception $e) {
-                $refusal = $e->getMessage();
-            }
-            $this->assertNotNull($refusal, "{$name} was set.");
-            $this->assertStringContainsString("'{$name}'", $refusal);
+            $pipeline->{$name} = ['other' => 'first'];
+            $this->assertCount(1, self::warningsNaming($logger, "'{$name}'"), $name);
         }
         $this->assertSame(['first'], self::ran($pipeline));
     }
 
     /**
-     * Sets the property, and checks that this is refused with a message
-     * that names it and says to give it in the settings.
+     * The warnings a logger kept that name the text given.
      *
-     * @param mixed $value
+     * @return array<string>
      */
-    private function assertSettingRefused(
-        Pipeline $pipeline,
-        string $name,
-        $value
-    ): void {
-        $refusal = null;
-        try {
-            $pipeline->{$name} = $value;
-        } catch (\Exception $e) {
-            $refusal = $e->getMessage();
-        }
-        $this->assertNotNull($refusal, "{$name} was set.");
-        $this->assertStringContainsString("'{$name}'", $refusal);
-        $this->assertStringContainsString('settings', $refusal);
+    private static function warningsNaming(Logger $logger, string $text): array
+    {
+        return array_values(array_filter(
+            $logger->warnings,
+            function (string $message) use ($text) {
+                return strpos($message, $text) !== false;
+            }
+        ));
     }
 
     /**
-     * A logger that keeps the message of every entry.
+     * A logger that keeps the message of every entry, and of every warning
+     * apart.
      */
     private static function keepingLogger(): Logger
     {
@@ -335,9 +328,15 @@ class PipelineImmutableTests extends TestCase
             /** @var array<string> */
             public array $messages = [];
 
+            /** @var array<string> */
+            public array $warnings = [];
+
             public function logInternal(array $log): void
             {
                 $this->messages[] = $log['message'];
+                if ($log['level'] === 'warning') {
+                    $this->warnings[] = $log['message'];
+                }
             }
         };
     }

@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\did;
 
+use ArgumentCountError;
 use Closure;
 use Composer\InstalledVersions;
 use DateTimeImmutable;
@@ -44,9 +45,10 @@ use Throwable;
  * 2. Verifies a 51Did's signature offline against that key
  *    ({@see DidClient::verifySignature()}).
  * 3. Verifies a 51Did's signature through the cloud's verify endpoint
- *    ({@see DidClient::verify()}).
+ *    ({@see DidClient::verify()}), or does so and also reads the Human
+ *    Confidence Value the 51Did carries ({@see DidClient::verifyDetailed()}).
  * 4. Redeems a sealed creator context result on the server, with the
- *    licence key, and returns a typed {@see RedeemResult}
+ *    License Key, and returns a typed {@see RedeemResult}
  *    ({@see DidClient::redeem()}).
  *
  * Creating a 51Did is not part of this client. Creation is the cloud `json`
@@ -57,7 +59,7 @@ use Throwable;
  * Credentials never appear in a URL. The key list and verify calls are
  * GETs with the resource key in the route (`id/key/{resource}` and
  * `id/verify/{resource}`). Redeem is a POST to `id/redeem` whose form body
- * carries the resource key beside the licence key, because a query string
+ * carries the resource key beside the License Key, because a query string
  * is written to access logs and the cloud's POST route takes the resource
  * key from the form rather than the path.
  *
@@ -85,6 +87,14 @@ final class DidClient
      * argument is absent, the same one the cloud request engine honours.
      */
     public const CLOUD_ENDPOINT_VARIABLE = '_51DEGREES_CLOUD_ENDPOINT';
+
+    /**
+     * The environment variable read for the API base when
+     * {@see DidClient::CLOUD_ENDPOINT_VARIABLE} is not set or is empty.
+     *
+     * @deprecated use {@see DidClient::CLOUD_ENDPOINT_VARIABLE}
+     */
+    public const ENDPOINT_VARIABLE = 'FOD_CLOUD_API_URL';
 
     /** The Composer package name, sent in the User-Agent. */
     public const PACKAGE_NAME = '51degrees/fiftyone.pipeline.did';
@@ -116,19 +126,31 @@ final class DidClient
      */
     private const MAXIMUM_ENCODED_LENGTH = 4096;
 
-    /** Seconds the default transport waits for the cloud. */
-    private const TIMEOUT_SECONDS = 30;
+    /**
+     * Written to the PHP error log when the API base came from the
+     * deprecated environment variable, which is named first, then the
+     * one that replaces it.
+     */
+    private const OLD_ENDPOINT_VARIABLE_MESSAGE =
+        'The cloud endpoint was read from the environment variable %s, '
+        . 'which is deprecated. %s replaces it, so set that to the same '
+        . 'value.';
 
-    /** The characters of a licence key a message may show, from its end. */
-    private const LICENCE_VISIBLE_CHARACTERS = 4;
-
-    /** Stands in for each hidden character of a licence key. */
-    private const LICENCE_MASK_CHARACTER = '*';
+    /**
+     * Whether the deprecated variable has been reported since PHP started
+     * the script, which under a web server is since the request began.
+     */
+    private static bool $oldEndpointVariableReported = false;
 
     private string $resourceKey;
-    private ?string $licenceKey;
+    private ?string $licenseKey;
     private string $endpoint;
-    private Closure $transport;
+
+    /**
+     * The transport, and the hiding of the license key, sealed result and
+     * transaction, which {@see HumanConfidenceClient} shares.
+     */
+    private CloudCaller $cloud;
     private Closure $clock;
 
     /** @var PublicKey[]|null The keys held, oldest start first. */
@@ -142,11 +164,12 @@ final class DidClient
 
     /**
      * @param string $resourceKey The page's resource key, public by nature.
-     * @param string|null $licenceKey The account's licence key, server side
-     *     only, needed to redeem where the account holds licence keys.
+     * @param string|null $licenseKey The account's License Key, server side
+     *     only, needed to redeem where the account holds License Keys.
      * @param string|null $endpoint The API base including `/api/v4/`. When
      *     null the `_51DEGREES_CLOUD_ENDPOINT` environment variable is read,
-     *     then {@see DidClient::DEFAULT_ENDPOINT}. A value with or without a
+     *     then the deprecated `FOD_CLOUD_API_URL`, then
+     *     {@see DidClient::DEFAULT_ENDPOINT}. A value with or without a
      *     trailing slash is normalised to end in exactly one.
      * @param callable|null $transport An HTTP transport for tests, called as
      *     `$transport(string $method, string $url, string[] $headers,
@@ -155,48 +178,92 @@ final class DidClient
      *     `file_get_contents` with a stream context.
      * @param callable|null $clock A clock for tests returning the current
      *     Unix timestamp. The default is `time()`.
+     * @param string|null $licenceKey Deprecated: use `$licenseKey`. The
+     *     earlier name of the License Key, still accepted as a named
+     *     argument with an `E_USER_DEPRECATED` warning.
      *
-     * @throws InvalidArgumentException when the resource key is empty.
+     * @throws InvalidArgumentException when the resource key is empty, or
+     *     when a License Key is given as both `licenseKey` and `licenceKey`.
      */
     public function __construct(
         string $resourceKey,
-        ?string $licenceKey = null,
+        ?string $licenseKey = null,
         ?string $endpoint = null,
         ?callable $transport = null,
-        ?callable $clock = null
+        ?callable $clock = null,
+        ?string $licenceKey = null
     ) {
         if (trim($resourceKey) === '') {
             throw new InvalidArgumentException(
                 'A resource key is required.'
             );
         }
-        $this->resourceKey = $resourceKey;
-        $this->licenceKey = ($licenceKey === null || $licenceKey === '')
-            ? null
-            : $licenceKey;
-        $base = $endpoint;
-        if ($base === null || $base === '') {
-            $base = self::endpointFromEnvironment()
-                ?? self::DEFAULT_ENDPOINT;
+        if (
+            $licenseKey !== null && $licenseKey !== '' &&
+            $licenceKey !== null && $licenceKey !== ''
+        ) {
+            throw new InvalidArgumentException(
+                'Give the License Key as licenseKey only.'
+            );
         }
-        $this->endpoint = rtrim($base, '/') . '/';
-        $this->transport = $transport === null
-            ? Closure::fromCallable([self::class, 'defaultTransport'])
-            : Closure::fromCallable($transport);
+        if ($licenceKey !== null && $licenceKey !== '') {
+            trigger_error(
+                'The licenceKey parameter of DidClient::__construct() is '
+                . 'obsolete. Use licenseKey.',
+                E_USER_DEPRECATED
+            );
+        }
+        $licenseKey = ($licenseKey === null || $licenseKey === '')
+            ? $licenceKey
+            : $licenseKey;
+        $this->resourceKey = $resourceKey;
+        $this->licenseKey = ($licenseKey === null || $licenseKey === '')
+            ? null
+            : $licenseKey;
+        $this->endpoint = CloudCaller::endpointFrom(
+            ($endpoint === null || $endpoint === '')
+                ? self::endpointFromEnvironment()
+                : $endpoint
+        );
+        $this->cloud = new CloudCaller(
+            $this->endpoint,
+            $this->licenseKey,
+            $transport,
+            [$this->resourceKey]
+        );
         $this->clock = $clock === null
             ? static fn (): int => time()
             : Closure::fromCallable($clock);
     }
 
     /**
-     * The API base from the environment, or null when the variable holds
-     * no value.
+     * The API base from the environment, or null when neither variable
+     * holds a value. The deprecated variable is read only when the new
+     * one gives nothing. Its use is written to the PHP error log, because
+     * the package has no logger, once for each time PHP runs the script.
+     * Under a web server that is once in each request that builds a
+     * client from the deprecated variable.
      */
     private static function endpointFromEnvironment(): ?string
     {
         $new = getenv(self::CLOUD_ENDPOINT_VARIABLE);
+        if ($new !== false && $new !== '') {
+            return $new;
+        }
+        $old = getenv(self::ENDPOINT_VARIABLE);
+        if ($old === false || $old === '') {
+            return null;
+        }
+        if (!self::$oldEndpointVariableReported) {
+            self::$oldEndpointVariableReported = true;
+            error_log(sprintf(
+                self::OLD_ENDPOINT_VARIABLE_MESSAGE,
+                self::ENDPOINT_VARIABLE,
+                self::CLOUD_ENDPOINT_VARIABLE
+            ));
+        }
 
-        return $new !== false && $new !== '' ? $new : null;
+        return $old;
     }
 
     /** The API base, ending in one slash. */
@@ -212,13 +279,27 @@ final class DidClient
     }
 
     /**
-     * Whether the client was given a licence key. A licence key is
+     * Whether the client was given a License Key. A License Key is
      * needed only by {@see DidClient::redeem()}, so a client without
      * one still reads keys and verifies signatures.
      */
+    public function hasLicenseKey(): bool
+    {
+        return $this->licenseKey !== null;
+    }
+
+    /**
+     * Whether the client was given a License Key.
+     *
+     * @deprecated Use {@see DidClient::hasLicenseKey()}.
+     */
     public function hasLicenceKey(): bool
     {
-        return $this->licenceKey !== null;
+        trigger_error(
+            'DidClient::hasLicenceKey() is obsolete. Use hasLicenseKey().',
+            E_USER_DEPRECATED
+        );
+        return $this->hasLicenseKey();
     }
 
     /**
@@ -359,7 +440,7 @@ final class DidClient
 
     /**
      * Verifies the identifier's signature through the cloud's verify
-     * endpoint, which needs no licence key and counts as one use. A string
+     * endpoint, which needs no License Key and counts as one use. A string
      * is read first with {@see FodId::tryFromBase64()} and refused when it
      * is not a 51Did, so a malformed value costs no use, and is otherwise
      * sent as given, in either base64 alphabet. A {@see FodId} is sent in
@@ -368,8 +449,9 @@ final class DidClient
      * one. Hosts that recognise both prefer `51did` and keep `owid` as a
      * compatibility alias.
      *
-     * @return bool True for `{ "valid": true }`, false for
-     *     `{ "valid": false }`.
+     * @return bool True for `{ "valid": true }` with a 200, false for
+     *     `{ "valid": false }` and for any 400 that holds `valid`, whatever
+     *     it says.
      *
      * @throws InvalidArgumentException when a string value is far longer
      *     than any identifier or is not a 51Did, either of which is refused
@@ -380,18 +462,58 @@ final class DidClient
      */
     public function verify(FodId|string $fodId): bool
     {
+        return $this->verifyRequest($fodId, false)->valid;
+    }
+
+    /**
+     * The same call as {@see DidClient::verify()}, answering with the
+     * Human Confidence Value the 51Did carries as well as whether it is
+     * valid. The cloud sends the Value for a 51Did whose signature
+     * verifies, and only to a call that presents a License Key valid for
+     * Human Confidence. So where the client holds a License Key, this call
+     * presents it in the `X-51D-License-Key` header, never in the URL.
+     * {@see DidClient::verify()} sends no License Key, as before. Where the
+     * cloud sends no Value,
+     * {@see VerifyResponse::$humanConfidenceNullReason} says why.
+     *
+     * @throws InvalidArgumentException when a string value is far longer
+     *     than any identifier or is not a 51Did, either of which is refused
+     *     before the request with the message naming which, or when the
+     *     cloud answered 400 without `valid`, carrying the cloud's message.
+     * @throws CloudException for any other status.
+     * @throws RuntimeException when the cloud cannot be reached.
+     */
+    public function verifyDetailed(FodId|string $fodId): VerifyResponse
+    {
+        return $this->verifyRequest($fodId, true);
+    }
+
+    /**
+     * The verify call, presenting the License Key in a header where asked
+     * to and the client holds one.
+     */
+    private function verifyRequest(
+        FodId|string $fodId,
+        bool $presentLicense
+    ): VerifyResponse {
         $value = self::wireForm($fodId);
+        $headers = [];
+        if ($presentLicense && $this->licenseKey !== null) {
+            $headers[] = 'X-51D-License-Key: ' . $this->licenseKey;
+        }
         $response = $this->request(
             'GET',
             'id/verify/' . rawurlencode($this->resourceKey),
-            ['51did' => $value, 'owid' => $value]
+            ['51did' => $value, 'owid' => $value],
+            null,
+            $headers
         );
         $status = $response['status'];
         $json = json_decode($response['body'], true);
         if (is_array($json) && array_key_exists('valid', $json)
             && ($status === 200 || $status === 400)
         ) {
-            return $json['valid'] === true;
+            return VerifyResponse::fromResponse($status, $response['body']);
         }
         if ($status === 400) {
             throw new InvalidArgumentException(
@@ -400,7 +522,7 @@ final class DidClient
         }
         throw new CloudException(
             $status,
-            $response['body'],
+            $this->hide($response['body']),
             "The verify endpoint answered {$status}: "
             . $this->excerpt($response['body'])
         );
@@ -408,67 +530,125 @@ final class DidClient
 
     /**
      * Redeems a sealed creator context result against the identifier, on
-     * the server, with the licence key. Sends `POST {endpoint}id/redeem`
-     * with a form body of `resource`, `51did`, `result`, `challenge` and
-     * `license` (omitted when the client holds no licence key). Counts as
-     * one use, the second of the two a browser-based context check costs.
+     * the server, with the License Key. Sends `POST {endpoint}id/redeem`
+     * with a form body of `resource`, `51did`, `sealedResult`, `result`,
+     * `transaction`, `challenge` and `license` (omitted when the client
+     * holds no License Key). Counts as one use, the second of the two a
+     * browser-based context check costs.
+     *
+     * The sealed result goes as both `sealedResult` and `result`, and the
+     * transaction as both `transaction` and `challenge`, with the same
+     * values, so the call works with a service that reads only the older
+     * names. A service that reads both takes the current names and adds an
+     * `obsolete` array to its answer, which the client ignores.
+     *
+     * A call that passes the arguments by position works as before. The
+     * parameters `result` and `challenge` are the obsolete names of
+     * `sealedResult` and `transaction`. They still work when passed by
+     * name, raise an `E_USER_DEPRECATED` naming the replacement, and give
+     * way to the current name when both are passed. For the sealed result,
+     * an empty value counts as not passed, under either name, so an empty
+     * `sealedResult` takes the obsolete one's value. A transaction that is
+     * given, including an empty one, is sent exactly as given, and
+     * `challenge` is used only where `transaction` is not given or is
+     * null, as
+     * https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#a-sealed-creator-context-result
+     * requires.
      *
      * @param FodId|string $fodId The identifier the server knows
      *     independently, as a {@see FodId} or a string in either alphabet.
-     * @param string $result The sealed result exactly as the verify endpoint
-     *     returned it to the browser.
-     * @param string $challenge The single-use challenge given to the verify
-     *     endpoint, or an empty string where none was.
+     * @param string|null $sealedResult The sealed result exactly as the
+     *     verify-context or verify-full endpoint returned it to the browser,
+     *     as `sealedResult` or, from a service that predates that name, as
+     *     `result`. Required, under this name or the obsolete one.
+     * @param string|null $transaction The single-use transaction value
+     *     given to the verify endpoint, or an empty string where none was.
+     *     Null, the default, means not given, and is sent as empty unless
+     *     the obsolete `challenge` is passed.
+     * @param string|null $result Obsolete. Use `sealedResult`.
+     * @param string|null $challenge Obsolete. Use `transaction`.
      *
-     * @return RedeemResult For a 200, and for a 503 where the context is
-     *     {@see ContextOutcome::Unconfirmed} and the caller may retry.
+     * @return RedeemResult For a 200, and for a 503 where the status is
+     *     {@see RedeemStatus::Unconfirmed} and the caller may retry.
      *
+     * @throws ArgumentCountError when no sealed result is passed under
+     *     either name, as PHP throws for a missing argument.
      * @throws InvalidArgumentException when a string value is far longer
      *     than any identifier or is not a 51Did, either of which is refused
      *     before the request with the message naming which, or when the
      *     cloud answered 400, carrying the cloud's message.
-     * @throws NotSupportedException when the host does not offer the
-     *     creator context (404).
+     * @throws NotSupportedException when the remote server does not offer
+     *     the creator context (404), with a message naming the redeem URL.
      * @throws CloudException for any other status.
      * @throws RuntimeException when the cloud cannot be reached.
      */
     public function redeem(
         FodId|string $fodId,
-        string $result,
-        string $challenge
+        ?string $sealedResult = null,
+        ?string $transaction = null,
+        ?string $result = null,
+        ?string $challenge = null
     ): RedeemResult {
+        if ($result !== null) {
+            trigger_error(
+                'The result parameter of DidClient::redeem() is obsolete. '
+                . 'Use sealedResult.',
+                E_USER_DEPRECATED
+            );
+            $sealedResult = self::currentOrObsolete($sealedResult, $result);
+        }
+        if ($challenge !== null) {
+            trigger_error(
+                'The challenge parameter of DidClient::redeem() is obsolete. '
+                . 'Use transaction.',
+                E_USER_DEPRECATED
+            );
+            // A given transaction is sent exactly as given, even when
+            // empty, so the obsolete name is used only where none was.
+            $transaction ??= $challenge;
+        }
+        $transaction ??= '';
+        if ($sealedResult === null) {
+            throw new ArgumentCountError(
+                'DidClient::redeem() needs a sealed result, passed as '
+                . 'sealedResult.'
+            );
+        }
         $form = [
             'resource' => $this->resourceKey,
             '51did' => self::wireForm($fodId),
-            'result' => $result,
-            'challenge' => $challenge,
+            'sealedResult' => $sealedResult,
+            'result' => $sealedResult,
+            'transaction' => $transaction,
+            'challenge' => $transaction,
         ];
-        if ($this->licenceKey !== null) {
-            $form['license'] = $this->licenceKey;
+        if ($this->licenseKey !== null) {
+            $form['license'] = $this->licenseKey;
         }
-        $response = $this->request('POST', 'id/redeem', [], $form);
-        $status = $response['status'];
-        $body = $response['body'];
-        if ($status === 200 || $status === 503) {
-            return RedeemResult::fromResponse($status, $body);
-        }
-        if ($status === 400) {
-            throw new InvalidArgumentException(
-                $this->errorsText(json_decode($body, true), $body)
-            );
-        }
-        if ($status === 404) {
-            throw new NotSupportedException(
-                $status,
-                $body,
-                'The host does not offer the creator context.'
-            );
-        }
-        throw new CloudException(
-            $status,
-            $body,
-            "The redeem endpoint answered {$status}: " . $this->excerpt($body)
+        // Every value given for the sealed result or the transaction, under
+        // either name, is hidden in what this call throws.
+        return $this->cloud->redeem(
+            'id/redeem',
+            $form,
+            [$sealedResult, $transaction, $result, $challenge],
+            'the creator context',
+            RedeemResult::fromResponse(...)
         );
+    }
+
+    /**
+     * Picks between a current name and its obsolete one. An empty value
+     * counts as not sent, so the obsolete value is used only where the
+     * current one is null or empty, and the current one wins when both
+     * are non-empty.
+     */
+    private static function currentOrObsolete(
+        ?string $current,
+        ?string $obsolete
+    ): ?string {
+        return ($current === null || $current === '') && $obsolete !== null
+            ? $obsolete
+            : $current;
     }
 
     /**
@@ -550,7 +730,7 @@ final class DidClient
         if ($response['status'] !== 200) {
             throw new CloudException(
                 $response['status'],
-                $response['body'],
+                $this->hide($response['body']),
                 "The key endpoint answered {$response['status']}: "
                 . $this->excerpt($response['body'])
             );
@@ -599,7 +779,8 @@ final class DidClient
             $startsAt = self::parseMoment($start);
             if ($startsAt === null) {
                 throw new RuntimeException(
-                    "Key list entry {$index} has an invalid start: {$start}"
+                    "Key list entry {$index} has an invalid start: "
+                    . $this->hide($start)
                 );
             }
             $end = $entry->endsAt ?? null;
@@ -614,7 +795,8 @@ final class DidClient
                 $endsAt = self::parseMoment($end);
                 if ($endsAt === null) {
                     throw new RuntimeException(
-                        "Key list entry {$index} has an invalid endsAt: {$end}"
+                        "Key list entry {$index} has an invalid endsAt: "
+                        . $this->hide($end)
                     );
                 }
                 if ($endsAt <= $startsAt) {
@@ -849,12 +1031,17 @@ final class DidClient
     }
 
     /**
-     * Sends one request to the cloud through the transport.
+     * Sends one request to the cloud through the shared transport. A
+     * redirect is not followed, and an answer from 300 to 399 is thrown as
+     * a {@see CloudException} whose message names the endpoint, with no
+     * resource key, and the status.
      *
      * @param array<string, string> $query
      * @param array<string, string>|null $form A form body to POST, or null.
+     * @param string[] $extraHeaders Headers to add to the defaults.
      * @return array{status: int, body: string}
      *
+     * @throws CloudException when the cloud answers with a redirect.
      * @throws RuntimeException when the transport fails or answers in the
      *     wrong shape.
      */
@@ -862,195 +1049,43 @@ final class DidClient
         string $method,
         string $path,
         array $query = [],
-        ?array $form = null
+        ?array $form = null,
+        array $extraHeaders = []
     ): array {
-        $url = $this->endpoint . $path;
-        if ($query !== []) {
-            $url .= '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
-        }
-        $headers = [
-            'User-Agent: ' . self::userAgent(),
-            'Accept: application/json',
-        ];
-        $body = '';
-        if ($form !== null) {
-            $body = http_build_query($form, '', '&', PHP_QUERY_RFC3986);
-            $headers[] = 'Content-Type: application/x-www-form-urlencoded';
-            $headers[] = 'Content-Length: ' . strlen($body);
-        }
-        try {
-            $response = ($this->transport)($method, $url, $headers, $body);
-        } catch (RuntimeException $exception) {
-            // The transport's message may name the licence key.
-            throw new RuntimeException(
-                $this->maskLicence($exception->getMessage())
-            );
-        }
-        if (!is_array($response)
-            || !isset($response['status'], $response['body'])
-            || !is_int($response['status'])
-            || !is_string($response['body'])
-        ) {
-            throw new RuntimeException(
-                'The transport must answer with status and body.'
-            );
-        }
-        if (isset($response['warning']) && is_string($response['warning'])) {
-            trigger_error(
-                $this->maskLicence($response['warning']),
-                E_USER_WARNING
-            );
-        }
-        return ['status' => $response['status'], 'body' => $response['body']];
-    }
-
-    /**
-     * The default transport, `file_get_contents` with a stream context.
-     * `ignore_errors` keeps the body of an error response, so the caller
-     * sees what the service said rather than a bare warning.
-     *
-     * @param string[] $headers
-     * @return array{status: int, body: string, warning: ?string}
-     *
-     * @throws RuntimeException when no response arrives.
-     */
-    private static function defaultTransport(
-        string $method,
-        string $url,
-        array $headers,
-        string $body
-    ): array {
-        $options = [
-            'method' => $method,
-            'header' => implode("\r\n", $headers) . "\r\n",
-            'ignore_errors' => true,
-            'timeout' => self::TIMEOUT_SECONDS,
-        ];
-        if ($body !== '') {
-            $options['content'] = $body;
-        }
-        $context = stream_context_create(['http' => $options]);
-        // Before PHP 8.4, PHP gives the response headers only in
-        // $http_response_header, and sets it only in a function that has
-        // that variable. Being set first, it is not read as the predefined
-        // variable PHP 8.5 deprecates.
-        $http_response_header = [];
-        // A connection failure gives a warning and false. The warning is
-        // taken as the reason in the exception below.
-        $reason = null;
-        set_error_handler(
-            static function (int $level, string $message) use (&$reason): bool {
-                $reason = $message;
-                return true;
-            },
-            E_WARNING
+        return $this->cloud->request(
+            $method,
+            $path,
+            $query,
+            $form,
+            $extraHeaders
         );
-        try {
-            $response = file_get_contents($url, false, $context);
-        } finally {
-            restore_error_handler();
-        }
-        if ($response === false) {
-            throw new RuntimeException(
-                "No response from {$url}." .
-                ($reason === null ? '' : " {$reason}")
-            );
-        }
-        $status = 0;
-        // The response headers, the status line first. A redirect leaves
-        // more than one status line, and the last is the answer.
-        $responseHeaders = function_exists('http_get_last_response_headers')
-            ? (http_get_last_response_headers() ?? [])
-            : $http_response_header;
-        foreach ($responseHeaders as $header) {
-            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $header, $match)) {
-                $status = (int) $match[1];
-            }
-        }
-        // A warning from a request that was answered is not expected. It
-        // goes back with the answer, so that request() raises it again with
-        // the licence key masked.
-        return ['status' => $status, 'body' => $response, 'warning' => $reason];
-    }
-
-    /**
-     * The User-Agent naming the package and its installed version. The
-     * version comes from Composer's record of what is installed, so a
-     * development checkout reports its branch rather than a number.
-     */
-    private static function userAgent(): string
-    {
-        $version = 'unknown';
-        if (class_exists(InstalledVersions::class)) {
-            try {
-                $installed = InstalledVersions::getPrettyVersion(
-                    self::PACKAGE_NAME
-                );
-                if (is_string($installed) && $installed !== '') {
-                    $version = $installed;
-                }
-            } catch (Throwable $exception) {
-                // Not installed through Composer, so the version is unknown.
-            }
-        }
-        return self::PACKAGE_NAME . '/' . $version;
     }
 
     /**
      * The cloud's `errors` text from a 400 body, or the body itself where
-     * there is none.
+     * there is none, with the license key hidden.
      *
      * @param mixed $json
      */
     private function errorsText($json, string $body): string
     {
-        if (is_array($json) && isset($json['errors'])
-            && is_array($json['errors'])
-        ) {
-            $messages = [];
-            foreach ($json['errors'] as $error) {
-                if (is_string($error)) {
-                    $messages[] = $error;
-                }
-            }
-            if ($messages !== []) {
-                return $this->maskLicence(implode(' ', $messages));
-            }
-        }
-        return $this->excerpt($body);
+        return $this->cloud->errorsText($json, $body);
     }
 
     /**
-     * The text with the licence key, if one was given, replaced by its last
-     * 4 characters preceded by asterisks. A key of 4 characters or fewer is
-     * replaced entirely.
+     * The text with the license key, if one was given, replaced whole, as
+     * {@see CloudCaller::hide()} replaces it.
      */
-    private function maskLicence(string $text): string
+    private function hide(string $text): string
     {
-        if ($this->licenceKey === null) {
-            return $text;
-        }
-
-        $length = strlen($this->licenceKey);
-        $visible = self::LICENCE_VISIBLE_CHARACTERS;
-        $masked = $length <= $visible
-            ? str_repeat(self::LICENCE_MASK_CHARACTER, $length)
-            : str_repeat(self::LICENCE_MASK_CHARACTER, $length - $visible)
-                . substr($this->licenceKey, -$visible);
-
-        return str_replace(
-            [$this->licenceKey, rawurlencode($this->licenceKey)],
-            $masked,
-            $text
-        );
+        return $this->cloud->hide($text);
     }
 
-    /** The start of a body for a message, so a page of HTML stays short. */
+    /**
+     * The start of a body for a message, with the license key hidden.
+     */
     private function excerpt(string $body): string
     {
-        $trimmed = $this->maskLicence(trim($body));
-        return strlen($trimmed) > 200
-            ? substr($trimmed, 0, 200) . '...'
-            : $trimmed;
+        return $this->cloud->excerpt($body);
     }
 }

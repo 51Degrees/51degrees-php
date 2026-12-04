@@ -101,8 +101,30 @@ if (!is_file($autoload)) {
 }
 require $autoload;
 
+/**
+ * The value of an environment variable, read by its name and, when that
+ * is not set or is empty, by the deprecated name it replaced, whose use is
+ * written to the PHP error log.
+ */
+function readVariable(string $name, string $deprecated): string
+{
+    $value = (string) getenv($name);
+    if ($value !== '') {
+        return $value;
+    }
+
+    $value = (string) getenv($deprecated);
+    if ($value !== '') {
+        error_log("A value was read from the environment variable {$deprecated}, "
+            . "which is deprecated. {$name} replaces it, so set that to the "
+            . 'same value.');
+    }
+
+    return $value;
+}
+
 // The resource key is public by nature and names the account.
-$resource = (string) getenv('_51DEGREES_RESOURCE_KEY');
+$resource = readVariable('_51DEGREES_RESOURCE_KEY', 'RESOURCE_KEY');
 if (!$resource) {
     // The demo cannot run without the key, so the page says where to
     // create one, then gives the links to find out more. Having no key is
@@ -132,7 +154,7 @@ if (!$resource) {
 // servers. An account holding none has nothing to check against, so the
 // demo runs without it, and where the account does hold some the
 // redemption reports the context unreadable.
-$licence = (string) getenv('_51DEGREES_LICENSE_KEY') ?: null;
+$licence = readVariable('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY') ?: null;
 
 // One client for the server. The endpoint argument is left null so the
 // client reads _51DEGREES_CLOUD_ENDPOINT itself, the same variable the 51Degrees
@@ -195,8 +217,8 @@ if ($path === '/redeem') {
             : 'invalid';
         $redeemed = $client->redeem(
             $fodId,
-            $_GET['result'] ?? '',
-            $_GET['challenge'] ?? ''
+            sealedResult: $_GET['sealedResult'] ?? '',
+            transaction: $_GET['transaction'] ?? ''
         );
     } catch (NotSupportedException $error) {
         // The host answering does not offer the creator context at all,

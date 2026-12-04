@@ -293,7 +293,8 @@ class ExampleUtils
             return $args[0];
         }
         $env = EnvironmentVariable::read(
-            ExampleConstants::IPI_PATH_VARIABLE
+            ExampleConstants::IPI_PATH_VARIABLE,
+            ExampleConstants::IP_INTELLIGENCE_DATA_FILE_ENV_VAR
         );
 
         return $env !== '' && file_exists($env) ? $env : null;
@@ -350,7 +351,8 @@ class ExampleUtils
         }
 
         $key = EnvironmentVariable::read(
-            ExampleConstants::RESOURCE_KEY_VARIABLE
+            ExampleConstants::RESOURCE_KEY_VARIABLE,
+            ExampleConstants::CLOUD_RESOURCE_KEY_ENV_VAR
         );
 
         return $key === '' ? null : $key;
@@ -375,7 +377,8 @@ class ExampleUtils
         }
 
         $env = EnvironmentVariable::read(
-            ExampleConstants::IPI_PATH_VARIABLE
+            ExampleConstants::IPI_PATH_VARIABLE,
+            ExampleConstants::IP_INTELLIGENCE_DATA_FILE_ENV_VAR
         );
         if ($env && file_exists($env)) {
             return $env;

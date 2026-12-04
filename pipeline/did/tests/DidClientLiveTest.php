@@ -96,9 +96,37 @@ class DidClientLiveTest extends TestCase
      * of the client because the identifier describes the caller's own
      * connection. Evidence given is sent with the request.
      *
+     * Where the call requested HumanConfidence, being where the response
+     * holds the browser tests, the remote server decides whether the first
+     * call holds a 51Did, so null is returned when it holds none and the
+     * test that needed one ends there. Where the call did not request
+     * HumanConfidence, the 51Did comes on the first call and is returned.
+     *
      * @param array<string, string> $evidence
      */
-    private function create(array $evidence = []): FodId
+    private function create(array $evidence = []): ?FodId
+    {
+        $json = $this->json($evidence);
+        $value = self::probabilistic($json);
+        if ($value === null && self::requestedHumanConfidence($json)) {
+            return null;
+        }
+        $this->assertIsString(
+            $value,
+            'The json endpoint returned no probabilistic identifier: '
+            . substr((string) json_encode($json), 0, 200)
+        );
+        return FodId::fromBase64($value);
+    }
+
+    /**
+     * Calls the cloud `json` endpoint for the probabilistic 51Dids with the
+     * evidence given, and returns the answer.
+     *
+     * @param array<string, string> $evidence
+     * @return array<string, mixed>
+     */
+    private function json(array $evidence): array
     {
         $url = $this->client->getEndpoint() . 'json?' . http_build_query([
             'resource' => $this->resource,
@@ -107,6 +135,7 @@ class DidClientLiveTest extends TestCase
         $context = stream_context_create(['http' => [
             'header' => "User-Agent: fiftyone-pipeline-did-php-tests\r\n",
             'ignore_errors' => true,
+            'follow_location' => 0,
         ]]);
         $body = PhpMessage::take(function () use (&$url, &$context) {
             return file_get_contents($url, false, $context);
@@ -118,15 +147,36 @@ class DidClientLiveTest extends TestCase
             'The json endpoint did not answer with JSON: '
             . substr($body, 0, 200)
         );
-        $value = $json['fodid']['idproblic']
-            ?? $json['fodid']['idprobglobal']
-            ?? null;
-        $this->assertIsString(
-            $value,
-            'The json endpoint returned no probabilistic identifier: '
-            . substr($body, 0, 200)
-        );
-        return FodId::fromBase64($value);
+        return $json;
+    }
+
+    /**
+     * The probabilistic 51Did in a `json` answer, licensed first, or null
+     * where the answer holds none.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function probabilistic(array $json): ?string
+    {
+        foreach (['idproblic', 'idprobglobal'] as $field) {
+            $value = $json['fodid'][$field] ?? null;
+            if (is_string($value) && $value !== '') {
+                return $value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether the call requested HumanConfidence, being whether the answer
+     * holds the browser tests the remote server hands out with it.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function requestedHumanConfidence(array $json): bool
+    {
+        $script = $json['browserderived']['browsertestsjavascript'] ?? null;
+        return is_string($script) && $script !== '';
     }
 
     /**
@@ -139,6 +189,11 @@ class DidClientLiveTest extends TestCase
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         $this->assertTrue(
             $this->client->verifySignature($fodId),
             'Offline signature check failed.'
@@ -163,6 +218,11 @@ class DidClientLiveTest extends TestCase
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         try {
             $result = $this->client->redeem($fodId, 'not-base64url!!', 'challenge');
         } catch (NotSupportedException $exception) {
@@ -204,6 +264,11 @@ class DidClientLiveTest extends TestCase
             'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
             . 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
             . 'Mobile/15E148 Safari/604.1']);
+        if ($fodId === null) {
+            // The key lists HumanConfidence and the first call gave no
+            // 51Did, and only that call is tested.
+            return;
+        }
         $challenge = bin2hex(random_bytes(16));
         $url = $this->client->getEndpoint() . 'id/verify-context/'
             . rawurlencode($this->resource) . '?' . http_build_query([
@@ -234,7 +299,7 @@ class DidClientLiveTest extends TestCase
             );
         }
 
-        if (!$this->client->hasLicenceKey()) {
+        if (!$this->client->hasLicenseKey()) {
             $this->assertSame(
                 ContextOutcome::Unreadable,
                 $result->context,

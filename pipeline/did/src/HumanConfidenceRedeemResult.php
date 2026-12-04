@@ -66,14 +66,14 @@ final class HumanConfidenceRedeemResult
     public readonly ?string $rawStatus;
 
     /**
-     * The Value: High, Medium or Low as the sealed result carries it where
-     * the status is {@see RedeemStatus::Success}, and Medium otherwise.
+     * The Value the sealed result carries, High, Medium, or Low. The class
+     * summary above gives what it is where the status is not Success.
      */
     public readonly HumanConfidence $humanConfidence;
 
     /**
-     * Passive or Active, as the sealed result carries it, where the status
-     * is {@see RedeemStatus::Success}, and null otherwise.
+     * The source the sealed result carries, Passive or Active. The class
+     * summary above gives what it is where the status is not Success.
      */
     public readonly ?HumanConfidenceSource $humanConfidenceSource;
 

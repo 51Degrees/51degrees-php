@@ -24,7 +24,7 @@
 /**
  * @example onpremise/gettingStartedWeb.php
  *
- * This example shows how to use 51Degrees On-premise device detection in a web page to
+ * @details This example shows how to use 51Degrees On-premise device detection in a web page to
  * find out about the device from its User-Agent and User-Agent Client Hint
  * HTTP header values.
  *

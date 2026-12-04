@@ -54,7 +54,9 @@ final class HumanConfidenceRedeemResult
      * {@see RedeemStatus::Unconfirmed}, whatever the body says. A body that
      * is not a JSON object, or holds no `status`, and a word this build
      * does not know, read as {@see RedeemStatus::Unreadable}. So does a
-     * `success` whose Value or source is not one this build knows.
+     * `success` whose Value or source is not one this build knows. Where it
+     * is not {@see RedeemStatus::Success}, HumanConfidence is Medium and
+     * HumanConfidenceSource is null.
      */
     public readonly RedeemStatus $status;
 
@@ -66,14 +68,12 @@ final class HumanConfidenceRedeemResult
     public readonly ?string $rawStatus;
 
     /**
-     * The Value the sealed result carries, High, Medium, or Low. The class
-     * summary above gives what it is where the status is not Success.
+     * The Value the sealed result carries, High, Medium or Low.
      */
     public readonly HumanConfidence $humanConfidence;
 
     /**
-     * The source the sealed result carries, Passive or Active. The class
-     * summary above gives what it is where the status is not Success.
+     * The source the sealed result carries, Passive or Active.
      */
     public readonly ?HumanConfidenceSource $humanConfidenceSource;
 

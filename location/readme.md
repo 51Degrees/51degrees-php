@@ -11,12 +11,12 @@
 
 This repository contains the geo-location engines for the PHP implementation of the Pipeline API.
 
-## Pre-requesites
+## Prerequisites
 
-The Pipeline engines are written in PHP and target 5 and 7.
+The Pipeline engines are written in PHP and need PHP 7.4 or later.
 
 ## Packages
-- **geoLocation** - A Node.js engine which retrieves geo-location results by consuming data from the 51Degrees cloud service.
+- **geoLocation** - A PHP engine which retrieves geo-location results by consuming data from the 51Degrees cloud service.
 - **geoLocationPipelineBuilder** - Contains the geo-location engine builders.
 
 ## Installation
@@ -41,7 +41,7 @@ Make sure to select the latest version from [Composer.][composer]
 
 Examples can be found in the `examples` folder. See below for a list of examples.
 
-|Example|Description|Implemtation|
+|Example|Description|Implementation|
 |-------|-----------|------------|
 |gettingstarted.php|This example uses geo-location to determine the country from a longitude and latitude.|Cloud|
 |configurefromfile.php|This examples creates a pipeline from a configuration file to set up geo-location.|Cloud|

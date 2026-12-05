@@ -1,15 +1,14 @@
 // Runs the creator context demo page's script in Node with a small stand
 // in for a browser, and prints what the page did as one line of JSON.
 //
-// Usage: node creator_context_page_harness.js <page.html> [51did]
+// Usage: node creator_context_page_harness.js <page.html> [--ids=<which>] [51did]
 //
-// The optional second argument is the identifier the page is opened with,
-// which is the transplant path. Without it the page creates one.
+// The optional identifier is the one the page is opened with, which is the
+// transplant path. Without it the page creates one.
 //
-// The environment variable HARNESS_IDS chooses what the stand in client
-// script reports: unset, all six 51Did values, "global" only the three
-// global ones, as for a resource key without the licensed ones, and
-// "none" no 51Did section at all.
+// --ids chooses what the stand in client script reports: without it, all
+// six 51Did values, "global" only the three global ones, as for an account
+// that holds no licence key, and "none" no 51Did section at all.
 //
 // The stand in gives the page a document, a window, a location and a
 // fetch. Inserting a script element stands for loading the 51Degrees
@@ -27,7 +26,14 @@ const fs = require('fs');
 const vm = require('vm');
 
 const pageFile = process.argv[2];
-const given = process.argv[3];
+const options = process.argv.slice(3);
+const idsOption = options.find(function (arg) {
+    return arg.startsWith('--ids=');
+});
+const ids = idsOption === undefined ? '' : idsOption.slice('--ids='.length);
+const given = options.find(function (arg) {
+    return !arg.startsWith('--ids=');
+});
 
 const page = fs.readFileSync(pageFile, 'utf8');
 // A checkout on Windows has carriage returns in it, so the ends of
@@ -54,9 +60,9 @@ const IDS = {
     idrandlic: 'rand+lic/value='
 };
 
-const reported = process.env.HARNESS_IDS === 'none'
+const reported = ids === 'none'
     ? null
-    : process.env.HARNESS_IDS === 'global'
+    : ids === 'global'
         ? Object.fromEntries(Object.entries(IDS).filter(function (entry) {
             return entry[0].endsWith('global');
         }))

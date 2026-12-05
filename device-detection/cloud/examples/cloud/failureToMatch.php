@@ -83,6 +83,11 @@ if (empty($resourceKey)) {
     ExampleUtils::endWithoutResourceKey($message, __FILE__);
 }
 
+// A key is never printed, so an error that ends the example, which can
+// hold the address of a request to the cloud service, says what went wrong
+// without it.
+ExampleUtils::hideKeyInErrors($resourceKey, __FILE__);
+
 $builder = new DeviceDetectionPipelineBuilder(array(
     "resourceKey" => $resourceKey,
     "restrictedProperties" => array() // All properties by default
@@ -118,8 +123,8 @@ function failuretomatch_checkifmobile($pipeline, $userAgent = "")
 
     // First we check if the property we're looking for has a meaningful result
 
-    print("Does User-Agent '<b>" . $userAgent . "</b>' represent a mobile device?:");
-    print("</br>\n");
+    echo "Does User-Agent '" . ExampleUtils::bold($userAgent) . "' represent a mobile device?:";
+    echo ExampleUtils::lineBreak();
 
     if ($result->device->ismobile->hasValue) {
         if ($result->device->ismobile->value) {
@@ -129,26 +134,26 @@ function failuretomatch_checkifmobile($pipeline, $userAgent = "")
         }
     } else {
         print("We don't know for sure. The reason given is:");
-        print("</br>\n");
+        echo ExampleUtils::lineBreak();
         // If it doesn't have a meaningful result, we echo out the reason why
         // it wasn't meaningful
         print($result->device->ismobile->noValueMessage);
-        print("</br>\n");
+        echo ExampleUtils::lineBreak();
         print("This is because the supplied User-Agent cannot be " .
             "mapped to any known device.");
     }
 
     // HardwareVendor needs a paid resource key. The value is read only
     // when the key in use returns it.
-    echo "</br>\n";
+    echo ExampleUtils::lineBreak();
     echo 'Hardware Vendor: ' . ExampleUtils::getPaidValue(
         $pipeline,
         $result->device,
         'hardwarevendor'
     );
 
-    print("</br>\n");
-    print("</br>\n");
+    echo ExampleUtils::lineBreak();
+    echo ExampleUtils::lineBreak();
 }
 
 

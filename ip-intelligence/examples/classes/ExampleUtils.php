@@ -39,6 +39,10 @@ class ExampleUtils
     // key returns, when the key in use does not return it.
     public const NEEDS_PAID_KEY = 'needs a paid Resource Key';
 
+    // Shown in place of the resource key in anything an example prints or
+    // logs. A key is never printed, only whether one is set.
+    public const KEY_HIDDEN = '(the resource key that is set)';
+
     // The utm_term of the links given when the resource key does not
     // return properties that need a paid one.
     private const PAID_PROPERTIES_TERM = 'paid-properties';
@@ -683,6 +687,39 @@ class ExampleUtils
             // data file. Report it rather than aborting the whole example.
             fwrite($output, sprintf("\t%s: (not available - %s)\n", $name, $e->getMessage()));
         }
+    }
+
+    /**
+     * The text with the resource key replaced by KEY_HIDDEN. The cloud
+     * service's errors carry the address of the request, which holds the
+     * key.
+     *
+     * @param null|string $key The resource key in use
+     */
+    public static function withoutKey(string $text, ?string $key): string
+    {
+        return $key === null || $key === ''
+            ? $text
+            : str_replace($key, self::KEY_HIDDEN, $text);
+    }
+
+    /**
+     * Makes an error that ends a console example, such as the cloud
+     * service being out of reach, say what went wrong on standard error
+     * without the resource key, followed by the "Find out more" section,
+     * and end the example with status 1.
+     *
+     * @param null|string $key The resource key in use
+     * @param string $exampleFile The example's file, __FILE__
+     */
+    public static function hideKeyInErrors(?string $key, string $exampleFile): void
+    {
+        set_exception_handler(static function (\Throwable $error) use ($key, $exampleFile): void {
+            fwrite(STDERR, 'The example stopped. ' . get_class($error) . ': ' .
+                self::withoutKey($error->getMessage(), $key) . "\n");
+            self::printFindOutMore($exampleFile);
+            exit(1);
+        });
     }
 
     /**

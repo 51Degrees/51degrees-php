@@ -171,8 +171,9 @@ if (!$resourceKey) {
         $evidence = $flowData->evidence->getAll();
     } catch (\Throwable $e) {
         // The cloud request engine puts the request URL, which carries the
-        // resource key, in its error text - so never render it.
-        error_log('IP intelligence example failed: ' . $e->getMessage());
+        // resource key, in its error text - so never render it, and log it
+        // with the key left out.
+        error_log('IP intelligence example failed: ' . ExampleUtils::withoutKey($e->getMessage(), $resourceKey));
         $error = 'The lookup could not be completed. See the server log for details.';
     }
 }

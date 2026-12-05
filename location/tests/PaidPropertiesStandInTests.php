@@ -52,6 +52,10 @@ class PaidPropertiesStandInTests extends TestCase
     // The class the example that adds device detection needs.
     private const DEVICE_DETECTION_CLOUD = 'fiftyone\pipeline\devicedetection\DeviceDetectionCloud';
 
+    // The source of this repository's device detection cloud package,
+    // which deviceDetectionAutoload.php loads the example's classes from.
+    private const DEVICE_DETECTION_SOURCE = __DIR__ . '/../../device-detection/cloud/src';
+
     // A contact link that follows the 51Degrees convention, with exactly
     // the five parameters in order and a term of at most 60 characters,
     // at the end of the text.
@@ -113,6 +117,38 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
+     * A key is never printed. When the cloud service cannot be reached,
+     * its error holds the address of the request, which holds the key, so
+     * the example says it stopped with the key left out, and ends with
+     * Find out more.
+     *
+     * @dataProvider consoleExamples
+     */
+    #[DataProvider('consoleExamples')]
+    public function testAnUnreachableCloudDoesNotPrintTheKey(string $script)
+    {
+        $key = 'key-that-must-not-be-printed';
+        $php = [];
+        if ($script === 'combiningservices.php' && !class_exists(self::DEVICE_DETECTION_CLOUD)) {
+            $php = ['-d', 'auto_prepend_file=' . __DIR__ . '/deviceDetectionAutoload.php'];
+        }
+        $run = ExampleRun::run(
+            __DIR__ . "/../examples/cloud/{$script}",
+            $php,
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            [
+                Constants::RESOURCE_KEY_VARIABLE => $key,
+                '_51DEGREES_CLOUD_ENDPOINT' => 'http://' . self::closedAddress() . '/api/v4/',
+            ]
+        );
+        $this->assertSame(1, $run->status, $run->printed());
+        $this->assertStringContainsString('The example stopped. ', $run->errors, $run->printed());
+        $this->assertStringContainsString(Constants::KEY_HIDDEN, $run->errors, $run->printed());
+        $this->assertStringNotContainsString($key, $run->output . $run->errors, $run->printed());
+        $run->assertEndsWithFindOutMore();
+    }
+
+    /**
      * @return array<string, array{string}>
      */
     public static function consoleExamples(): array
@@ -155,12 +191,18 @@ class PaidPropertiesStandInTests extends TestCase
      */
     private function runConsole(string $script, string $key): ExampleRun
     {
+        $php = [];
         if ($script === 'combiningservices.php' && !class_exists(self::DEVICE_DETECTION_CLOUD)) {
-            $this->markTestSkipped('The 51degrees/fiftyone.devicedetection package is not installed.');
+            // The location package does not require device detection, so
+            // its classes come from this repository's own package.
+            if (!is_dir(self::DEVICE_DETECTION_SOURCE)) {
+                $this->markTestSkipped('The device detection cloud package is not here.');
+            }
+            $php = ['-d', 'auto_prepend_file=' . __DIR__ . '/deviceDetectionAutoload.php'];
         }
         $run = ExampleRun::run(
             __DIR__ . "/../examples/cloud/{$script}",
-            [],
+            $php,
             ExampleRun::RESOURCE_KEY_VARIABLES,
             $this->environment($key)
         );
@@ -218,6 +260,21 @@ class PaidPropertiesStandInTests extends TestCase
             'the configuration page at ' . $this->link('configure', $content) .
             '. If it is free, contact us about a paid one at ' .
             $this->link('contact-us', $content);
+    }
+
+    /**
+     * An address on this machine with a port nothing listens on.
+     */
+    private static function closedAddress(): string
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        if ($socket === false) {
+            throw new \RuntimeException('No free port was found.');
+        }
+        $address = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+
+        return $address;
     }
 
     /**

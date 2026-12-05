@@ -167,6 +167,18 @@ $licence = readVariable('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY') ?: null;
 // through its __API__ placeholder.
 $client = new DidClient($resource, $licence);
 
+/**
+ * The text with the resource key and the licence key left out. A key is
+ * never shown, only whether one is set, and the cloud's errors can carry
+ * the address of a request, which holds the resource key.
+ */
+function withoutKeys(string $text, string $resource, ?string $licence): string
+{
+    $keys = array_filter([$resource, (string) $licence], 'strlen');
+
+    return str_replace($keys, '(the key that is set)', $text);
+}
+
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
 /**
@@ -230,18 +242,19 @@ if ($path === '/redeem') {
         return;
     } catch (InvalidArgumentException $error) {
         // The cloud refused the 51Did, and its message says why.
-        answerJson(400, ['errors' => [$error->getMessage()]]);
+        answerJson(400, ['errors' => [withoutKeys($error->getMessage(), $resource, $licence)]]);
         return;
     } catch (CloudException $error) {
         // Another status from the service, relayed with what it said.
         $status = $error->getStatusCode();
         answerJson($status >= 100 ? $status : 502, [
-            'error' => $error->getMessage(),
+            'error' => withoutKeys($error->getMessage(), $resource, $licence),
         ]);
         return;
     } catch (Throwable $error) {
         // The cloud could not be reached, or a key could not be read.
-        answerJson(502, ['error' => 'redeem failed: ' . $error->getMessage()]);
+        answerJson(502, ['error' => 'redeem failed: '
+            . withoutKeys($error->getMessage(), $resource, $licence)]);
         return;
     }
     // The cloud's own shape (signature, context, factors when present,

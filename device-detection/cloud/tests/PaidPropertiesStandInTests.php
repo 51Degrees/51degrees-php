@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\devicedetection\tests;
 use fiftyone\pipeline\devicedetection\examples\cloud\classes\ExampleUtils;
 use fiftyone\pipeline\devicedetection\tests\classes\ExampleRun;
 use fiftyone\pipeline\devicedetection\tests\classes\StandInCloud;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -138,6 +139,48 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
+     * A key is never printed. When the cloud service cannot be reached,
+     * its error holds the address of the request, which holds the key, so
+     * the example says it stopped with the key left out, and ends with
+     * Find out more.
+     *
+     * @dataProvider consoleExamples
+     */
+    #[DataProvider('consoleExamples')]
+    public function testAnUnreachableCloudDoesNotPrintTheKey(string $script)
+    {
+        $key = 'key-that-must-not-be-printed';
+        $run = ExampleRun::run(
+            __DIR__ . "/../examples/{$script}",
+            ['-d', 'display_errors=stderr'],
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            [
+                ExampleUtils::RESOURCE_KEY_ENV_VAR => $key,
+                ExampleUtils::CLOUD_ENDPOINT_VARIABLE => 'http://' . self::closedAddress() . '/api/v4/',
+            ]
+        );
+        $this->assertSame(1, $run->status, $run->printed());
+        $this->assertStringContainsString('The example stopped. ', $run->errors, $run->printed());
+        $this->assertStringContainsString(ExampleUtils::KEY_HIDDEN, $run->errors, $run->printed());
+        $this->assertStringNotContainsString($key, $run->output . $run->errors, $run->printed());
+        $run->assertEndsWithFindOutMore();
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function consoleExamples(): array
+    {
+        return [
+            'gettingStartedConsole' => [self::GETTING_STARTED],
+            'failureToMatch' => [self::FAILURE_TO_MATCH],
+            'metadataConsole' => ['cloud/metadataConsole.php'],
+            'nativeModelLookupConsole' => ['cloud/nativeModelLookupConsole.php'],
+            'tacLookupConsole' => ['cloud/tacLookupConsole.php'],
+        ];
+    }
+
+    /**
      * The line names one property as needing a paid key, and two or more
      * as needing one, with "it" or "them" to match.
      */
@@ -176,6 +219,9 @@ class PaidPropertiesStandInTests extends TestCase
         );
         $this->assertSame(0, $run->status, $run->printed());
         $run->assertEndsWithFindOutMore();
+        foreach (['</br>', '<br', '<b>'] as $html) {
+            $this->assertStringNotContainsString($html, $run->output, $run->printed());
+        }
 
         return $run;
     }
@@ -218,6 +264,21 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertStringNotContainsString(ExampleUtils::NEEDS_PAID_KEY, $run->output, $run->printed());
         $this->assertStringNotContainsString('a paid Resource Key', $run->output, $run->printed());
         $this->assertStringNotContainsString('utm_term=paid-properties', $run->output, $run->printed());
+    }
+
+    /**
+     * An address on this machine with a port nothing listens on.
+     */
+    private static function closedAddress(): string
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        if ($socket === false) {
+            throw new \RuntimeException('No free port was found.');
+        }
+        $address = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+
+        return $address;
     }
 
     /**

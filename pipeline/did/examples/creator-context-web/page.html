@@ -94,14 +94,12 @@
     </table>
   </div>
 
-  <!-- Shown when the resource key does not return some of the 51Did
-       properties, which need a paid Resource Key. The script names them
-       and says "it" or "them" to match. -->
-  <div id="paid-key" class="c-eg-message" style="display: none">
-    <p class="c-eg-message__text"><span id="paid-key-text"></span>
-    <a href="https://51degrees.com/configure?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties">https://51degrees.com/configure?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties</a>. If it
-    is free, contact us about a paid one at
-    <a href="https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties">https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties</a></p>
+  <!-- Shown when the cloud returns none of some licensed identifiers,
+       which only an account holding a licence key gets. The script names
+       them. -->
+  <div id="licence-key" class="c-eg-message" style="display: none">
+    <p class="c-eg-message__text"><span id="licence-key-text"></span>
+    <a href="https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=licence-key">https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=licence-key</a></p>
   </div>
 
   <div id="share" class="c-eg-message" style="display: none">
@@ -197,19 +195,21 @@
     document.getElementById(id).style.display = "";
   }
 
-  // Says which 51Did properties the resource key does not return, and
-  // what to do about it, which the paid-key section ends with links for.
-  // The key may be free, or paid and set up without them.
-  function paidKeyNote(names) {
+  // Says which licensed identifiers the cloud did not return. Only an
+  // account that holds a licence key gets them, whatever its resource key
+  // asks for, so the note offers a licence key, and the licence-key
+  // section ends with the link to contact us about one.
+  function licenceKeyNote(names) {
     var last = names[names.length - 1];
     var rest = names.slice(0, -1);
     var text = rest.length === 0
-      ? last + " needs a paid Resource Key. If yours is paid, add it"
+      ? last + " is"
       : rest.join(", ") + (rest.length > 1 ? "," : "") + " and " + last
-        + " need a paid Resource Key. If yours is paid, add them";
-    document.getElementById("paid-key-text").textContent =
-      text + " on the configuration page at";
-    reveal("paid-key");
+        + " are";
+    document.getElementById("licence-key-text").textContent = text
+      + " returned only to an account that holds a licence key. To get one,"
+      + " contact us at";
+    reveal("licence-key");
   }
 
   function urlSafe(owid) {
@@ -412,7 +412,6 @@
           // page checking an identifier from another browser still wants
           // the script for its snippet values and does not need one of
           // its own.
-          paidKeyNote(families.map(function (family) { return family[3]; }));
           throw new Error("the client script completed with no 51Did "
             + "section, so this resource key is not entitled to one");
         }
@@ -435,14 +434,14 @@
           tr.appendChild(testCell);
         });
         reveal("ids");
-        // The licensed identifiers need a paid Resource Key. A free key,
-        // or a paid one set up without them, does not return them, so the
-        // page says once what to do about it.
+        // The licensed identifiers are returned only to an account that
+        // holds a licence key, so when they are missing the page says once
+        // how to get one.
         var missing = families.filter(function (family) {
           return family[1] === "Licensed" && !json.fodid[family[2]];
         }).map(function (family) { return family[3]; });
         if (missing.length > 0) {
-          paidKeyNote(missing);
+          licenceKeyNote(missing);
         }
         // The licensed identifier where the account holds licence keys,
         // otherwise the global one. Both carry the creator context, which

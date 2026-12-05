@@ -89,28 +89,18 @@ class CreatorContextPageTest extends TestCase
     /**
      * Runs the page's script and returns what the harness recorded. $ids
      * chooses which 51Did values the stand in client script reports, as
-     * the harness's HARNESS_IDS reads it, all six when null.
+     * the harness's --ids option reads it, all six when null.
      *
      * @return array<string, mixed>
      */
     private function runPage(?string $given = null, ?string $ids = null): array
     {
-        putenv($ids === null ? 'HARNESS_IDS' : 'HARNESS_IDS=' . $ids);
-        try {
-            return $this->runHarness($given);
-        } finally {
-            putenv('HARNESS_IDS');
-        }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function runHarness(?string $given): array
-    {
         $command = escapeshellarg((string)self::$node) . ' '
             . escapeshellarg($this->harness()) . ' '
             . escapeshellarg($this->page());
+        if ($ids !== null) {
+            $command .= ' ' . escapeshellarg('--ids=' . $ids);
+        }
         if ($given !== null) {
             $command .= ' ' . escapeshellarg($given);
         }
@@ -273,30 +263,29 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * A resource key that returns every 51Did gets no word about a paid
-     * key.
+     * An account that gets every 51Did gets no word about a licence key.
      */
-    public function testEveryIdentifierGivesNoPaidKeyNote(): void
+    public function testEveryIdentifierGivesNoLicenceKeyNote(): void
     {
         $record = $this->runPage();
-        $this->assertNotContains('paid-key', $record['revealed']);
-        $this->assertArrayNotHasKey('paid-key-text', $record['rows']);
+        $this->assertNotContains('licence-key', $record['revealed']);
+        $this->assertArrayNotHasKey('licence-key-text', $record['rows']);
     }
 
     /**
-     * The licensed identifiers need a paid Resource Key. A key that does
-     * not return them, being a free one or a paid one set up without
-     * them, gets the note naming them, and the page still carries the
-     * global identifier through verification.
+     * The licensed identifiers are returned only to an account that holds
+     * a licence key. When they are missing the page names them and says to
+     * contact us about a licence key, and still carries the global
+     * identifier through verification.
      */
-    public function testMissingLicensedIdentifiersGiveThePaidKeyNote(): void
+    public function testMissingLicensedIdentifiersGiveTheLicenceKeyNote(): void
     {
         $record = $this->runPage(null, 'global');
-        $this->assertContains('paid-key', $record['revealed']);
+        $this->assertContains('licence-key', $record['revealed']);
         $this->assertSame(
-            'IdProbLic, IdHemLic, and IdRandLic need a paid Resource Key. '
-            . 'If yours is paid, add them on the configuration page at',
-            $record['rows']['paid-key-text']
+            'IdProbLic, IdHemLic, and IdRandLic are returned only to an '
+            . 'account that holds a licence key. To get one, contact us at',
+            $record['rows']['licence-key-text']
         );
         $this->assertSame(
             'created for this browser',
@@ -306,53 +295,47 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * A key that returns no 51Did at all gets the note naming all six.
+     * With no 51Did section at all the page reports the failure, and does
+     * not say which identifiers need what, which the client script's
+     * answer cannot tell.
      */
-    public function testNoIdentifiersGiveThePaidKeyNote(): void
+    public function testNoIdentifiersGiveNoLicenceKeyNote(): void
     {
         $record = $this->runPage(null, 'none');
-        $this->assertContains('paid-key', $record['revealed']);
-        $this->assertSame(
-            'IdProbGlobal, IdProbLic, IdHemGlobal, IdHemLic, IdRandGlobal, '
-            . 'and IdRandLic need a paid Resource Key. If yours is paid, add '
-            . 'them on the configuration page at',
-            $record['rows']['paid-key-text']
-        );
+        $this->assertNotContains('licence-key', $record['revealed']);
         $this->assertSame('failed', $record['rows']['s-create']);
     }
 
     /**
-     * The note the page shows reads on from the script's text to the
-     * configuration page link, and ends with the contact link, which
-     * carries the five campaign tags of the 51Degrees convention.
+     * The note's link, which reads on from the script's text, is the
+     * contact link, carrying the five campaign tags of the 51Degrees
+     * convention.
      */
     private function assertNoteEndsWithTheContactLink(): void
     {
         $page = file_get_contents($this->page());
         $this->assertIsString($page);
         $found = preg_match(
-            '~<div id="paid-key"[^>]*>\s*<p class="c-eg-message__text">'
-            . '<span id="paid-key-text"></span>(.*?)</p>~s',
+            '~<div id="licence-key"[^>]*>\\s*<p class="c-eg-message__text">'
+            . '<span id="licence-key-text"></span>(.*?)</p>~s',
             $page,
             $matches
         );
-        $this->assertSame(1, $found, 'the page has the paid key note');
+        $this->assertSame(1, $found, 'the page has the licence key note');
         $text = trim((string)preg_replace(
-            '~\s+~',
+            '~\\s+~',
             ' ',
             html_entity_decode(strip_tags($matches[1]))
         ));
-        $link = 'https://51degrees.com/%s?utm_source=code&utm_medium=example'
-            . '&utm_campaign=51degrees-php'
-            . '&utm_content=examples-creator-context-web-page.html'
-            . '&utm_term=paid-properties';
         $this->assertSame(
-            sprintf($link, 'configure') . '. If it is free, contact us about '
-            . 'a paid one at ' . sprintf($link, 'contact-us'),
+            'https://51degrees.com/contact-us?utm_source=code'
+            . '&utm_medium=example&utm_campaign=51degrees-php'
+            . '&utm_content=examples-creator-context-web-page.html'
+            . '&utm_term=licence-key',
             $text
         );
         $this->assertMatchesRegularExpression(
-            '~https://51degrees\.com/contact-us\?utm_source=code'
+            '~^https://51degrees\\.com/contact-us\\?utm_source=code'
             . '&utm_medium=example&utm_campaign=51degrees-php'
             . '&utm_content=[a-z0-9][a-z0-9._-]*'
             . '&utm_term=[a-z0-9][a-z0-9._-]{0,59}$~',

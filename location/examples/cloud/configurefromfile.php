@@ -109,6 +109,11 @@ if (substr($resourceKey, 0, 2) === "!!") {
     return;
 }
 
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+Constants::hideKeyInErrors($resourceKey, __FILE__);
+
 $pipeline = $builder->buildFromConfig($config);
 
 $flowData = $pipeline->createFlowData();

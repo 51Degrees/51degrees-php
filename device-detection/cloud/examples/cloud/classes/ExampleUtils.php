@@ -62,6 +62,10 @@ class ExampleUtils
     // resource key returns, when the key in use does not return it.
     public const NEEDS_PAID_KEY = 'needs a paid Resource Key';
 
+    // Shown in place of the resource key in anything an example prints or
+    // logs. A key is never printed, only whether one is set.
+    public const KEY_HIDDEN = '(the resource key that is set)';
+
     // Properties that only a paid resource key returns, which the examples
     // ask for to show what a paid key adds.
     public const PAID_PROPERTIES = ['HardwareVendor', 'HardwareName', 'DeviceType'];
@@ -154,6 +158,74 @@ class ExampleUtils
                 $element['BuildParameters']['resourceKey'] = $key;
             }
         }
+    }
+
+    /**
+     * A line break, being a new line from the command line and an HTML line
+     * break from a web server, so that an example reads well run either
+     * way and a link at the end of a line is followed by nothing.
+     *
+     * @return string
+     */
+    public static function lineBreak()
+    {
+        return php_sapi_name() === 'cli' ? "\n" : "<br/>\n";
+    }
+
+    /**
+     * Text shown in bold from a web server, and as it is from the command
+     * line, where HTML would be printed as it stands.
+     *
+     * @param string $text
+     * @return string
+     */
+    public static function bold($text)
+    {
+        return php_sapi_name() === 'cli'
+            ? $text
+            : '<b>' . htmlspecialchars($text) . '</b>';
+    }
+
+    /**
+     * The text with the resource key replaced by KEY_HIDDEN. The cloud
+     * service's errors carry the address of the request, which holds the
+     * key.
+     *
+     * @param string $text
+     * @param null|string $key The resource key in use
+     * @return string
+     */
+    public static function withoutKey($text, $key)
+    {
+        return empty($key) ? $text : str_replace($key, self::KEY_HIDDEN, $text);
+    }
+
+    /**
+     * Makes an error that ends the example, such as the cloud service
+     * being out of reach, say what went wrong without the resource key.
+     * From the command line the message goes to standard error, followed
+     * by the "Find out more" section, and the example ends with status 1.
+     * From a web server the message goes to the server's log, and the page
+     * says only that the example stopped.
+     *
+     * @param null|string $key The resource key in use
+     * @param string $exampleFile The example's file, __FILE__
+     */
+    public static function hideKeyInErrors($key, $exampleFile)
+    {
+        set_exception_handler(function ($error) use ($key, $exampleFile) {
+            $message = 'The example stopped. ' . get_class($error) . ': ' .
+                self::withoutKey($error->getMessage(), $key);
+            if (php_sapi_name() === 'cli') {
+                fwrite(STDERR, $message . "\n");
+                self::printFindOutMore($exampleFile);
+                exit(1);
+            }
+            error_log($message);
+            http_response_code(500);
+            echo "<p>The example stopped. The server's log says why.</p>\n";
+            self::printFindOutMore($exampleFile);
+        });
     }
 
     public static function output($message)

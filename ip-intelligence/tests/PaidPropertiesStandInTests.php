@@ -30,6 +30,7 @@ use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
 use fiftyone\pipeline\ipintelligence\tests\classes\ExampleRun;
 use fiftyone\pipeline\ipintelligence\tests\classes\StandInCloud;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -174,6 +175,47 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
+     * @return array<string, array{string}>
+     */
+    public static function consoleExamples(): array
+    {
+        return [
+            'gettingstarted' => ['cloud/gettingstarted-console.php'],
+            'getallproperties' => ['cloud/getallproperties-console.php'],
+            'metadata' => ['cloud/metadata-console.php'],
+            'mixed' => ['cloud/mixed/gettingstarted-console.php'],
+        ];
+    }
+
+    /**
+     * A key is never printed. When the cloud service cannot be reached,
+     * its error holds the address of the request, which holds the key, so
+     * the example says it stopped with the key left out, and ends with
+     * Find out more.
+     *
+     * @dataProvider consoleExamples
+     */
+    #[DataProvider('consoleExamples')]
+    public function testAnUnreachableCloudDoesNotPrintTheKey(string $script): void
+    {
+        $key = 'key-that-must-not-be-printed';
+        $run = ExampleRun::run(
+            __DIR__ . "/../examples/{$script}",
+            [],
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            [
+                '_51DEGREES_RESOURCE_KEY' => $key,
+                '_51DEGREES_CLOUD_ENDPOINT' => 'http://' . self::closedAddress() . '/api/v4/',
+            ]
+        );
+        $this->assertSame(1, $run->status, $run->printed());
+        $this->assertStringContainsString('The example stopped. ', $run->errors, $run->printed());
+        $this->assertStringContainsString(ExampleUtils::KEY_HIDDEN, $run->errors, $run->printed());
+        $this->assertStringNotContainsString($key, $run->output . $run->errors, $run->printed());
+        $run->assertEndsWithFindOutMore();
+    }
+
+    /**
      * The message names one property as needing a paid key, and two or
      * more as needing one, with "it" or "them" to match.
      */
@@ -313,6 +355,21 @@ class PaidPropertiesStandInTests extends TestCase
             ' on the configuration page at ' . $this->link('configure', $content) .
             '. If it is free, contact us about a paid one at ' .
             $this->link('contact-us', $content);
+    }
+
+    /**
+     * An address on this machine with a port nothing listens on.
+     */
+    private static function closedAddress(): string
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        if ($socket === false) {
+            throw new \RuntimeException('No free port was found.');
+        }
+        $address = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+
+        return $address;
     }
 
     /**

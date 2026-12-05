@@ -23,6 +23,22 @@ if (-not $dataFile) {
     throw "Neither the Enterprise nor the Lite data file is in $RepoName/assets, so the performance example cannot run"
 }
 
+# The 20,000 IP addresses of the data repository's evidence, which
+# fetch-assets.ps1 fetches into the assets of the common-ci folder this runs
+# from, so the figures are for a mix of addresses, as Python and Node
+# measure, and not for the few the example holds.
+$evidenceFile = Join-Path $PWD 'assets' 'ip-intelligence-evidence.yml'
+if (-not (Test-Path -LiteralPath $evidenceFile -PathType Leaf)) {
+    throw "The evidence is not at $evidenceFile, so the performance example cannot run"
+}
+# The example says how many addresses it read, which must be every client IP
+# in the file, so a change to the file's form that it reads only part of
+# fails here rather than measuring a few addresses.
+$addresses = @(Select-String -LiteralPath $evidenceFile -Pattern '^[a-z]+\.client-ip:').Count
+if ($addresses -eq 0) {
+    throw "$evidenceFile holds no client IP, so the performance example cannot run"
+}
+
 # The figure that follows $Label in the example's output, which prints its
 # results for people rather than as JSON.
 function Get-Figure ([string[]]$Lines, [string]$Label) {
@@ -46,14 +62,20 @@ $perfSummary = New-Item -ItemType directory -Path $RepoName/test-results/perform
 
 Push-Location $RepoName
 try {
-    Write-Output "Running the performance example on $dataFile"
-    $output = @(php -d "FiftyOneDegreesIpIntelligenceEngine.data_file=$dataFile" examples/onpremise/performance-console.php)
+    Write-Output "Running the performance example on $dataFile with $evidenceFile"
+    $output = @(php -d "FiftyOneDegreesIpIntelligenceEngine.data_file=$dataFile" examples/onpremise/performance-console.php $dataFile 10 $evidenceFile)
     $output | ForEach-Object { Write-Output $_ }
     if ($LASTEXITCODE -ne 0) {
         throw "The performance example failed with code $LASTEXITCODE"
     }
     if (-not ($output | Where-Object { $_.Trim() -eq "Data file: $dataFile" })) {
         throw "The performance example did not measure $dataFile"
+    }
+    if (-not ($output | Where-Object { $_.Trim() -eq "Evidence: $evidenceFile" })) {
+        throw "The performance example did not look up the addresses in $evidenceFile"
+    }
+    if (-not ($output | Where-Object { $_.Trim() -like "IP addresses: $addresses,*" })) {
+        throw "The performance example did not read the $addresses addresses in $evidenceFile"
     }
 
     # The engine looks up IP addresses, so the figures are named for lookups,

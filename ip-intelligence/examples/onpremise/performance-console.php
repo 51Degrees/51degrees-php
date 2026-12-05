@@ -41,6 +41,11 @@ ExampleUtils::startWithEngine($argv, ExampleConstants::ASN_DATA_FILE_NAME);
 // lookups against the multi-million-profile enterprise data file).
 $maxSeconds = (count($argv) > 2 && is_numeric($argv[2])) ? (float) $argv[2] : 10.0;
 
-(new PerformanceConsoleOnPremise())->run($maxSeconds, STDOUT);
+// A YAML evidence file of IP addresses to look up, such as the data
+// repository's ip-intelligence/evidence.yml, in place of the few the example
+// holds.
+$evidenceFile = count($argv) > 3 ? $argv[3] : null;
+
+(new PerformanceConsoleOnPremise())->run($maxSeconds, STDOUT, $evidenceFile);
 
 ExampleUtils::printFindOutMore(__FILE__);

@@ -25,7 +25,12 @@ $freeFiles = [ordered]@{
     '51Degrees-IPIV4AsnIpiV41.ipi' = '51Degrees-IPIV4AsnIpiV41.ipi'
 }
 
-$fetch = @($assets) + @($freeFiles.Keys | Where-Object { $_ -notin $assets })
+# The performance step looks up the IP addresses in the data repository's
+# evidence, as the Python benchmark does, and reads it where the shared step
+# leaves it.
+$evidence = 'ip-intelligence-evidence.yml'
+$fetch = @($assets) + @($freeFiles.Keys | Where-Object { $_ -notin $assets }) +
+    @($evidence)
 ./steps/fetch-assets.ps1 -Assets $fetch
 
 # The tests look for the data file under the repository, but the shared step

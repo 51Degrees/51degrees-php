@@ -62,6 +62,11 @@ if (substr($resourceKey, 0, 2) === "!!") {
     return;
 }
 
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+Constants::hideKeyInErrors($resourceKey, __FILE__);
+
 // We create some settings for the JavaScriptBuilder,
 // in this case an endpoint to call back to to retrieve additional
 // properties populated by client side evidence
@@ -173,7 +178,23 @@ if ($result->location->town->hasValue) {
 }
 echo "</dd>";
 
+// Road needs a paid resource key. Its value is read only when the key in
+// use returns it.
+echo '<dt>';
+echo '<strong>Road</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, Constants::PAID_PROPERTY));
+echo '</dd>';
+
 echo "</dl>";
+
+// A free resource key, or a paid one set up without it, does not return
+// Road, so the page says once what to do about it.
+$missing = Constants::getMissingProperties($pipeline, [Constants::PAID_PROPERTY]);
+if ($missing !== []) {
+    Constants::printPaidPropertiesMessage($missing, __FILE__);
+}
 
 echo "
 <p>

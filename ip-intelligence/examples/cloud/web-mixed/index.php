@@ -38,6 +38,7 @@ require_once __DIR__ . '/../../../vendor/autoload.php';
 use fiftyone\pipeline\core\Utils;
 use fiftyone\pipeline\devicedetection\DeviceDetectionPipelineBuilder;
 use fiftyone\pipeline\ipintelligence\IpIntelligenceCloud;
+use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
 
 $ip = isset($_GET['client-ip']) && $_GET['client-ip'] !== '' ? trim((string) $_GET['client-ip']) : '8.8.8.8';
@@ -46,6 +47,9 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
 $error = null;
 $errorLink = null;
+// What to do about the IP intelligence properties the resource key does not
+// return, when they need a paid one.
+$paidKeyNote = null;
 $dd = [];
 $ipi = [];
 $evidence = [];
@@ -129,30 +133,47 @@ if (!$resourceKey) {
             'Device Id' => apvStr($device, 'deviceid'),
         ];
 
+        // Every IP intelligence property but the registration ones needs a
+        // paid resource key. One the key in use does not return says so,
+        // and its value is not read.
         $ipData = $result->ip;
+        // The page shows every property the getting started examples print
+        // but Areas.
+        $missing = ExampleUtils::getMissingPaidProperties(
+            $pipeline->getElement('ip'),
+            array_values(array_diff(ExampleConstants::OUTPUT_PROPERTIES, ['Areas']))
+        );
+        $missingKeys = array_map('strtolower', $missing);
+        $ipValue = static fn (string $key): string => in_array($key, $missingKeys, true)
+            ? ExampleUtils::NEEDS_PAID_KEY
+            : apvStr($ipData, $key);
         $ipi = [
-            'Registered Name' => apvStr($ipData, 'registeredname'),
-            'Registered Owner' => apvStr($ipData, 'registeredowner'),
-            'Registered Country' => apvStr($ipData, 'registeredcountry'),
-            'IP Range Start' => apvStr($ipData, 'iprangestart'),
-            'IP Range End' => apvStr($ipData, 'iprangeend'),
-            'Country' => apvStr($ipData, 'country'),
-            'Country Code' => apvStr($ipData, 'countrycode'),
-            'Country Code 3' => apvStr($ipData, 'countrycode3'),
-            'Region' => apvStr($ipData, 'region'),
-            'State' => apvStr($ipData, 'state'),
-            'Town' => apvStr($ipData, 'town'),
-            'Latitude' => apvStr($ipData, 'latitude'),
-            'Longitude' => apvStr($ipData, 'longitude'),
-            'Accuracy Radius' => apvStr($ipData, 'accuracyradiusmin'),
-            'Time Zone Offset' => apvStr($ipData, 'timezoneoffset'),
+            'Registered Name' => $ipValue('registeredname'),
+            'Registered Owner' => $ipValue('registeredowner'),
+            'Registered Country' => $ipValue('registeredcountry'),
+            'IP Range Start' => $ipValue('iprangestart'),
+            'IP Range End' => $ipValue('iprangeend'),
+            'Country' => $ipValue('country'),
+            'Country Code' => $ipValue('countrycode'),
+            'Country Code 3' => $ipValue('countrycode3'),
+            'Region' => $ipValue('region'),
+            'State' => $ipValue('state'),
+            'Town' => $ipValue('town'),
+            'Latitude' => $ipValue('latitude'),
+            'Longitude' => $ipValue('longitude'),
+            'Accuracy Radius' => $ipValue('accuracyradiusmin'),
+            'Time Zone Offset' => $ipValue('timezoneoffset'),
         ];
+        if ($missing !== []) {
+            $paidKeyNote = ExampleUtils::getPaidPropertiesMessageHtml($missing, __FILE__);
+        }
 
         $evidence = $flowData->evidence->getAll();
     } catch (\Throwable $e) {
         // The cloud request engine puts the request URL, which carries the
-        // resource key, in its error text - so never render it.
-        error_log('IP intelligence example failed: ' . $e->getMessage());
+        // resource key, in its error text - so never render it, and log it
+        // with the key left out.
+        error_log('IP intelligence example failed: ' . ExampleUtils::withoutKey($e->getMessage(), $resourceKey));
         $error = 'The lookup could not be completed. See the server log for details.';
     }
 }
@@ -247,6 +268,11 @@ foreach ($evidence as $k => $v) {
                         </thead>
                         <tbody><?= renderRows($ipi) ?></tbody>
                     </table>
+                    <?php if ($paidKeyNote !== null): ?>
+                        <div class="c-eg-message">
+                            <p class="c-eg-message__text"><?= $paidKeyNote ?></p>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
 

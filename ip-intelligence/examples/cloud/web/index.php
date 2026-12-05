@@ -34,6 +34,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
 use fiftyone\pipeline\ipintelligence\IpIntelligencePipelineBuilder;
+use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
 
 $ip = isset($_GET['client-ip']) && $_GET['client-ip'] !== '' ? trim((string) $_GET['client-ip']) : '8.8.8.8';
@@ -41,6 +42,9 @@ $resourceKey = ExampleUtils::getResourceKey();
 
 $error = null;
 $errorLink = null;
+// What to do about the properties the resource key does not return, when
+// they need a paid one.
+$paidKeyNote = null;
 $rows = [];
 $geographical = [];
 $population = [];
@@ -129,18 +133,34 @@ if (!$resourceKey) {
         $flowData->evidence->set('query.client-ip', $ip);
         $data = $flowData->process()->ip;
 
+        // Every property but the registration ones needs a paid resource
+        // key. One the key in use does not return says so, and its value
+        // is not read.
+        $missing = ExampleUtils::getMissingPaidProperties(
+            $pipeline->getElement('ip'),
+            ExampleConstants::OUTPUT_PROPERTIES
+        );
+        $missingKeys = array_map('strtolower', $missing);
         foreach ($displayProperties as $label => $key) {
-            $rows[$label] = apvStr($data, $key);
+            $rows[$label] = in_array($key, $missingKeys, true)
+                ? ExampleUtils::NEEDS_PAID_KEY
+                : apvStr($data, $key);
+        }
+        if ($missing !== []) {
+            $paidKeyNote = ExampleUtils::getPaidPropertiesMessageHtml($missing, __FILE__);
         }
         $geographical = apvWeighted($data, 'countrycodesgeographical');
         $population = apvWeighted($data, 'countrycodespopulation');
-        $areas = ($rows['Areas'] === 'Unknown') ? '' : $rows['Areas'];
-        $latitude = ($rows['Latitude'] === 'Unknown') ? '' : $rows['Latitude'];
-        $longitude = ($rows['Longitude'] === 'Unknown') ? '' : $rows['Longitude'];
+        $located = static fn (string $value): string =>
+            in_array($value, ['Unknown', ExampleUtils::NEEDS_PAID_KEY], true) ? '' : $value;
+        $areas = $located($rows['Areas']);
+        $latitude = $located($rows['Latitude']);
+        $longitude = $located($rows['Longitude']);
     } catch (\Throwable $e) {
         // The cloud request engine puts the request URL, which carries the
-        // resource key, in its error text - so never render it.
-        error_log('IP intelligence example failed: ' . $e->getMessage());
+        // resource key, in its error text - so never render it, and log it
+        // with the key left out.
+        error_log('IP intelligence example failed: ' . ExampleUtils::withoutKey($e->getMessage(), $resourceKey));
         $error = 'The lookup could not be completed. See the server log for details.';
     }
 }
@@ -240,6 +260,11 @@ function renderList(array $items): string
                     </tr>
                 </tbody>
             </table>
+            <?php if ($paidKeyNote !== null): ?>
+                <div class="c-eg-message">
+                    <p class="c-eg-message__text"><?= $paidKeyNote ?></p>
+                </div>
+            <?php endif; ?>
 
             <h3 class="c-eg-page__heading">Evidence used</h3>
             <table class="c-eg-table">

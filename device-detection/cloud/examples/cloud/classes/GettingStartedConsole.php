@@ -75,6 +75,17 @@ class GettingStartedConsole
         foreach ($this->evidenceValues as &$values) {
             $this->analyseEvidence($values, $pipeline, $output);
         }
+
+        // A free resource key, or a paid one set up without them, does not
+        // return the properties that need a paid key, so the example says
+        // once what to do about it.
+        $missing = ExampleUtils::getMissingProperties(
+            $pipeline,
+            ExampleUtils::PAID_PROPERTIES
+        );
+        if ($missing !== []) {
+            $output(ExampleUtils::getPaidPropertiesMessage($missing, __FILE__));
+        }
     }
 
     public function outputValue($name, $value, &$message)
@@ -138,6 +149,14 @@ class GettingStartedConsole
         $this->outputValue('Platform Version', $device->platformversion, $message);
         $this->outputValue('Browser Name', $device->browsername, $message);
         $this->outputValue('Browser Version', $device->browserversion, $message);
+        // HardwareVendor, HardwareName and DeviceType need a paid resource
+        // key. Each is read only when the key in use returns it.
+        $message[] = "\tHardware Vendor: " .
+            ExampleUtils::getPaidValue($pipeline, $device, 'hardwarevendor');
+        $message[] = "\tHardware Name: " .
+            ExampleUtils::getPaidValue($pipeline, $device, 'hardwarename');
+        $message[] = "\tDevice Type: " .
+            ExampleUtils::getPaidValue($pipeline, $device, 'devicetype');
         $output(implode("\n", $message));
     }
 }

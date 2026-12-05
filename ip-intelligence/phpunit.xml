@@ -35,6 +35,7 @@
       <file>tests/EnvironmentVariableTests.php</file>
       <file>tests/ExamplesUseStartupEngineTests.php</file>
       <file>tests/ExamplesWithoutKeyTests.php</file>
+      <file>tests/PaidPropertiesStandInTests.php</file>
       <file>tests/KeyFormatTests.php</file>
       <file>tests/StoppedExampleFindOutMoreTests.php</file>
       <file>tests/PerformanceEvidenceTests.php</file>

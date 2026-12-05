@@ -87,15 +87,20 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * Runs the page's script and returns what the harness recorded.
+     * Runs the page's script and returns what the harness recorded. $ids
+     * chooses which 51Did values the stand in client script reports, as
+     * the harness's --ids option reads it, all six when null.
      *
      * @return array<string, mixed>
      */
-    private function runPage(?string $given = null): array
+    private function runPage(?string $given = null, ?string $ids = null): array
     {
         $command = escapeshellarg((string)self::$node) . ' '
             . escapeshellarg($this->harness()) . ' '
             . escapeshellarg($this->page());
+        if ($ids !== null) {
+            $command .= ' ' . escapeshellarg('--ids=' . $ids);
+        }
         if ($given !== null) {
             $command .= ' ' . escapeshellarg($given);
         }
@@ -216,7 +221,7 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * The licence key lives on the server, so the sealed result goes
+     * The License Key lives on the server, so the sealed result goes
      * there and the verdict comes back from there.
      */
     public function testTheResultIsRedeemedOnThePagesOwnServer(): void
@@ -255,6 +260,88 @@ class CreatorContextPageTest extends TestCase
         $this->assertCount(1, $verify);
         $this->assertStringContainsString('given-value', $verify[0]);
         $this->assertStringContainsString('51D_ProfileIds=1-2-3', $verify[0]);
+    }
+
+    /**
+     * An account that gets every 51Did gets no word about a License Key.
+     */
+    public function testEveryIdentifierGivesNoLicenseKeyNote(): void
+    {
+        $record = $this->runPage();
+        $this->assertNotContains('license-key', $record['revealed']);
+        $this->assertArrayNotHasKey('license-key-text', $record['rows']);
+    }
+
+    /**
+     * The licensed identifiers are returned only to an account that holds
+     * a License Key. When they are missing the page names them and says to
+     * contact us about a License Key, and still carries the global
+     * identifier through verification.
+     */
+    public function testMissingLicensedIdentifiersGiveTheLicenseKeyNote(): void
+    {
+        $record = $this->runPage(null, 'global');
+        $this->assertContains('license-key', $record['revealed']);
+        $this->assertSame(
+            'IdProbLic, IdHemLic, and IdRandLic are returned only to an '
+            . 'account that holds a License Key. To get one, contact us at',
+            $record['rows']['license-key-text']
+        );
+        $this->assertSame(
+            'created for this browser',
+            $record['rows']['s-create']
+        );
+        $this->assertNoteEndsWithTheContactLink();
+    }
+
+    /**
+     * With no 51Did section at all the page reports the failure, and does
+     * not say which identifiers need what, which the client script's
+     * answer cannot tell.
+     */
+    public function testNoIdentifiersGiveNoLicenseKeyNote(): void
+    {
+        $record = $this->runPage(null, 'none');
+        $this->assertNotContains('license-key', $record['revealed']);
+        $this->assertSame('failed', $record['rows']['s-create']);
+    }
+
+    /**
+     * The note's link, which reads on from the script's text, is the
+     * contact link, carrying the five campaign tags of the 51Degrees
+     * convention.
+     */
+    private function assertNoteEndsWithTheContactLink(): void
+    {
+        $page = file_get_contents($this->page());
+        $this->assertIsString($page);
+        $found = preg_match(
+            '~<div id="license-key"[^>]*>\\s*<p class="c-eg-message__text">'
+            . '<span id="license-key-text"></span>(.*?)</p>~s',
+            $page,
+            $matches
+        );
+        $this->assertSame(1, $found, 'the page has the License Key note');
+        $text = trim((string)preg_replace(
+            '~\\s+~',
+            ' ',
+            html_entity_decode(strip_tags($matches[1]))
+        ));
+        $this->assertSame(
+            'https://51degrees.com/contact-us?utm_source=code'
+            . '&utm_medium=example&utm_campaign=51degrees-php'
+            . '&utm_content=examples-creator-context-web-page.html'
+            . '&utm_term=license-key',
+            $text
+        );
+        $this->assertMatchesRegularExpression(
+            '~^https://51degrees\\.com/contact-us\\?utm_source=code'
+            . '&utm_medium=example&utm_campaign=51degrees-php'
+            . '&utm_content=[a-z0-9][a-z0-9._-]*'
+            . '&utm_term=[a-z0-9][a-z0-9._-]{0,59}$~',
+            $text
+        );
+        $this->assertStringEndsWith('</a>', trim($matches[1]));
     }
 
     /**

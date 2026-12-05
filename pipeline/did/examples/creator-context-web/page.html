@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- 51Did creator context demo page.
      Served by the small server beside this file, which injects the
-     three placeholders and holds the licence key server side. This
+     three placeholders and holds the License Key server side. This
      page is identical in every language folder.
 
      Styling follows the 51Degrees example pattern. The built
@@ -25,8 +25,8 @@
   <h2 class="c-eg-page__title">🔐 51Did creator context demo</h2>
   <p class="c-eg-page__lead">This page creates a 51Did in your browser,
   verifies it from your browser, and redeems the encrypted creator
-  context result on its own server, which is the only place the licence
-  key lives.</p>
+  context result on its own server, which is the only place the License
+  Key lives.</p>
 
   <h3 class="c-eg-page__heading">Result</h3>
   <table class="c-eg-table">
@@ -78,7 +78,7 @@
     <span class="b-text--code">demo@51did.example</span>) so it is the
     same on every device the same email appears on, and the random pair
     is created fresh. Global identifiers are shared across customers,
-    licensed ones are scoped to the licence key. The rest of this page
+    licensed ones are scoped to the License Key. The rest of this page
     carries the licensed probabilistic identifier through
     verification.</p>
     <table class="c-eg-table">
@@ -92,6 +92,14 @@
       </thead>
       <tbody id="idrows"></tbody>
     </table>
+  </div>
+
+  <!-- Shown when the cloud returns none of some licensed identifiers,
+       which only an account holding a License Key gets. The script names
+       them. -->
+  <div id="license-key" class="c-eg-message" style="display: none">
+    <p class="c-eg-message__text"><span id="license-key-text"></span>
+    <a href="https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=license-key">https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=license-key</a></p>
   </div>
 
   <div id="share" class="c-eg-message" style="display: none">
@@ -185,6 +193,23 @@
   // that sets display, as the message component does, beats it.
   function reveal(id) {
     document.getElementById(id).style.display = "";
+  }
+
+  // Says which licensed identifiers the cloud did not return. Only an
+  // account that holds a License Key gets them, whatever its Resource Key
+  // asks for, so the note offers a License Key, and the license-key
+  // section ends with the link to contact us about one.
+  function licenseKeyNote(names) {
+    var last = names[names.length - 1];
+    var rest = names.slice(0, -1);
+    var text = rest.length === 0
+      ? last + " is"
+      : rest.join(", ") + (rest.length > 1 ? "," : "") + " and " + last
+        + " are";
+    document.getElementById("license-key-text").textContent = text
+      + " returned only to an account that holds a License Key. To get one,"
+      + " contact us at";
+    reveal("license-key");
   }
 
   function urlSafe(owid) {
@@ -352,6 +377,17 @@
     return query;
   }
 
+  // The six kinds of 51Did: the kind, the scope, the field of the cloud
+  // answer, and the property's name.
+  var families = [
+    ["Probabilistic", "Global", "idprobglobal", "IdProbGlobal"],
+    ["Probabilistic", "Licensed", "idproblic", "IdProbLic"],
+    ["Deterministic, hashed email address", "Global", "idhemglobal", "IdHemGlobal"],
+    ["Deterministic, hashed email address", "Licensed", "idhemlic", "IdHemLic"],
+    ["Random", "Global", "idrandglobal", "IdRandGlobal"],
+    ["Random", "Licensed", "idrandlic", "IdRandLic"],
+  ];
+
   var given = new URLSearchParams(location.search).get("51did");
 
   // The client script runs whichever path the page is on, because the
@@ -379,14 +415,6 @@
           throw new Error("the client script completed with no 51Did "
             + "section, so this resource key is not entitled to one");
         }
-        var families = [
-          ["Probabilistic", "Global", "idprobglobal"],
-          ["Probabilistic", "Licensed", "idproblic"],
-          ["Deterministic, hashed email address", "Global", "idhemglobal"],
-          ["Deterministic, hashed email address", "Licensed", "idhemlic"],
-          ["Random", "Global", "idrandglobal"],
-          ["Random", "Licensed", "idrandlic"],
-        ];
         families.forEach(function (family, index) {
           var value = json.fodid && json.fodid[family[2]];
           var tr = row("idrows", index);
@@ -406,11 +434,20 @@
           tr.appendChild(testCell);
         });
         reveal("ids");
-        // The licensed identifier where the account holds licence keys,
+        // The licensed identifiers are returned only to an account that
+        // holds a License Key, so when they are missing the page says once
+        // how to get one.
+        var missing = families.filter(function (family) {
+          return family[1] === "Licensed" && !json.fodid[family[2]];
+        }).map(function (family) { return family[3]; });
+        if (missing.length > 0) {
+          licenseKeyNote(missing);
+        }
+        // The licensed identifier where the account holds License Keys,
         // otherwise the global one. Both carry the creator context, which
         // is what this page goes on to check, and they differ only in
-        // whether the match key is scoped to one licence or shared across
-        // customers. An account with no licence keys returns no licensed
+        // whether the match key is scoped to one License Key or shared
+        // across customers. An account with no License Keys returns no licensed
         // identifier at all, and without this the page would carry a null
         // through verification and report a failure that was really just
         // the account it was run against.
@@ -454,7 +491,7 @@
         // learns neither answer until its own server has redeemed it.
         // A page could otherwise report whatever it liked.
         show("s-signature", "sealed in the encrypted result", NONE);
-        // 3. Redeem on OUR server, which adds the licence key the
+        // 3. Redeem on OUR server, which adds the License Key the
         // browser never sees.
         return fetch("/redeem?51did=" + owid
             + "&sealedResult=" + encodeURIComponent(sealed)

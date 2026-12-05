@@ -54,6 +54,17 @@ class MixedConsoleCloud
         foreach (ExampleConstants::MIXED_EVIDENCE_VALUES as $evidence) {
             $this->analyseEvidence($evidence, $pipeline, $output);
         }
+
+        // A free resource key, or a paid one set up without them, does not
+        // return the IP intelligence properties that need a paid key, so
+        // the example says once what to do about it.
+        $missing = ExampleUtils::getMissingPaidProperties(
+            $pipeline->getElement('ip'),
+            ExampleConstants::OUTPUT_PROPERTIES
+        );
+        if ($missing !== []) {
+            fwrite($output, ExampleUtils::getPaidPropertiesMessage($missing, __FILE__) . "\n");
+        }
     }
 
     /**
@@ -78,10 +89,15 @@ class MixedConsoleCloud
         }
 
         fwrite($output, "IP Intelligence Results:\n");
-        $ip = $result->ip;
-        foreach (ExampleConstants::OUTPUT_PROPERTIES as $name) {
-            ExampleUtils::outputProperty($ip, $name, $output);
-        }
+        // Every IP intelligence property but the registration ones needs a
+        // paid resource key, and is read only when the key in use returns
+        // it.
+        ExampleUtils::outputCloudProperties(
+            $pipeline->getElement('ip'),
+            $result->ip,
+            ExampleConstants::OUTPUT_PROPERTIES,
+            $output
+        );
         fwrite($output, "\n");
     }
 }

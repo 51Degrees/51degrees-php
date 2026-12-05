@@ -11,12 +11,16 @@ on:
       dryrun:
         type: boolean
         default: false
-      allow-version-bump:
-        description: 'Publish even though the version moves the major or minor place'
-        type: boolean
-        default: false
+      # The common-ci branch or commit the steps run from, empty for main, so
+      # a dry run can show what a common-ci change does before it reaches
+      # main.
+      common-ci-ref:
+        type: string
+        default: ''
+  # The language repositories' nightlies start 20 minutes apart in one
+  # order, from 00:35 UTC: cxx, dotnet, java, node, php, python, go, rust.
   schedule:
-    - cron: '0 1 * * *'
+    - cron: '55 1 * * *'
 
 jobs:
   # The publish builds main, which the pull requests into rc do not change, so
@@ -28,7 +32,7 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
-      allow-version-bump: ${{ inputs.allow-version-bump || false }}
+      common-ci-ref: ${{ inputs.common-ci-ref || '' }}
       cache-assets: true
       # Nightly Performance draws the graphs from rc.
       skip-compare-performance: true
@@ -41,6 +45,7 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
+      common-ci-ref: ${{ inputs.common-ci-ref || '' }}
     secrets: inherit
 
   PackageUpdate:
@@ -52,6 +57,7 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
+      common-ci-ref: ${{ inputs.common-ci-ref || '' }}
     secrets: inherit
 
   PullRequests:
@@ -63,6 +69,7 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
+      common-ci-ref: ${{ inputs.common-ci-ref || '' }}
       cache-assets: true
       # The on-premise packages compile native extensions and load
       # multi-gigabyte data files, and every package runs in each leg.

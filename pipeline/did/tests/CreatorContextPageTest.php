@@ -87,11 +87,26 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * Runs the page's script and returns what the harness recorded.
+     * Runs the page's script and returns what the harness recorded. $ids
+     * chooses which 51Did values the stand in client script reports, as
+     * the harness's HARNESS_IDS reads it, all six when null.
      *
      * @return array<string, mixed>
      */
-    private function runPage(?string $given = null): array
+    private function runPage(?string $given = null, ?string $ids = null): array
+    {
+        putenv($ids === null ? 'HARNESS_IDS' : 'HARNESS_IDS=' . $ids);
+        try {
+            return $this->runHarness($given);
+        } finally {
+            putenv('HARNESS_IDS');
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function runHarness(?string $given): array
     {
         $command = escapeshellarg((string)self::$node) . ' '
             . escapeshellarg($this->harness()) . ' '
@@ -255,6 +270,95 @@ class CreatorContextPageTest extends TestCase
         $this->assertCount(1, $verify);
         $this->assertStringContainsString('given-value', $verify[0]);
         $this->assertStringContainsString('51D_ProfileIds=1-2-3', $verify[0]);
+    }
+
+    /**
+     * A resource key that returns every 51Did gets no word about a paid
+     * key.
+     */
+    public function testEveryIdentifierGivesNoPaidKeyNote(): void
+    {
+        $record = $this->runPage();
+        $this->assertNotContains('paid-key', $record['revealed']);
+        $this->assertArrayNotHasKey('paid-key-text', $record['rows']);
+    }
+
+    /**
+     * The licensed identifiers need a paid Resource Key. A key that does
+     * not return them, being a free one or a paid one set up without
+     * them, gets the note naming them, and the page still carries the
+     * global identifier through verification.
+     */
+    public function testMissingLicensedIdentifiersGiveThePaidKeyNote(): void
+    {
+        $record = $this->runPage(null, 'global');
+        $this->assertContains('paid-key', $record['revealed']);
+        $this->assertSame(
+            'IdProbLic, IdHemLic, and IdRandLic need a paid Resource Key. '
+            . 'If yours is paid, add them on the configuration page at',
+            $record['rows']['paid-key-text']
+        );
+        $this->assertSame(
+            'created for this browser',
+            $record['rows']['s-create']
+        );
+        $this->assertNoteEndsWithTheContactLink();
+    }
+
+    /**
+     * A key that returns no 51Did at all gets the note naming all six.
+     */
+    public function testNoIdentifiersGiveThePaidKeyNote(): void
+    {
+        $record = $this->runPage(null, 'none');
+        $this->assertContains('paid-key', $record['revealed']);
+        $this->assertSame(
+            'IdProbGlobal, IdProbLic, IdHemGlobal, IdHemLic, IdRandGlobal, '
+            . 'and IdRandLic need a paid Resource Key. If yours is paid, add '
+            . 'them on the configuration page at',
+            $record['rows']['paid-key-text']
+        );
+        $this->assertSame('failed', $record['rows']['s-create']);
+    }
+
+    /**
+     * The note the page shows reads on from the script's text to the
+     * configuration page link, and ends with the contact link, which
+     * carries the five campaign tags of the 51Degrees convention.
+     */
+    private function assertNoteEndsWithTheContactLink(): void
+    {
+        $page = file_get_contents($this->page());
+        $this->assertIsString($page);
+        $found = preg_match(
+            '~<div id="paid-key"[^>]*>\s*<p class="c-eg-message__text">'
+            . '<span id="paid-key-text"></span>(.*?)</p>~s',
+            $page,
+            $matches
+        );
+        $this->assertSame(1, $found, 'the page has the paid key note');
+        $text = trim((string)preg_replace(
+            '~\s+~',
+            ' ',
+            html_entity_decode(strip_tags($matches[1]))
+        ));
+        $link = 'https://51degrees.com/%s?utm_source=code&utm_medium=example'
+            . '&utm_campaign=51degrees-php'
+            . '&utm_content=examples-creator-context-web-page.html'
+            . '&utm_term=paid-properties';
+        $this->assertSame(
+            sprintf($link, 'configure') . '. If it is free, contact us about '
+            . 'a paid one at ' . sprintf($link, 'contact-us'),
+            $text
+        );
+        $this->assertMatchesRegularExpression(
+            '~https://51degrees\.com/contact-us\?utm_source=code'
+            . '&utm_medium=example&utm_campaign=51degrees-php'
+            . '&utm_content=[a-z0-9][a-z0-9._-]*'
+            . '&utm_term=[a-z0-9][a-z0-9._-]{0,59}$~',
+            $text
+        );
+        $this->assertStringEndsWith('</a>', trim($matches[1]));
     }
 
     /**

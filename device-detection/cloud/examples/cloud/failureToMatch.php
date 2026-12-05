@@ -47,6 +47,10 @@
  * No matching entries could be found for the supplied evidence.
  * This is because the supplied User-Agent cannot be mapped to any known device.
  * ```
+ *
+ * Each lookup also shows the Hardware Vendor, which needs a paid resource
+ * key. When the key in use does not return it, the example says so, and
+ * says what to do about it with a link to contact us.
 */
 
 // First we include the deviceDetectionPipelineBuilder
@@ -134,6 +138,15 @@ function failuretomatch_checkifmobile($pipeline, $userAgent = "")
             "mapped to any known device.");
     }
 
+    // HardwareVendor needs a paid resource key. The value is read only
+    // when the key in use returns it.
+    echo "</br>\n";
+    echo 'Hardware Vendor: ' . ExampleUtils::getPaidValue(
+        $pipeline,
+        $result->device,
+        'hardwarevendor'
+    );
+
     print("</br>\n");
     print("</br>\n");
 }
@@ -146,5 +159,12 @@ failuretomatch_checkifmobile($pipeline, $iPhoneUA);
 
 $badUserAgent = 'xyfga';
 failuretomatch_checkifmobile($pipeline, $badUserAgent);
+
+// A free resource key, or a paid one set up without it, does not return
+// HardwareVendor, so the example says once what to do about it.
+$missing = ExampleUtils::getMissingProperties($pipeline, ['HardwareVendor']);
+if ($missing !== []) {
+    ExampleUtils::output(ExampleUtils::getPaidPropertiesMessage($missing, __FILE__));
+}
 
 ExampleUtils::printFindOutMore(__FILE__);

@@ -1,0 +1,232 @@
+<?php
+
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+namespace fiftyone\pipeline\devicedetection\tests;
+
+use fiftyone\pipeline\devicedetection\examples\cloud\classes\ExampleUtils;
+use fiftyone\pipeline\devicedetection\tests\classes\ExampleRun;
+use fiftyone\pipeline\devicedetection\tests\classes\StandInCloud;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Runs the examples that ask for properties only a paid resource key
+ * returns against a stand-in for the cloud service in
+ * paidPropertiesStandInCloud.php, as a person runs them, each in its own
+ * PHP. With a free key, or a paid key set up without some of those
+ * properties, each example must show them as needing a paid key and print
+ * once the line that says what to do about it, ending with a tagged link
+ * to contact us. With a paid key that has them, it must show their values
+ * and print no such line. No real key and no network are needed.
+ */
+class PaidPropertiesStandInTests extends TestCase
+{
+    // The resource keys the stand-in knows: a free key, a paid key with
+    // every paid property, and a paid key with only HardwareVendor.
+    private const FREE_KEY = 'free-key';
+    private const PAID_KEY = 'paid-key';
+    private const PAID_KEY_WITHOUT_SOME = 'paid-key-without-some';
+
+    // The examples, as scripts.
+    private const GETTING_STARTED = 'cloud/gettingStartedConsole.php';
+    private const FAILURE_TO_MATCH = 'cloud/failureToMatch.php';
+
+    // The content slugs of the links the line gives, being the file that
+    // prints it.
+    private const GETTING_STARTED_CONTENT = 'examples-cloud-classes-gettingstartedconsole.php';
+    private const FAILURE_TO_MATCH_CONTENT = 'examples-cloud-failuretomatch.php';
+
+    // A contact link that follows the 51Degrees convention, with exactly
+    // the five parameters in order and a term of at most 60 characters.
+    private const CONTACT_LINK = '~https://51degrees\.com/contact-us\?utm_source=code' .
+        '&utm_medium=example&utm_campaign=51degrees-php' .
+        '&utm_content=[a-z0-9][a-z0-9._-]*&utm_term=[a-z0-9][a-z0-9._-]{0,59}$~';
+
+    /** @var null|StandInCloud */
+    private $cloud;
+
+    protected function setUp(): void
+    {
+        $this->cloud = new StandInCloud(__DIR__ . '/paidPropertiesStandInCloud.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->cloud !== null) {
+            $this->cloud->stop();
+        }
+        $this->cloud = null;
+    }
+
+    public function testGettingStartedConsoleWithAFreeKey()
+    {
+        $run = $this->runScript(self::GETTING_STARTED, self::FREE_KEY);
+        $this->assertNeedsPaidKey(
+            $run,
+            ['Hardware Vendor', 'Hardware Name', 'Device Type'],
+            'HardwareVendor, HardwareName, and DeviceType need a paid ' .
+            'Resource Key. If yours is paid, add them on the configuration ' .
+            'page at ' . $this->link('configure', self::GETTING_STARTED_CONTENT) .
+            '. If it is free, contact us about a paid one at ' .
+            $this->link('contact-us', self::GETTING_STARTED_CONTENT)
+        );
+    }
+
+    public function testGettingStartedConsoleWithAPaidKeyWithoutSome()
+    {
+        $run = $this->runScript(self::GETTING_STARTED, self::PAID_KEY_WITHOUT_SOME);
+        $this->assertStringContainsString("\tHardware Vendor: Samsung\n", $run->output, $run->printed());
+        $this->assertNeedsPaidKey(
+            $run,
+            ['Hardware Name', 'Device Type'],
+            'HardwareName and DeviceType need a paid Resource Key. If yours ' .
+            'is paid, add them on the configuration page at ' .
+            $this->link('configure', self::GETTING_STARTED_CONTENT) .
+            '. If it is free, contact us about a paid one at ' .
+            $this->link('contact-us', self::GETTING_STARTED_CONTENT)
+        );
+    }
+
+    public function testGettingStartedConsoleWithAPaidKey()
+    {
+        $run = $this->runScript(self::GETTING_STARTED, self::PAID_KEY);
+        $this->assertStringContainsString("\tHardware Vendor: Samsung\n", $run->output, $run->printed());
+        $this->assertStringContainsString("\tHardware Name: Galaxy S9\n", $run->output, $run->printed());
+        $this->assertStringContainsString("\tDevice Type: SmartPhone\n", $run->output, $run->printed());
+        $this->assertNoPaidKeyLine($run);
+    }
+
+    public function testFailureToMatchWithAFreeKey()
+    {
+        $run = $this->runScript(self::FAILURE_TO_MATCH, self::FREE_KEY);
+        $this->assertNeedsPaidKey(
+            $run,
+            ['Hardware Vendor'],
+            'HardwareVendor needs a paid Resource Key. If yours is paid, ' .
+            'add it on the configuration page at ' .
+            $this->link('configure', self::FAILURE_TO_MATCH_CONTENT) .
+            '. If it is free, contact us about a paid one at ' .
+            $this->link('contact-us', self::FAILURE_TO_MATCH_CONTENT)
+        );
+    }
+
+    public function testFailureToMatchWithAPaidKey()
+    {
+        $run = $this->runScript(self::FAILURE_TO_MATCH, self::PAID_KEY);
+        $this->assertStringContainsString('Hardware Vendor: Samsung', $run->output, $run->printed());
+        $this->assertNoPaidKeyLine($run);
+    }
+
+    /**
+     * The line names one property as needing a paid key, and two or more
+     * as needing one, with "it" or "them" to match.
+     */
+    public function testThePaidPropertiesMessageNamesTheMissingProperties()
+    {
+        $file = __DIR__ . '/../examples/cloud/gettingStartedConsole.php';
+        $this->assertStringStartsWith(
+            'DeviceType needs a paid Resource Key. If yours is paid, add it ',
+            ExampleUtils::getPaidPropertiesMessage(['DeviceType'], $file)
+        );
+        $this->assertStringStartsWith(
+            'HardwareName and DeviceType need a paid Resource Key. If yours ' .
+            'is paid, add them ',
+            ExampleUtils::getPaidPropertiesMessage(['HardwareName', 'DeviceType'], $file)
+        );
+        $this->assertMatchesRegularExpression(
+            self::CONTACT_LINK,
+            ExampleUtils::getPaidPropertiesMessage(ExampleUtils::PAID_PROPERTIES, $file)
+        );
+    }
+
+    /**
+     * Runs the example with the key and the stand-in as its cloud service,
+     * and checks it ended successfully with the Find out more section.
+     */
+    private function runScript(string $script, string $key): ExampleRun
+    {
+        $run = ExampleRun::run(
+            __DIR__ . "/../examples/{$script}",
+            ['-d', 'display_errors=stderr'],
+            [],
+            [
+                ExampleUtils::RESOURCE_KEY_ENV_VAR => $key,
+                ExampleUtils::CLOUD_ENDPOINT_VARIABLE => $this->cloud->endPoint()
+            ]
+        );
+        $this->assertSame(0, $run->status, $run->printed());
+        $run->assertEndsWithFindOutMore();
+
+        return $run;
+    }
+
+    /**
+     * Checks each property is shown as needing a paid key, and that the
+     * output holds the expected line once, on its own and before Find out
+     * more, ending with a contact link that follows the convention.
+     *
+     * @param string[] $labels The properties as the example labels them
+     */
+    private function assertNeedsPaidKey(ExampleRun $run, array $labels, string $line): void
+    {
+        foreach ($labels as $label) {
+            $this->assertStringContainsString(
+                "{$label}: " . ExampleUtils::NEEDS_PAID_KEY,
+                $run->output,
+                $run->printed()
+            );
+        }
+        $lines = explode("\n", $run->output);
+        $said = array_keys(array_filter($lines, function ($printed) {
+            return strpos($printed, 'a paid Resource Key. If yours is paid') !== false;
+        }));
+        $this->assertCount(1, $said, $run->printed());
+        $this->assertSame($line, $lines[$said[0]], $run->printed());
+        $this->assertMatchesRegularExpression(self::CONTACT_LINK, $lines[$said[0]], $run->printed());
+        $this->assertLessThan(
+            strrpos($run->output, ExampleRun::HEADING),
+            strpos($run->output, $line),
+            $run->printed()
+        );
+    }
+
+    /**
+     * Checks the example printed no line about a paid key.
+     */
+    private function assertNoPaidKeyLine(ExampleRun $run): void
+    {
+        $this->assertStringNotContainsString(ExampleUtils::NEEDS_PAID_KEY, $run->output, $run->printed());
+        $this->assertStringNotContainsString('a paid Resource Key', $run->output, $run->printed());
+        $this->assertStringNotContainsString('utm_term=paid-properties', $run->output, $run->printed());
+    }
+
+    /**
+     * The link the line gives to a page, tagged with the file that prints
+     * it.
+     */
+    private function link(string $page, string $content): string
+    {
+        return "https://51degrees.com/{$page}?utm_source=code&utm_medium=example" .
+            "&utm_campaign=51degrees-php&utm_content={$content}&utm_term=paid-properties";
+    }
+}

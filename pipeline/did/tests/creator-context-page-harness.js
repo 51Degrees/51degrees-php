@@ -6,6 +6,11 @@
 // The optional second argument is the identifier the page is opened with,
 // which is the transplant path. Without it the page creates one.
 //
+// The environment variable HARNESS_IDS chooses what the stand in client
+// script reports: unset, all six 51Did values, "global" only the three
+// global ones, as for a resource key without the licensed ones, and
+// "none" no 51Did section at all.
+//
 // The stand in gives the page a document, a window, a location and a
 // fetch. Inserting a script element stands for loading the 51Degrees
 // client script: the harness answers it by putting an object on the
@@ -49,12 +54,29 @@ const IDS = {
     idrandlic: 'rand+lic/value='
 };
 
+const reported = process.env.HARNESS_IDS === 'none'
+    ? null
+    : process.env.HARNESS_IDS === 'global'
+        ? Object.fromEntries(Object.entries(IDS).filter(function (entry) {
+            return entry[0].endsWith('global');
+        }))
+        : IDS;
+
 const record = { scripts: [], fetches: [], rows: {}, revealed: [], errors: [] };
 
 function element(id) {
+    // Clearing an element's display is how the page reveals it, which is
+    // recorded.
+    let display = 'none';
     return {
         id: id,
-        style: {},
+        style: {
+            set display(value) {
+                display = value;
+                if (value === '') { record.revealed.push(id); }
+            },
+            get display() { return display; }
+        },
         children: [],
         set textContent(value) { record.rows[this.id] = String(value); },
         get textContent() { return record.rows[this.id] || ''; },
@@ -102,7 +124,9 @@ const document = {
                 + '51D_ScreenPixelsHeight=1080; 51D_ProfileIds=1-2-3';
             sandbox.window.fod = {
                 complete: function (callback) {
-                    callback({ fodid: Object.assign({}, IDS) });
+                    callback(reported === null
+                        ? {}
+                        : { fodid: Object.assign({}, reported) });
                 }
             };
             if (typeof node.onload === 'function') { node.onload(); }

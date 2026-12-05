@@ -25,6 +25,8 @@
 
 namespace fiftyone\pipeline\geolocation\examples\cloud\classes;
 
+use fiftyone\pipeline\core\Pipeline;
+
 class Constants
 {
     // The environment variable the examples read the resource key from.
@@ -37,6 +39,20 @@ class Constants
      * @deprecated use {@see Constants::RESOURCE_KEY_VARIABLE}
      */
     const RESOURCE_KEY_ENV_VAR = 'resource_key';
+
+    // What an example shows in place of a property that only a paid
+    // resource key returns, when the key in use does not return it.
+    public const NEEDS_PAID_KEY = 'needs a paid Resource Key';
+
+    // A location property that only a paid resource key returns, which the
+    // examples ask for to show what a paid key adds. A free key returns the
+    // country and the town, and the address, such as the road, needs a
+    // paid one.
+    public const PAID_PROPERTY = 'Road';
+
+    // The utm_term of the links given when the resource key does not
+    // return properties that need a paid one.
+    private const PAID_PROPERTIES_TERM = 'paid-properties';
 
     // The repository every example lists under "Find out more".
     private const FIND_OUT_MORE_REPOSITORIES = [
@@ -130,6 +146,107 @@ class Constants
         echo php_sapi_name() === 'cli'
             ? self::getFindOutMore($exampleFile) . "\n"
             : self::getFindOutMoreHtml($exampleFile);
+    }
+
+    /**
+     * The properties among those named that the resource key does not
+     * return. The location engine's properties are the ones the cloud
+     * service lists for the key.
+     *
+     * @param Pipeline $pipeline
+     * @param string[] $names The property names, in any case
+     * @return string[] The names the key does not return, as given
+     */
+    public static function getMissingProperties($pipeline, $names)
+    {
+        $properties = array_change_key_case(
+            $pipeline->getElement('location')->getProperties()
+        );
+
+        return array_values(array_filter($names, function ($name) use ($properties) {
+            return !array_key_exists(strtolower($name), $properties);
+        }));
+    }
+
+    /**
+     * Format a property that only a paid resource key returns for display,
+     * or say that it needs one when the key in use does not return it. The
+     * value is only read when the key returns the property.
+     *
+     * @param Pipeline $pipeline
+     * @param mixed $location The location results
+     * @param string $name The property name
+     * @return string
+     */
+    public static function getPaidValue($pipeline, $location, $name)
+    {
+        if (self::getMissingProperties($pipeline, [$name]) !== []) {
+            return self::NEEDS_PAID_KEY;
+        }
+
+        $value = $location->{strtolower($name)};
+
+        return $value->hasValue
+            ? (string) $value->value
+            : 'Unknown (' . $value->noValueMessage . ')';
+    }
+
+    /**
+     * The message an example gives once when the resource key does not
+     * return properties that need a paid one. The key may be free, or paid
+     * and set up without them, so the message says what to do in each
+     * case, and ends with the link to contact us about a paid key.
+     *
+     * @param string[] $missing The properties the key does not return
+     * @param string $exampleFile The example's file, __FILE__
+     * @return string
+     */
+    public static function getPaidPropertiesMessage($missing, $exampleFile)
+    {
+        $last = array_pop($missing);
+        if ($missing === []) {
+            $names = "{$last} needs";
+            $them = 'it';
+        } else {
+            $names = implode(', ', $missing) .
+                (count($missing) > 1 ? ',' : '') . " and {$last} need";
+            $them = 'them';
+        }
+
+        return "{$names} a paid Resource Key. If yours is paid, add " .
+            "{$them} on the configuration page at " .
+            self::getTaggedLink(
+                'configure',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            ) .
+            '. If it is free, contact us about a paid one at ' .
+            self::getTaggedLink(
+                'contact-us',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            );
+    }
+
+    /**
+     * Writes the message for the properties the resource key does not
+     * return, as a line of text from the command line and as a paragraph
+     * whose links can be followed from a web server.
+     *
+     * @param string[] $missing The properties the key does not return
+     * @param string $exampleFile The example's file, __FILE__
+     */
+    public static function printPaidPropertiesMessage($missing, $exampleFile)
+    {
+        $message = self::getPaidPropertiesMessage($missing, $exampleFile);
+
+        echo php_sapi_name() === 'cli'
+            ? $message . PHP_EOL
+            : '<p>' . preg_replace(
+                '~https://51degrees\.com/[^\s<]*[^\s<.]~',
+                '<a href="$0">$0</a>',
+                htmlspecialchars($message)
+            ) . '</p>' . PHP_EOL;
     }
 
     /**

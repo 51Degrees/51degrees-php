@@ -128,11 +128,24 @@ $country = $flowData->location->country;
 
 if ($country->hasValue) {
     echo "Which country is the location [" . $latitude . "," . $longitude . "] in?";
-    echo "<br />";
+    echo Constants::lineBreak();
     echo $flowData->location->country->value;
 } else {
     // Echo out why the value isn't meaningful
     echo $country->noValueMessage;
+}
+echo Constants::lineBreak();
+
+// Road needs a paid resource key. Its value is read only when the key in
+// use returns it.
+echo 'Road: ' . Constants::getPaidValue($pipeline, $flowData->location, Constants::PAID_PROPERTY);
+echo Constants::lineBreak();
+
+// A free resource key, or a paid one set up without it, does not return
+// Road, so the example says once what to do about it.
+$missing = Constants::getMissingProperties($pipeline, [Constants::PAID_PROPERTY]);
+if ($missing !== []) {
+    Constants::printPaidPropertiesMessage($missing, __FILE__);
 }
 
 Constants::printFindOutMore(__FILE__);

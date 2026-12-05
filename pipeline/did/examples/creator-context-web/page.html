@@ -94,6 +94,16 @@
     </table>
   </div>
 
+  <!-- Shown when the resource key does not return some of the 51Did
+       properties, which need a paid Resource Key. The script names them
+       and says "it" or "them" to match. -->
+  <div id="paid-key" class="c-eg-message" style="display: none">
+    <p class="c-eg-message__text"><span id="paid-key-text"></span>
+    <a href="https://51degrees.com/configure?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties">https://51degrees.com/configure?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties</a>. If it
+    is free, contact us about a paid one at
+    <a href="https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties">https://51degrees.com/contact-us?utm_source=code&amp;utm_medium=example&amp;utm_campaign=51degrees-php&amp;utm_content=examples-creator-context-web-page.html&amp;utm_term=paid-properties</a></p>
+  </div>
+
   <div id="share" class="c-eg-message" style="display: none">
     <div class="c-eg-message__text">
       <p><b>🔗 Prove creator context verification.</b> Copy the
@@ -185,6 +195,21 @@
   // that sets display, as the message component does, beats it.
   function reveal(id) {
     document.getElementById(id).style.display = "";
+  }
+
+  // Says which 51Did properties the resource key does not return, and
+  // what to do about it, which the paid-key section ends with links for.
+  // The key may be free, or paid and set up without them.
+  function paidKeyNote(names) {
+    var last = names[names.length - 1];
+    var rest = names.slice(0, -1);
+    var text = rest.length === 0
+      ? last + " needs a paid Resource Key. If yours is paid, add it"
+      : rest.join(", ") + (rest.length > 1 ? "," : "") + " and " + last
+        + " need a paid Resource Key. If yours is paid, add them";
+    document.getElementById("paid-key-text").textContent =
+      text + " on the configuration page at";
+    reveal("paid-key");
   }
 
   function urlSafe(owid) {
@@ -352,6 +377,17 @@
     return query;
   }
 
+  // The six kinds of 51Did: the kind, the scope, the field of the cloud
+  // answer, and the property's name.
+  var families = [
+    ["Probabilistic", "Global", "idprobglobal", "IdProbGlobal"],
+    ["Probabilistic", "Licensed", "idproblic", "IdProbLic"],
+    ["Deterministic, hashed email address", "Global", "idhemglobal", "IdHemGlobal"],
+    ["Deterministic, hashed email address", "Licensed", "idhemlic", "IdHemLic"],
+    ["Random", "Global", "idrandglobal", "IdRandGlobal"],
+    ["Random", "Licensed", "idrandlic", "IdRandLic"],
+  ];
+
   var given = new URLSearchParams(location.search).get("51did");
 
   // The client script runs whichever path the page is on, because the
@@ -376,17 +412,10 @@
           // page checking an identifier from another browser still wants
           // the script for its snippet values and does not need one of
           // its own.
+          paidKeyNote(families.map(function (family) { return family[3]; }));
           throw new Error("the client script completed with no 51Did "
             + "section, so this resource key is not entitled to one");
         }
-        var families = [
-          ["Probabilistic", "Global", "idprobglobal"],
-          ["Probabilistic", "Licensed", "idproblic"],
-          ["Deterministic, hashed email address", "Global", "idhemglobal"],
-          ["Deterministic, hashed email address", "Licensed", "idhemlic"],
-          ["Random", "Global", "idrandglobal"],
-          ["Random", "Licensed", "idrandlic"],
-        ];
         families.forEach(function (family, index) {
           var value = json.fodid && json.fodid[family[2]];
           var tr = row("idrows", index);
@@ -406,6 +435,15 @@
           tr.appendChild(testCell);
         });
         reveal("ids");
+        // The licensed identifiers need a paid Resource Key. A free key,
+        // or a paid one set up without them, does not return them, so the
+        // page says once what to do about it.
+        var missing = families.filter(function (family) {
+          return family[1] === "Licensed" && !json.fodid[family[2]];
+        }).map(function (family) { return family[3]; });
+        if (missing.length > 0) {
+          paidKeyNote(missing);
+        }
         // The licensed identifier where the account holds licence keys,
         // otherwise the global one. Both carry the creator context, which
         // is what this page goes on to check, and they differ only in

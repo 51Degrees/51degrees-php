@@ -25,6 +25,7 @@ namespace fiftyone\pipeline\devicedetection\examples\cloud\classes;
 
 use fiftyone\pipeline\cloudrequestengine\Constants as CloudRequestConstants;
 use fiftyone\pipeline\core\AspectPropertyValue;
+use fiftyone\pipeline\core\Pipeline;
 
 class ExampleUtils
 {
@@ -57,12 +58,24 @@ class ExampleUtils
      */
     public const ENDPOINT_ENV_VAR = 'cloud_endpoint';
 
+    // What an example shows in place of a property that only a paid
+    // resource key returns, when the key in use does not return it.
+    public const NEEDS_PAID_KEY = 'needs a paid Resource Key';
+
+    // Properties that only a paid resource key returns, which the examples
+    // ask for to show what a paid key adds.
+    public const PAID_PROPERTIES = ['HardwareVendor', 'HardwareName', 'DeviceType'];
+
     // The Data Key of the engine that gives the hardware profiles.
     private const HARDWARE_DATA_KEY = 'hardware';
 
     // The Cloud Configurator page holding exactly the properties the TAC
     // and native model examples need.
     private const HARDWARE_LOOKUP_CONFIGURATION = 'configure/QKyYH5XT';
+
+    // The utm_term of the links given when the resource key does not
+    // return properties that need a paid one.
+    private const PAID_PROPERTIES_TERM = 'paid-properties';
 
     // The repository every example lists under "Find out more".
     private const FIND_OUT_MORE_REPOSITORIES = [
@@ -357,6 +370,82 @@ class ExampleUtils
                 'no-hardware-lookup'
             ) .
             '.';
+    }
+
+    /**
+     * The properties among those named that the resource key does not
+     * return. The device engine's properties are the ones the cloud
+     * service lists for the key.
+     *
+     * @param Pipeline $pipeline
+     * @param string[] $names The property names, in any case
+     * @return string[] The names the key does not return, as given
+     */
+    public static function getMissingProperties($pipeline, $names)
+    {
+        $properties = array_change_key_case(
+            $pipeline->getElement('device')->getProperties()
+        );
+
+        return array_values(array_filter($names, function ($name) use ($properties) {
+            return !array_key_exists(strtolower($name), $properties);
+        }));
+    }
+
+    /**
+     * Format a property that only a paid resource key returns for display,
+     * or say that it needs one when the key in use does not return it. The
+     * value is only read when the key returns the property.
+     *
+     * @param Pipeline $pipeline
+     * @param mixed $device The device results
+     * @param string $name The property name
+     * @return string
+     */
+    public static function getPaidValue($pipeline, $device, $name)
+    {
+        if (self::getMissingProperties($pipeline, [$name]) !== []) {
+            return self::NEEDS_PAID_KEY;
+        }
+
+        return self::getHumanReadable($device, $name);
+    }
+
+    /**
+     * The message an example prints once when the resource key does not
+     * return properties that need a paid one. The key may be free, or paid
+     * and set up without them, so the message says what to do in each
+     * case, and ends with the link to contact us about a paid key.
+     *
+     * @param string[] $missing The properties the key does not return
+     * @param string $exampleFile The example's file, __FILE__
+     * @return string
+     */
+    public static function getPaidPropertiesMessage($missing, $exampleFile)
+    {
+        $last = array_pop($missing);
+        if ($missing === []) {
+            $names = "{$last} needs";
+            $them = 'it';
+        } else {
+            $names = implode(', ', $missing) .
+                (count($missing) > 1 ? ',' : '') . " and {$last} need";
+            $them = 'them';
+        }
+
+        return "{$names} a paid Resource Key. If yours is paid, add " .
+            "{$them} on the configuration page at " .
+            self::getTaggedLink(
+                'configure',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            ) .
+            '. If it is free, contact us about a paid one at ' .
+            self::getTaggedLink(
+                'contact-us',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            );
     }
 
     /**

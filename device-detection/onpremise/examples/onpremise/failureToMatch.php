@@ -99,8 +99,8 @@ function failuretomatch_checkifmobile($pipeline, $userAgent = '')
 
         // First we check if the property we're looking for has a meaningful result
 
-        echo "Does User-Agent '<b>" . $userAgent . "</b>' represent a mobile device?:";
-        echo "</br>\n";
+        echo "Does User-Agent '" . ExampleUtils::bold($userAgent) . "' represent a mobile device?:";
+        echo ExampleUtils::lineBreak();
 
         if ($result->device->ismobile->hasValue) {
             if ($result->device->ismobile->value) {
@@ -110,24 +110,24 @@ function failuretomatch_checkifmobile($pipeline, $userAgent = '')
             }
         } else {
             echo "We don't know for sure. The reason given is:";
-            echo "</br>\n";
+            echo ExampleUtils::lineBreak();
             // If it doesn't have a meaningful result, we echo out the reason why
             // it wasn't meaningful
             echo $result->device->ismobile->noValueMessage;
-            echo "</br>\n";
+            echo ExampleUtils::lineBreak();
         }
 
         // HardwareVendor is only in the Enterprise data file. The value is
         // read only when the data file in use has the property.
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
         echo 'Hardware Vendor: ' . ExampleUtils::getEnterpriseValue(
             $pipeline->getElement('device'),
             $result->device,
             'hardwarevendor'
         );
 
-        echo "</br>\n";
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
+        echo ExampleUtils::lineBreak();
     } finally {
         $flowData->close();
     }
@@ -149,7 +149,7 @@ try {
             __FILE__,
             'enterprise-data-file'
         ));
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
     }
 } finally {
     $pipeline->close();

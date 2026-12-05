@@ -1,0 +1,232 @@
+<?php
+
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+namespace fiftyone\pipeline\geolocation\tests;
+
+use fiftyone\pipeline\geolocation\examples\cloud\classes\Constants;
+use fiftyone\pipeline\geolocation\tests\classes\ExampleRun;
+use fiftyone\pipeline\geolocation\tests\classes\StandInCloud;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Runs the examples against a stand-in for the cloud service in
+ * paidPropertiesStandInCloud.php, as a person runs them, the console
+ * examples each in its own PHP and the page with PHP's built-in server.
+ * Each asks for Road, which needs a paid resource key. With a free key, it
+ * must show Road as needing a paid key and give once the message that says
+ * what to do about it, ending with a tagged link to contact us. With a
+ * paid key that returns Road, it must show its value and give no such
+ * message. No real key and no network are needed.
+ */
+class PaidPropertiesStandInTests extends TestCase
+{
+    // The resource keys the stand-in knows.
+    private const FREE_KEY = 'free-key';
+    private const PAID_KEY = 'paid-key';
+
+    // The value the stand-in gives Road for a paid key.
+    private const ROAD = 'Forbury Road';
+
+    // The class the example that adds device detection needs.
+    private const DEVICE_DETECTION_CLOUD = 'fiftyone\pipeline\devicedetection\DeviceDetectionCloud';
+
+    // A contact link that follows the 51Degrees convention, with exactly
+    // the five parameters in order and a term of at most 60 characters,
+    // at the end of the text.
+    private const CONTACT_LINK = '~https://51degrees\.com/contact-us\?utm_source=code' .
+        '&utm_medium=example&utm_campaign=51degrees-php' .
+        '&utm_content=[a-z0-9][a-z0-9._-]*&utm_term=[a-z0-9][a-z0-9._-]{0,59}$~';
+
+    /** @var null|StandInCloud */
+    private $cloud;
+
+    protected function setUp(): void
+    {
+        $this->cloud = new StandInCloud(__DIR__ . '/paidPropertiesStandInCloud.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->cloud !== null) {
+            $this->cloud->stop();
+        }
+        $this->cloud = null;
+    }
+
+    /**
+     * @dataProvider consoleExamples
+     */
+    #[DataProvider('consoleExamples')]
+    public function testConsoleExampleWithAFreeKey(string $script)
+    {
+        $run = $this->runConsole($script, self::FREE_KEY);
+        $this->assertStringContainsString(
+            'Road: ' . Constants::NEEDS_PAID_KEY . "\n",
+            $run->output,
+            $run->printed()
+        );
+        $lines = explode("\n", $run->output);
+        $said = array_values(array_filter($lines, function ($line) {
+            return strpos($line, 'a paid Resource Key. If yours is paid') !== false;
+        }));
+        $this->assertCount(1, $said, $run->printed());
+        $this->assertSame($this->message('examples-cloud-' . $script), $said[0], $run->printed());
+        $this->assertMatchesRegularExpression(self::CONTACT_LINK, $said[0], $run->printed());
+        $this->assertLessThan(
+            strrpos($run->output, ExampleRun::HEADING),
+            strpos($run->output, $said[0]),
+            $run->printed()
+        );
+    }
+
+    /**
+     * @dataProvider consoleExamples
+     */
+    #[DataProvider('consoleExamples')]
+    public function testConsoleExampleWithAPaidKey(string $script)
+    {
+        $run = $this->runConsole($script, self::PAID_KEY);
+        $this->assertStringContainsString('Road: ' . self::ROAD . "\n", $run->output, $run->printed());
+        $this->assertNoMessage($run->output, $run->printed());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function consoleExamples(): array
+    {
+        return [
+            'gettingstarted' => ['gettingstarted.php'],
+            'configurefromfile' => ['configurefromfile.php'],
+            'combiningservices' => ['combiningservices.php']
+        ];
+    }
+
+    public function testWebIntegrationWithAFreeKey()
+    {
+        $page = $this->servePage(self::FREE_KEY);
+        $this->assertStringContainsString(Constants::NEEDS_PAID_KEY, $page, $page);
+        $this->assertSame(1, substr_count($page, 'a paid Resource Key. If yours is paid'), $page);
+        $found = preg_match('~<p>([^<]*a paid Resource Key\..*?)</p>~s', $page, $paragraph);
+        $this->assertSame(1, $found, $page);
+        $text = strip_tags($paragraph[1]);
+        $content = 'examples-cloud-webintegration.php';
+        $this->assertSame($this->message($content), $text, $page);
+        $this->assertMatchesRegularExpression(self::CONTACT_LINK, $text, $page);
+        $this->assertStringEndsWith(
+            '">' . $this->link('contact-us', $content) . '</a>',
+            $paragraph[1],
+            $page
+        );
+    }
+
+    public function testWebIntegrationWithAPaidKey()
+    {
+        $page = $this->servePage(self::PAID_KEY);
+        $this->assertStringContainsString(self::ROAD, $page, $page);
+        $this->assertNoMessage($page, $page);
+    }
+
+    /**
+     * Runs a console example with the key and the stand-in as its cloud
+     * service, and checks it ended successfully with Find out more.
+     */
+    private function runConsole(string $script, string $key): ExampleRun
+    {
+        if ($script === 'combiningservices.php' && !class_exists(self::DEVICE_DETECTION_CLOUD)) {
+            $this->markTestSkipped('The 51degrees/fiftyone.devicedetection package is not installed.');
+        }
+        $run = ExampleRun::run(
+            __DIR__ . "/../examples/cloud/{$script}",
+            [],
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            $this->environment($key)
+        );
+        $this->assertSame(0, $run->status, $run->printed());
+        $run->assertEndsWithFindOutMore();
+
+        return $run;
+    }
+
+    /**
+     * Serves the web integration page with the key and the stand-in as its
+     * cloud service, checks it answered with success and ended with Find
+     * out more, and gives its text with the HTML entities decoded.
+     */
+    private function servePage(string $key): string
+    {
+        $run = ExampleRun::serve(
+            __DIR__ . '/../examples/cloud/webIntegration.php',
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            $this->environment($key)
+        );
+        $this->assertSame(200, $run->httpStatus, $run->printed());
+        $run->assertPageEndsWithFindOutMore();
+
+        return html_entity_decode($run->output);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function environment(string $key): array
+    {
+        return [
+            Constants::RESOURCE_KEY_VARIABLE => $key,
+            '_51DEGREES_CLOUD_ENDPOINT' => $this->cloud->endPoint()
+        ];
+    }
+
+    /**
+     * Checks the output gives no message about a paid key.
+     */
+    private function assertNoMessage(string $output, string $printed): void
+    {
+        $this->assertStringNotContainsString(Constants::NEEDS_PAID_KEY, $output, $printed);
+        $this->assertStringNotContainsString('a paid Resource Key', $output, $printed);
+        $this->assertStringNotContainsString('utm_term=paid-properties', $output, $printed);
+    }
+
+    /**
+     * The message for Road, given by the file named.
+     */
+    private function message(string $content): string
+    {
+        return 'Road needs a paid Resource Key. If yours is paid, add it on ' .
+            'the configuration page at ' . $this->link('configure', $content) .
+            '. If it is free, contact us about a paid one at ' .
+            $this->link('contact-us', $content);
+    }
+
+    /**
+     * The link the message gives to a page, tagged with the file that
+     * gives it.
+     */
+    private function link(string $page, string $content): string
+    {
+        return "https://51degrees.com/{$page}?utm_source=code&utm_medium=example" .
+            "&utm_campaign=51degrees-php&utm_content={$content}&utm_term=paid-properties";
+    }
+}

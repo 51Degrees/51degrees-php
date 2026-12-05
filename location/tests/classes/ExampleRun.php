@@ -117,13 +117,15 @@ class ExampleRun
     /**
      * Serves the page with PHP's built-in server from the page's folder, as
      * a person runs it, and asks it for its home page, with the environment
-     * of the tests less the variables named in $unset. The output is the
-     * page, the errors what the server printed.
+     * of the tests less the variables named in $unset and with those in
+     * $set added. The output is the page, the errors what the server
+     * printed.
      *
      * @param string $script The page's file, which answers every request
      * @param array<string> $unset Environment variables to leave out
+     * @param array<string, string> $set Environment variables to add
      */
-    public static function serve(string $script, array $unset = []): self
+    public static function serve(string $script, array $unset = [], array $set = []): self
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         Assert::assertIsResource($socket, 'No free port was found.');
@@ -135,7 +137,7 @@ class ExampleRun
             [0 => ['pipe', 'r'], 1 => ['file', $errors, 'w'], 2 => ['file', $errors, 'a']],
             $pipes,
             dirname($script),
-            self::environment($unset, [])
+            self::environment($unset, $set)
         );
         Assert::assertIsResource($process, "{$script} could not be served.");
         fclose($pipes[0]);

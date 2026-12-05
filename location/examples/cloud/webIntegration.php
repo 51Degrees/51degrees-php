@@ -173,7 +173,23 @@ if ($result->location->town->hasValue) {
 }
 echo "</dd>";
 
+// Road needs a paid resource key. Its value is read only when the key in
+// use returns it.
+echo '<dt>';
+echo '<strong>Road</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, Constants::PAID_PROPERTY));
+echo '</dd>';
+
 echo "</dl>";
+
+// A free resource key, or a paid one set up without it, does not return
+// Road, so the page says once what to do about it.
+$missing = Constants::getMissingProperties($pipeline, [Constants::PAID_PROPERTY]);
+if ($missing !== []) {
+    Constants::printPaidPropertiesMessage($missing, __FILE__);
+}
 
 echo "
 <p>

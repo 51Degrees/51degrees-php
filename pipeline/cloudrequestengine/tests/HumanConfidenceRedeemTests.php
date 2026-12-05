@@ -611,6 +611,28 @@ class HumanConfidenceRedeemTests extends TestCase
         $this->assertSame(['cloud-response'], array_keys($flowData->errors));
     }
 
+    public function testThePageIdIsNeverSent(): void
+    {
+        $keys = ['query.humanconfidencepage', 'cookie.humanconfidencepage', 'header.HumanConfidencePage', 'humanconfidencepage'];
+        foreach ($keys as $key) {
+            foreach (['with a sealed result' => self::SEALED, 'without a sealed result' => null] as $case => $sealed) {
+                $this->calls = [];
+                $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']));
+                $flowData = $this->process($pipeline, [
+                    'query.humanconfidence' => $sealed,
+                    $key => 'page-id',
+                ]);
+                $name = "$key $case";
+                $this->assertCount(1, $this->calls, $name);
+                foreach ($this->calls[0] as $field => $value) {
+                    $this->assertNotSame('humanconfidencepage', strtolower((string) $field), $name);
+                    $this->assertNotSame('page-id', $value, $name);
+                }
+                $this->assertSame([], $flowData->errors, $name);
+            }
+        }
+    }
+
     public function testTheEvidenceKeysAreMatchedInAnyCase(): void
     {
         $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));

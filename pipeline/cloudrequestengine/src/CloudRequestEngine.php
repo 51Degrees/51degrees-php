@@ -761,11 +761,13 @@ class CloudRequestEngine extends Engine
             // name keeps the letter case of the key, as .NET sends it.
             $suffix = (string) end($evidenceKeyParts);
 
-            // Evidence never supplies the request's own fields, and a value
-            // under the web request view's key is never one to send.
+            // Evidence never supplies the request's own fields, a value
+            // under the web request view's key is never one to send, and the
+            // Human Confidence page id is for the browser, under any prefix.
             if (
                 strtolower((string) $evidenceKey) === Evidence::HTTP_REQUEST_KEY ||
-                in_array(strtolower($suffix), Constants::RESERVED_EVIDENCE_SUFFIXES, true)
+                in_array(strtolower($suffix), Constants::RESERVED_EVIDENCE_SUFFIXES, true) ||
+                strcasecmp($suffix, SealedHumanConfidence::PAGE_FIELD) === 0
             ) {
                 continue;
             }

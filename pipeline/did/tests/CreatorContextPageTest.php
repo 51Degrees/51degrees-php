@@ -221,7 +221,7 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * The licence key lives on the server, so the sealed result goes
+     * The License Key lives on the server, so the sealed result goes
      * there and the verdict comes back from there.
      */
     public function testTheResultIsRedeemedOnThePagesOwnServer(): void
@@ -263,29 +263,29 @@ class CreatorContextPageTest extends TestCase
     }
 
     /**
-     * An account that gets every 51Did gets no word about a licence key.
+     * An account that gets every 51Did gets no word about a License Key.
      */
-    public function testEveryIdentifierGivesNoLicenceKeyNote(): void
+    public function testEveryIdentifierGivesNoLicenseKeyNote(): void
     {
         $record = $this->runPage();
-        $this->assertNotContains('licence-key', $record['revealed']);
-        $this->assertArrayNotHasKey('licence-key-text', $record['rows']);
+        $this->assertNotContains('license-key', $record['revealed']);
+        $this->assertArrayNotHasKey('license-key-text', $record['rows']);
     }
 
     /**
      * The licensed identifiers are returned only to an account that holds
-     * a licence key. When they are missing the page names them and says to
-     * contact us about a licence key, and still carries the global
+     * a License Key. When they are missing the page names them and says to
+     * contact us about a License Key, and still carries the global
      * identifier through verification.
      */
-    public function testMissingLicensedIdentifiersGiveTheLicenceKeyNote(): void
+    public function testMissingLicensedIdentifiersGiveTheLicenseKeyNote(): void
     {
         $record = $this->runPage(null, 'global');
-        $this->assertContains('licence-key', $record['revealed']);
+        $this->assertContains('license-key', $record['revealed']);
         $this->assertSame(
             'IdProbLic, IdHemLic, and IdRandLic are returned only to an '
-            . 'account that holds a licence key. To get one, contact us at',
-            $record['rows']['licence-key-text']
+            . 'account that holds a License Key. To get one, contact us at',
+            $record['rows']['license-key-text']
         );
         $this->assertSame(
             'created for this browser',
@@ -299,10 +299,10 @@ class CreatorContextPageTest extends TestCase
      * not say which identifiers need what, which the client script's
      * answer cannot tell.
      */
-    public function testNoIdentifiersGiveNoLicenceKeyNote(): void
+    public function testNoIdentifiersGiveNoLicenseKeyNote(): void
     {
         $record = $this->runPage(null, 'none');
-        $this->assertNotContains('licence-key', $record['revealed']);
+        $this->assertNotContains('license-key', $record['revealed']);
         $this->assertSame('failed', $record['rows']['s-create']);
     }
 
@@ -316,12 +316,12 @@ class CreatorContextPageTest extends TestCase
         $page = file_get_contents($this->page());
         $this->assertIsString($page);
         $found = preg_match(
-            '~<div id="licence-key"[^>]*>\\s*<p class="c-eg-message__text">'
-            . '<span id="licence-key-text"></span>(.*?)</p>~s',
+            '~<div id="license-key"[^>]*>\\s*<p class="c-eg-message__text">'
+            . '<span id="license-key-text"></span>(.*?)</p>~s',
             $page,
             $matches
         );
-        $this->assertSame(1, $found, 'the page has the licence key note');
+        $this->assertSame(1, $found, 'the page has the License Key note');
         $text = trim((string)preg_replace(
             '~\\s+~',
             ' ',
@@ -331,7 +331,7 @@ class CreatorContextPageTest extends TestCase
             'https://51degrees.com/contact-us?utm_source=code'
             . '&utm_medium=example&utm_campaign=51degrees-php'
             . '&utm_content=examples-creator-context-web-page.html'
-            . '&utm_term=licence-key',
+            . '&utm_term=license-key',
             $text
         );
         $this->assertMatchesRegularExpression(

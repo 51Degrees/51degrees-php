@@ -8,7 +8,7 @@
 //
 // --ids chooses what the stand in client script reports: without it, all
 // six 51Did values, "global" only the three global ones, as for an account
-// that holds no licence key, and "none" no 51Did section at all.
+// that holds no License Key, and "none" no 51Did section at all.
 //
 // The stand in gives the page a document, a window, a location and a
 // fetch. Inserting a script element stands for loading the 51Degrees

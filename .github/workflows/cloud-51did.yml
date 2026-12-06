@@ -27,9 +27,9 @@ on:
   # service began writing the Terms byte. The six 51Did packages are
   # staggered ten minutes apart so they do not all ask production at once.
   schedule:
-    - cron: '40 5 * * *'
+    - cron: '30 5 * * *'
   pull_request:
-    branches: [main]
+    branches: [main, rc]
     paths:
       - 'pipeline/did/**'
       - '.github/workflows/cloud-51did.yml'
@@ -60,7 +60,13 @@ jobs:
       # path repository to owid-php are used, as a consumer of the package
       # would resolve it.
       - run: composer install --no-interaction --no-progress
+      # The step fails when a key is missing, and when no test passed,
+      # because a cloud test that passes without calling the cloud has
+      # proved nothing. With every key set, a test that still skips does so
+      # by design, and is shown as a warning. A pull request from a fork
+      # gets no secrets, so it passes with a warning.
       - name: Cloud 51Did test for each resource key
+        shell: pwsh
         env:
           _51DEGREES_RESOURCE_KEY_BESPOKE: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
           _51DEGREES_RESOURCE_KEY_51DID: ${{ secrets._51DEGREES_RESOURCE_KEY_51DID }}
@@ -70,4 +76,44 @@ jobs:
           _51DEGREES_LICENSE_KEY_51DID: ${{ secrets._51DEGREES_LICENSE_KEY_51DID }}
           # The cloud service the tests call. Unset, they call the public one.
           _51DEGREES_CLOUD_ENDPOINT: ${{ vars._51DEGREES_CLOUD_ENDPOINT }}
-        run: php vendor/bin/phpunit --testdox tests/DidClientLiveTest.php
+        run: |
+          if (-not $env:_51DEGREES_CLOUD_ENDPOINT) {
+            Remove-Item -Path 'Env:_51DEGREES_CLOUD_ENDPOINT' -ErrorAction SilentlyContinue
+          }
+          # Each key, with the organization secret it comes from.
+          $names = [ordered]@{
+            _51DEGREES_RESOURCE_KEY_BESPOKE = 'organization secret _51DEGREES_RESOURCE_KEY_BESPOKE'
+            _51DEGREES_RESOURCE_KEY_51DID = 'organization secret _51DEGREES_RESOURCE_KEY_51DID'
+            _51DEGREES_LICENSE_KEY_51DID = 'organization secret _51DEGREES_LICENSE_KEY_51DID'
+          }
+          $missing = @($names.Keys |
+            Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+          if ($missing) {
+            if ('${{ github.event.pull_request.head.repo.fork == true }}' -eq 'true') {
+              Write-Host ('::warning title=No keys::A fork has no secrets, so ' +
+                'the cloud 51Did tests did not run.')
+              exit 0
+            }
+            foreach ($name in $missing) {
+              Write-Host "::error::$name is empty or missing. It comes from the $($names[$name])."
+            }
+            exit 1
+          }
+          $report = Join-Path '${{ runner.temp }}' 'cloud-51did.xml'
+          php vendor/bin/phpunit --testdox "--log-junit=$report" tests/DidClientLiveTest.php
+          $failed = $LASTEXITCODE -ne 0
+          if (-not (Test-Path $report)) {
+            Write-Host '::error::The tests wrote no results, so they did not run.'
+            exit 1
+          }
+          $cases = ([xml](Get-Content -Raw $report)).SelectNodes('//testcase')
+          foreach ($case in @($cases | Where-Object { $_.skipped -ne $null })) {
+            Write-Host "::warning::$($case.class)::$($case.name) skipped."
+          }
+          $passed = @($cases | Where-Object {
+            $_.skipped -eq $null -and $_.failure -eq $null -and $_.error -eq $null })
+          if (-not $passed) {
+            Write-Host '::error::No test passed.'
+            $failed = $true
+          }
+          if ($failed) { exit 1 }

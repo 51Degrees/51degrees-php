@@ -1,0 +1,63 @@
+name: CI script tests
+
+# Runs the Pester tests of the scripts in ci on Linux and Windows. The
+# environment variable names workflow runs its own test. The release plan
+# and publish tests find common-ci's main beside this repository, and read
+# the packages' tags, so the whole history is checked out.
+on:
+  pull_request:
+    paths:
+      - 'ci/**'
+      - '.github/workflows/ci-script-tests.yml'
+  push:
+    branches:
+      - main
+      - rc
+    paths:
+      - 'ci/**'
+      - '.github/workflows/ci-script-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci-script-tests:
+    name: Test the CI scripts on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout common-ci
+        uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/common-ci
+          ref: main
+          path: common-ci
+          persist-credentials: false
+
+      # check-error-control.Tests.ps1 reads PHP's own tokens, and the
+      # performance tests mock php, which Pester can only do for a command
+      # that exists, so the tests need PHP on both systems, set up as
+      # test-attributes.yml does.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Run the tests
+        shell: pwsh
+        env:
+          _51DEGREES_COMMON_CI: ${{ github.workspace }}/common-ci
+        run: |
+          $tests = Get-ChildItem ./ci -Filter *.Tests.ps1 |
+            Where-Object Name -ne 'check-environment-variable-names.Tests.ps1'
+          Invoke-Pester -Path $tests.FullName -CI -Output Detailed

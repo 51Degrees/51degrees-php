@@ -26,14 +26,16 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
+use fiftyone\pipeline\cloudrequestengine\CloudPassThroughEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
+use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
  * A write to the ElementData of the CloudRequestEngine, of a CloudEngine,
- * which extends CloudEngineBase, and of the DerivedCloudEngine once each has
- * finished is kept, with a warning.
+ * which extends CloudEngineBase, of the DerivedCloudEngine and of the
+ * CloudPassThroughEngine once each has finished is kept, with a warning.
  */
 class ReadOnlyTests extends CloudRequestEngineTestsBase
 {
@@ -76,5 +78,52 @@ class ReadOnlyTests extends CloudRequestEngineTestsBase
             $flowData->get('derived')->probe = 1;
             $this->assertSame(1, $flowData->get('derived')->probe, $case);
         }
+    }
+
+    /**
+     * The CloudPassThroughEngine's ElementData keeps a write once it has
+     * finished too. A made-up Property name is used, so nothing is keyed on
+     * a fixed one.
+     */
+    public function testTheCloudPassThroughEnginesElementDataKeepsAWriteOnceProcessed(): void
+    {
+        $cloud = new CloudRequestEngine([
+            'resourceKey' => self::resourceKey,
+            'httpClient' => $this->passThroughHttp(),
+        ]);
+        $flowData = (new PipelineBuilder(['addJavaScriptBuilder' => false]))
+            ->add($cloud)->add(new CloudPassThroughEngine('browserderived'))
+            ->build()->createFlowData();
+        $flowData->evidence->set('header.user-agent', self::userAgent);
+        $flowData->process();
+
+        $flowData->get('browserderived')->probe = 1;
+        $this->assertSame(1, $flowData->get('browserderived')->probe);
+    }
+
+    /**
+     * A cloud client whose response carries a browserderived member with one
+     * made-up JavaScript Property, so the pass through engine has an
+     * ElementData to write to.
+     */
+    private function passThroughHttp(): HttpClient
+    {
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willReturnCallback(
+            function (string $type, string $url): string {
+                $lower = strtolower($url);
+                if (strpos($lower, 'accessibleproperties') !== false) {
+                    return '{"Products": {"browserderived": {"Properties": [' .
+                        '{"Name": "SomeCheckJavaScript", "Type": "JavaScript"}]}}}';
+                }
+                if (strpos($lower, 'evidencekeys') !== false) {
+                    return '["header.user-agent"]';
+                }
+
+                return '{"browserderived":{"somecheckjavascript":"window.__ran = 1;"}}';
+            }
+        );
+
+        return $client;
     }
 }

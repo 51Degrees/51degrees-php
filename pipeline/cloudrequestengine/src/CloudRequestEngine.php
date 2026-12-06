@@ -619,11 +619,20 @@ class CloudRequestEngine extends Engine
     /**
      * Whether a response was made for one visitor, so is neither stored in
      * the cache nor served from it. That is a response with a top-level
-     * member named fodid, which holds a 51Did, a browserderived member whose
-     * browsertestsjavascript holds the browser tests' script, or a derived
-     * member whose humanconfidence is a sealed result, as
-     * {@see CloudRequestEngine::isSealedHumanConfidence()} decides. Names are
-     * matched in any case.
+     * member named fodid, which holds a 51Did; a browserderived member that
+     * holds a JavaScript Property with a value, which the browser runs once
+     * for that visitor; or a derived member whose humanconfidence is a
+     * sealed result, as {@see CloudRequestEngine::isSealedHumanConfidence()}
+     * decides. Names are matched in any letter case.
+     *
+     * A Property of browserderived is a JavaScript Property where the
+     * response's javascriptProperties list names it, as browserderived.<name>
+     * in any letter case, or where the accessible Properties give it the
+     * JavaScript type, the name matched in any letter case. Where neither
+     * names it, any non-empty browserderived Property counts, which can only
+     * refuse to cache. A Property the accessible Properties give another type
+     * is not JavaScript, so it does not stop caching. No Property is named
+     * here.
      */
     protected function holdsValueForOneRequest(ElementData $data): bool
     {
@@ -633,6 +642,9 @@ class CloudRequestEngine extends Engine
             return false;
         }
 
+        $listed = self::browserDerivedJavaScriptNames($json);
+        $types = $this->browserDerivedPropertyTypes();
+
         foreach ($json as $member => $value) {
             $name = strtolower((string) $member);
             if ($name === 'fodid') {
@@ -641,25 +653,138 @@ class CloudRequestEngine extends Engine
             if (!is_array($value)) {
                 continue;
             }
-            foreach ($value as $property => $propertyValue) {
-                $property = strtolower((string) $property);
-                if ($name === 'browserderived'
-                    && $property === 'browsertestsjavascript'
-                    && is_string($propertyValue)
-                    && $propertyValue !== ''
-                ) {
-                    return true;
-                }
-                if ($name === 'derived'
-                    && $property === 'humanconfidence'
-                    && self::isSealedHumanConfidence($propertyValue)
-                ) {
-                    return true;
+            if ($name === 'browserderived'
+                && self::holdsJavaScriptValue($value, $listed, $types)
+            ) {
+                return true;
+            }
+            if ($name === 'derived') {
+                foreach ($value as $property => $propertyValue) {
+                    if (strtolower((string) $property) === 'humanconfidence'
+                        && self::isSealedHumanConfidence($propertyValue)
+                    ) {
+                        return true;
+                    }
                 }
             }
         }
 
         return false;
+    }
+
+    /**
+     * The lower case names of the Properties of browserderived the response's
+     * javascriptProperties list names as JavaScript Properties, as
+     * browserderived.<name> in any letter case. An empty set where the
+     * response names none.
+     *
+     * @param array<mixed> $json the decoded cloud response
+     * @return array<string, true> a set of lower case Property names
+     */
+    private static function browserDerivedJavaScriptNames(array $json): array
+    {
+        $names = [];
+        foreach ($json as $member => $value) {
+            if (strtolower((string) $member) !== 'javascriptproperties'
+                || !is_array($value)
+            ) {
+                continue;
+            }
+            foreach ($value as $entry) {
+                if (!is_string($entry)) {
+                    continue;
+                }
+                $parts = explode('.', $entry, 2);
+                if (count($parts) === 2
+                    && strtolower($parts[0]) === 'browserderived'
+                ) {
+                    $names[strtolower($parts[1])] = true;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * The type of each browserderived Property the accessible Properties
+     * give, keyed by lower case name and valued by lower case type. An empty
+     * map where the Resource Key has no browserderived product or the
+     * property list has not been read.
+     *
+     * @return array<string, string> lower case name to lower case type
+     */
+    private function browserDerivedPropertyTypes(): array
+    {
+        $types = [];
+        $properties = $this->flowElementProperties['browserderived'] ?? null;
+        if (!is_array($properties)) {
+            return $types;
+        }
+        foreach ($properties as $name => $meta) {
+            if (!is_array($meta)) {
+                continue;
+            }
+            $type = $meta['type'] ?? $meta['Type'] ?? null;
+            if (is_string($type)) {
+                $types[strtolower((string) $name)] = strtolower($type);
+            }
+        }
+
+        return $types;
+    }
+
+    /**
+     * Whether an element of the response holds a JavaScript Property with a
+     * value. A Property is JavaScript where the javascriptProperties list
+     * names it or the accessible Properties give it the JavaScript type;
+     * where neither names it, a non-empty Property counts, which can only
+     * refuse to cache. A Property given another type does not count. A
+     * <name>nullreason member reports a missing value, so it is not a value
+     * of its own.
+     *
+     * @param array<mixed> $element the member of the response
+     * @param array<string, true> $listed the javascriptProperties names
+     * @param array<string, string> $types the accessible Property types
+     */
+    private static function holdsJavaScriptValue(array $element, array $listed, array $types): bool
+    {
+        foreach ($element as $property => $value) {
+            $name = strtolower((string) $property);
+            if (substr($name, -10) === 'nullreason' || !self::hasValue($value)) {
+                continue;
+            }
+            if (isset($listed[$name])) {
+                return true;
+            }
+            $type = $types[$name] ?? null;
+            if ($type === null || $type === 'javascript') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a Property value from the response holds a value, being a value
+     * that is not null, not a blank string, and not an empty array.
+     *
+     * @param mixed $value
+     */
+    private static function hasValue($value): bool
+    {
+        if ($value === null) {
+            return false;
+        }
+        if (is_string($value)) {
+            return preg_match(Constants::BLANK_PATTERN, $value) !== 1;
+        }
+        if (is_array($value)) {
+            return $value !== [];
+        }
+
+        return true;
     }
 
     /**

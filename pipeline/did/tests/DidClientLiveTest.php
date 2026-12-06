@@ -169,14 +169,45 @@ class DidClientLiveTest extends TestCase
 
     /**
      * Whether the call requested HumanConfidence, being whether the answer
-     * holds the browser tests the remote server hands out with it.
+     * holds the browser tests the remote server hands out with it. The
+     * browser tests are JavaScript Properties of browserderived, which the
+     * answer's javascriptProperties list names as browserderived.<name> in
+     * any letter case; where it names none, any non-empty browserderived
+     * Property counts. No Property is named here.
      *
      * @param array<string, mixed> $json
      */
     private static function requestedHumanConfidence(array $json): bool
     {
-        $script = $json['browserderived']['browsertestsjavascript'] ?? null;
-        return is_string($script) && $script !== '';
+        $element = $json['browserderived'] ?? null;
+        if (!is_array($element)) {
+            return false;
+        }
+
+        $listed = [];
+        foreach ($json['javascriptProperties'] ?? [] as $entry) {
+            if (!is_string($entry)) {
+                continue;
+            }
+            $parts = explode('.', $entry, 2);
+            if (count($parts) === 2 && strtolower($parts[0]) === 'browserderived') {
+                $listed[strtolower($parts[1])] = true;
+            }
+        }
+
+        foreach ($element as $name => $value) {
+            $lower = strtolower((string) $name);
+            if (substr($lower, -10) === 'nullreason'
+                || !is_string($value) || $value === ''
+            ) {
+                continue;
+            }
+            if ($listed === [] || isset($listed[$lower])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

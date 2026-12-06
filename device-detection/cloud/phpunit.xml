@@ -24,6 +24,7 @@
       <file>tests/HardwareProfileCloudTest.php</file>
       <file>tests/DataModelTests.php</file>
       <file>tests/CloudPipelineOrderTests.php</file>
+      <file>tests/DeviceDetectionBrowserDerivedTests.php</file>
       <file>tests/EnvironmentVariableTests.php</file>
       <file>tests/ExamplesWithoutKeyTests.php</file>
       <file>tests/HumanConfidenceWebStandInTests.php</file>

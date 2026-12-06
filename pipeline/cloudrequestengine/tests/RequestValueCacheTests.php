@@ -56,8 +56,9 @@ class ArrayCache extends DataKeyedCache
 /**
  * A response made for one visitor is neither stored in the cache nor served
  * from it. That is a response with a top-level member named fodid in any
- * case, the browser tests' script, or a sealed Human Confidence result.
- * Every other response is cached as before.
+ * case, a browserderived member holding a JavaScript Property with a value,
+ * or a sealed Human Confidence result. Every other response is cached as
+ * before.
  */
 class RequestValueCacheTests extends TestCase
 {
@@ -66,16 +67,28 @@ class RequestValueCacheTests extends TestCase
      */
     private array $sent = [];
 
-    private function engine(string $response, ArrayCache $cache): CloudRequestEngine
-    {
+    /**
+     * The accessible Properties a Resource Key with the device product
+     * alone gives. Tests that need the Cloud Request Engine to know the type
+     * of a browserderived Property pass their own instead.
+     */
+    private const DEVICE_PRODUCTS =
+        '{"Products": {"device": {"DataTier": "tier",' .
+        '"Properties": [{"Name": "value","Type": "String",' .
+        '"Category": "Device"}]}}}';
+
+    private function engine(
+        string $response,
+        ArrayCache $cache,
+        ?string $accessibleProperties = null
+    ): CloudRequestEngine {
         $this->sent = [];
+        $accessibleProperties = $accessibleProperties ?? self::DEVICE_PRODUCTS;
         $client = $this->createMock(HttpClient::class);
         $client->method('makeCloudRequest')->willReturnCallback(
-            function ($type, $url, $content, $origin) use ($response) {
+            function ($type, $url, $content, $origin) use ($response, $accessibleProperties) {
                 if (strpos($url, 'accessibleProperties') !== false) {
-                    return '{"Products": {"device": {"DataTier": "tier",' .
-                        '"Properties": [{"Name": "value","Type": "String",' .
-                        '"Category": "Device"}]}}}';
+                    return $accessibleProperties;
                 }
                 if (strpos($url, 'evidencekeys') !== false) {
                     return '["header.User-Agent"]';
@@ -99,13 +112,16 @@ class RequestValueCacheTests extends TestCase
      * Process two requests with the same Evidence and return the number of
      * requests that went to the cloud service.
      */
-    private function requestsSent(string $response, ?ArrayCache $cache = null): int
-    {
+    private function requestsSent(
+        string $response,
+        ?ArrayCache $cache = null,
+        ?string $accessibleProperties = null
+    ): int {
         $cache = $cache ?? new ArrayCache();
         $pipeline = (new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
-        ]))->add($this->engine($response, $cache))->build();
+        ]))->add($this->engine($response, $cache, $accessibleProperties))->build();
 
         for ($request = 0; $request < 2; $request++) {
             $flowData = $pipeline->createFlowData();
@@ -228,18 +244,160 @@ class RequestValueCacheTests extends TestCase
         ));
     }
 
-    public function testTheBrowserTestsScriptIsNotCached()
+    /**
+     * The accessible Properties for a Resource Key that gives the device
+     * product and the named browserderived Properties, each of the given
+     * type, so the Cloud Request Engine knows their types. The names are
+     * made up, so nothing is keyed on a fixed Property name.
+     *
+     * @param array<array{string, string}> $browserDerived name and type pairs
+     */
+    private static function products(array $browserDerived): string
+    {
+        $list = [];
+        foreach ($browserDerived as [$name, $type]) {
+            $list[] = sprintf(
+                '{"Name": "%s","Type": "%s","Category": "Browser"}',
+                $name,
+                $type
+            );
+        }
+
+        return '{"Products": {"device": {"DataTier": "tier","Properties": ' .
+            '[{"Name": "value","Type": "String","Category": "Device"}]},' .
+            '"browserderived": {"DataTier": "tier","Properties": [' .
+            implode(',', $list) . ']}}}';
+    }
+
+    /**
+     * Route one. The response's javascriptProperties list names the Property
+     * as a JavaScript Property of browserderived, so a non-empty value is
+     * made for one visitor, even where the accessible Properties give it
+     * another type. The list wins.
+     */
+    public function testAListedJavaScriptPropertyIsNotCached()
     {
         $this->assertSame(2, $this->requestsSent(
-            '{"browserderived":{"browsertestsjavascript":"run();"}}'
+            '{"browserderived":{"SomeCheckJavaScript":"run();"},' .
+            '"javascriptProperties":["browserderived.SomeCheckJavaScript"]}',
+            null,
+            self::products([['SomeCheckJavaScript', 'String']])
         ));
     }
 
-    public function testAnEmptyBrowserTestsScriptIsCached()
+    /**
+     * The javascriptProperties entry is matched in any letter case, element
+     * name and Property name alike. The accessible Properties give the
+     * Property a non-JavaScript type, so only a case-insensitive match of
+     * the upper case list entry keeps the response out of the cache; a
+     * case-sensitive match would miss it and the non-JavaScript type would
+     * cache the response.
+     */
+    public function testAListedJavaScriptPropertyIsMatchedInAnyCase()
+    {
+        $this->assertSame(2, $this->requestsSent(
+            '{"browserderived":{"SomeCheckJavaScript":"run();"},' .
+            '"javascriptProperties":["BROWSERDERIVED.SOMECHECKJAVASCRIPT"]}',
+            null,
+            self::products([['SomeCheckJavaScript', 'String']])
+        ));
+    }
+
+    /**
+     * Route two. The accessible Properties give the Property the JavaScript
+     * type, with no javascriptProperties list, so a non-empty value is made
+     * for one visitor.
+     */
+    public function testATypedJavaScriptPropertyIsNotCached()
+    {
+        $this->assertSame(2, $this->requestsSent(
+            '{"browserderived":{"SomeCheckJavaScript":"run();"}}',
+            null,
+            self::products([['SomeCheckJavaScript', 'JavaScript']])
+        ));
+    }
+
+    /**
+     * The accessible Property type route matches the Property name in any
+     * letter case. The response spells a non-JavaScript Property's name in
+     * another case than the accessible Properties give, and the response is
+     * still cached, so the type was found despite the case; a case-sensitive
+     * match would miss the type and the conservative fallback would refuse
+     * to cache. A JavaScript type cannot be isolated from the fallback this
+     * way, because both keep the response out of the cache.
+     */
+    public function testTheAccessiblePropertyTypeIsMatchedInAnyCase()
     {
         $this->assertSame(1, $this->requestsSent(
-            '{"browserderived":{"browsertestsjavascript":"",'
-            . '"browsertestsjavascriptnullreason":"Off."}}'
+            '{"browserderived":{"SCREENGAP":"42"}}',
+            null,
+            self::products([['screenGap', 'Int32']])
+        ));
+    }
+
+    /**
+     * Route three. Where neither the list nor the accessible Properties name
+     * the Property, any non-empty browserderived Property is made for one
+     * visitor, which can only refuse to cache.
+     */
+    public function testAnUntypedBrowserDerivedPropertyIsNotCached()
+    {
+        $this->assertSame(2, $this->requestsSent(
+            '{"browserderived":{"SomeCheckJavaScript":"run();"}}'
+        ));
+    }
+
+    /**
+     * Route four. A browserderived Property the accessible Properties give
+     * another type, and the list does not name, is not a JavaScript
+     * Property, so a value for it is still cached.
+     */
+    public function testANonJavaScriptBrowserDerivedPropertyIsCached()
+    {
+        $this->assertSame(1, $this->requestsSent(
+            '{"browserderived":{"ScreenGap":"42"}}',
+            null,
+            self::products([['ScreenGap', 'Int32']])
+        ));
+    }
+
+    /**
+     * More than one JavaScript Property, so a package keyed on a single name
+     * would fail. Both are read, and either makes the response for one
+     * visitor.
+     */
+    public function testTwoJavaScriptPropertiesAreNotCached()
+    {
+        $this->assertSame(2, $this->requestsSent(
+            '{"browserderived":{"SomeCheckJavaScript":"first();",' .
+            '"AnotherCheckJavaScript":"second();"},' .
+            '"javascriptProperties":["browserderived.SomeCheckJavaScript",' .
+            '"browserderived.AnotherCheckJavaScript"]}'
+        ));
+    }
+
+    /**
+     * Only a JavaScript Property of browserderived counts. The same name,
+     * listed under another element, does not stop caching.
+     */
+    public function testAJavaScriptPropertyUnderAnotherElementIsCached()
+    {
+        $this->assertSame(1, $this->requestsSent(
+            '{"device":{"SomeCheckJavaScript":"run();"},' .
+            '"javascriptProperties":["device.SomeCheckJavaScript"]}'
+        ));
+    }
+
+    /**
+     * A browserderived Property with no value, reported by its nullreason
+     * member, is cached. Neither the empty value nor the nullreason member
+     * is a value.
+     */
+    public function testAnEmptyBrowserDerivedPropertyIsCached()
+    {
+        $this->assertSame(1, $this->requestsSent(
+            '{"browserderived":{"SomeCheckJavaScript":"",' .
+            '"SomeCheckJavaScriptnullreason":"Off."}}'
         ));
     }
 

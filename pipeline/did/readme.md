@@ -719,7 +719,7 @@ answer goes back to the page in the cloud's own shape with one extra
 field, `serverSignature`, from the offline signature check.
 
 ```php
-$client = new DidClient($resource, $licence);   // once, at start-up
+$client = new DidClient($resource, $license);   // once, at start-up
 
 $read = FodId::tryFromBase64($_GET['51did'] ?? null);
 if (!$read->ok) {

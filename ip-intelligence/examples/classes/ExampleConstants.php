@@ -108,6 +108,14 @@ class ExampleConstants
         ]
     ];
 
+    // The IP intelligence property a free cloud resource key returns, which
+    // is Country, in Cloud V5 Basic. Every other property the examples print
+    // needs a paid resource key. The tests use this to stand in for a free
+    // key.
+    public const FREE_CLOUD_PROPERTIES = [
+        'Country',
+    ];
+
     // IP intelligence properties printed by the getting started examples.
     public const OUTPUT_PROPERTIES = [
         'RegisteredName',

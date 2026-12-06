@@ -737,7 +737,7 @@ class ExampleUtils
         $properties = array_change_key_case($element->getProperties());
 
         return array_values(array_filter(
-            array_udiff($names, ExampleConstants::FREE_CLOUD_PROPERTIES, 'strcasecmp'),
+            $names,
             static fn (string $name): bool =>
                 !array_key_exists(strtolower($name), $properties)
         ));

@@ -54,14 +54,17 @@ class PaidPropertiesStandInTests extends TestCase
     private const PAID_KEY_WITHOUT_AREAS = 'paid-key-without-areas';
 
     // The properties the examples print that need a paid key, in the order
-    // printed, which a free key does not return.
-    private const MISSING = 'IpRangeStart, IpRangeEnd, Country, CountryCode, ' .
+    // printed, which a free key does not return. A free key returns Country,
+    // which is in Cloud V5 Basic, so only Country is left out.
+    private const MISSING = 'RegisteredName, RegisteredOwner, ' .
+        'RegisteredCountry, IpRangeStart, IpRangeEnd, CountryCode, ' .
         'CountryCode3, Region, State, Town, Latitude, Longitude, Areas, ' .
         'AccuracyRadiusMin, and TimeZoneOffset';
 
     // The same for the mixed page, which does not show Areas.
-    private const MISSING_WEB_MIXED = 'IpRangeStart, IpRangeEnd, Country, ' .
-        'CountryCode, CountryCode3, Region, State, Town, Latitude, Longitude, ' .
+    private const MISSING_WEB_MIXED = 'RegisteredName, RegisteredOwner, ' .
+        'RegisteredCountry, IpRangeStart, IpRangeEnd, CountryCode, ' .
+        'CountryCode3, Region, State, Town, Latitude, Longitude, ' .
         'AccuracyRadiusMin, and TimeZoneOffset';
 
     // A contact link that follows the 51Degrees convention, with exactly
@@ -226,22 +229,22 @@ class PaidPropertiesStandInTests extends TestCase
             ExampleUtils::getPaidPropertiesMessage(['Town'], __FILE__)
         );
         $this->assertStringStartsWith(
-            'Country and Town need a paid Resource Key. If yours is paid, add them ',
-            ExampleUtils::getPaidPropertiesMessage(['Country', 'Town'], __FILE__)
+            'Region and Town need a paid Resource Key. If yours is paid, add them ',
+            ExampleUtils::getPaidPropertiesMessage(['Region', 'Town'], __FILE__)
         );
         $this->assertSame(
-            [],
+            ['RegisteredName', 'Town'],
             ExampleUtils::getMissingPaidProperties(
                 new class () {
                     /** @return array<string, array<string, string>> */
                     public function getProperties(): array
                     {
-                        return [];
+                        return ['country' => []];
                     }
                 },
-                ExampleConstants::FREE_CLOUD_PROPERTIES
+                ['Country', 'RegisteredName', 'Town']
             ),
-            'The registration properties never need a paid key.'
+            'A property the key does not return needs a paid key, whichever it is.'
         );
     }
 

@@ -28,10 +28,11 @@ declare(strict_types=1);
 // PaidPropertiesStandInTests. It answers the accessible properties and the
 // results as the cloud service does for each resource key below, the
 // evidence keys, and anything else with 404. Every key gets the device
-// properties the mixed examples print. 'free-key' gets only the IP
-// intelligence registration properties, 'paid-key' every IP intelligence
-// property the examples print, and 'paid-key-without-areas' every one of
-// those but Areas, as a paid key set up without it.
+// properties the mixed examples print. 'free-key' gets only Country, the
+// one free IP intelligence property in Cloud V5 Basic, 'paid-key' every IP
+// intelligence property the examples print, including the registration
+// ones, and 'paid-key-without-areas' every one of those but Areas, as a
+// paid key set up without it.
 
 require __DIR__ . '/../examples/classes/ExampleConstants.php';
 

@@ -89,7 +89,8 @@ class MixedConsoleCloud
         }
 
         fwrite($output, "IP Intelligence Results:\n");
-        // Every IP intelligence property but the registration ones needs a
+        // Only Country is free in Cloud V5 Basic. Every other IP
+        // intelligence property, the registration ones included, needs a
         // paid resource key, and is read only when the key in use returns
         // it.
         ExampleUtils::outputCloudProperties(

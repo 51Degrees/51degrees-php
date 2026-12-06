@@ -28,23 +28,27 @@ declare(strict_types=1);
 // PaidPropertiesStandInTests. It answers the accessible properties and the
 // results as the cloud service does for each resource key below, the
 // evidence keys, and anything else with 404. 'paid-key' is answered as a
-// paid key that returns Road, and any other key as a free key that does
-// not. Every key gets the location properties the examples need, and
+// paid key that returns State, County, Town and Road, and any other key as
+// a free key that returns only Country and JavaScript. Every key gets
 // IsMobile for the example that adds device detection.
 
 const PAID_KEY = 'paid-key';
 
-// The location properties a free key returns, with the value of each.
+// The location properties a free key returns, with the value of each. In
+// Cloud V5 Basic a free key returns the country and JavaScript.
 const FREE_LOCATION = [
     'Country' => 'United Kingdom',
-    'State' => 'England',
-    'County' => 'Berkshire',
-    'Town' => 'Reading',
     'JavaScript' => ''
 ];
 
-// The location property that needs a paid key, with its value.
-const PAID_LOCATION = ['Road' => 'Forbury Road'];
+// The location properties that need a paid key, with the value of each.
+// The address, such as the state, county, town and road, needs a paid key.
+const PAID_LOCATION = [
+    'State' => 'England',
+    'County' => 'Berkshire',
+    'Town' => 'Reading',
+    'Road' => 'Forbury Road'
+];
 
 /**
  * A product as the accessible properties list it.

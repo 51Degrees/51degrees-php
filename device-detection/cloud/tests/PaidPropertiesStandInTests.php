@@ -84,9 +84,10 @@ class PaidPropertiesStandInTests extends TestCase
         $run = $this->runScript(self::GETTING_STARTED, self::FREE_KEY);
         $this->assertNeedsPaidKey(
             $run,
-            ['Hardware Vendor', 'Hardware Name', 'Device Type'],
-            'HardwareVendor, HardwareName, and DeviceType need a paid ' .
-            'Resource Key. If yours is paid, add them on the configuration ' .
+            ['Platform Name', 'Platform Version', 'Browser Name', 'Browser Version', 'Hardware Vendor', 'Hardware Name'],
+            'PlatformName, PlatformVersion, BrowserName, BrowserVersion, ' .
+            'HardwareVendor, and HardwareName need a paid Resource Key. If ' .
+            'yours is paid, add them on the configuration ' .
             'page at ' . $this->link('configure', self::GETTING_STARTED_CONTENT) .
             '. If it is free, contact us about a paid one at ' .
             $this->link('contact-us', self::GETTING_STARTED_CONTENT)
@@ -99,8 +100,9 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertStringContainsString("\tHardware Vendor: Samsung\n", $run->output, $run->printed());
         $this->assertNeedsPaidKey(
             $run,
-            ['Hardware Name', 'Device Type'],
-            'HardwareName and DeviceType need a paid Resource Key. If yours ' .
+            ['Platform Name', 'Platform Version', 'Browser Name', 'Browser Version', 'Hardware Name'],
+            'PlatformName, PlatformVersion, BrowserName, BrowserVersion, and ' .
+            'HardwareName need a paid Resource Key. If yours ' .
             'is paid, add them on the configuration page at ' .
             $this->link('configure', self::GETTING_STARTED_CONTENT) .
             '. If it is free, contact us about a paid one at ' .
@@ -198,7 +200,7 @@ class PaidPropertiesStandInTests extends TestCase
         );
         $this->assertMatchesRegularExpression(
             self::CONTACT_LINK,
-            ExampleUtils::getPaidPropertiesMessage(ExampleUtils::PAID_PROPERTIES, $file)
+            ExampleUtils::getPaidPropertiesMessage(['HardwareVendor', 'HardwareName'], $file)
         );
     }
 

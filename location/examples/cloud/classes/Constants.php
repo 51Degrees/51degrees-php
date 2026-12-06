@@ -46,8 +46,7 @@ class Constants
 
     // A location property that only a paid resource key returns, which the
     // examples ask for to show what a paid key adds. A free key returns the
-    // country and the town, and the address, such as the road, needs a
-    // paid one.
+    // country, and the address, such as the road, needs a paid one.
     public const PAID_PROPERTY = 'Road';
 
     // Shown in place of the resource key in anything an example prints or

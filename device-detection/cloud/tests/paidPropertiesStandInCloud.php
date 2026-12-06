@@ -28,30 +28,31 @@
 // the evidence keys, and anything else with 404.
 
 // The device properties a free resource key returns, with the value the
-// stand-in gives each.
+// stand-in gives each. IsMobile and DeviceType are in the free Cloud V5
+// Basic product.
 const FREE_PROPERTIES = [
     'IsMobile' => ['Boolean', true],
-    'PlatformName' => ['String', 'Android'],
-    'PlatformVersion' => ['String', '9.0'],
-    'BrowserName' => ['String', 'Samsung Browser'],
-    'BrowserVersion' => ['String', '10.1']
+    'DeviceType' => ['String', 'SmartPhone']
 ];
 
 // The device properties that need a paid resource key, with the value the
 // stand-in gives each.
 const PAID_PROPERTIES = [
+    'PlatformName' => ['String', 'Android'],
+    'PlatformVersion' => ['String', '9.0'],
+    'BrowserName' => ['String', 'Samsung Browser'],
+    'BrowserVersion' => ['String', '10.1'],
     'HardwareVendor' => ['String', 'Samsung'],
-    'HardwareName' => ['Array', ['Galaxy S9']],
-    'DeviceType' => ['String', 'SmartPhone']
+    'HardwareName' => ['Array', ['Galaxy S9']]
 ];
 
 // The resource keys the stand-in knows, each with the paid properties it
 // returns. The first is a free key, the second a paid key with every
-// paid property, and the third a paid key set up with only one of them.
+// paid property, and the third a paid key set up with only some of them.
 // Any other key is answered as a free key.
 const KEYS = [
     'free-key' => [],
-    'paid-key' => ['HardwareVendor', 'HardwareName', 'DeviceType'],
+    'paid-key' => ['PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
     'paid-key-without-some' => ['HardwareVendor']
 ];
 

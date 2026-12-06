@@ -169,7 +169,7 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertSame(1, $found, $page);
         $text = strip_tags($paragraph[1]);
         $content = 'examples-cloud-webintegration.php';
-        $this->assertSame($this->message($content), $text, $page);
+        $this->assertSame($this->webMessage($content), $text, $page);
         $this->assertMatchesRegularExpression(self::CONTACT_LINK, $text, $page);
         $this->assertStringEndsWith(
             '">' . $this->link('contact-us', $content) . '</a>',
@@ -252,12 +252,27 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
-     * The message for Road, given by the file named.
+     * The message for Road, given by the file named, as the console
+     * examples that show only Road give it.
      */
     private function message(string $content): string
     {
         return 'Road needs a paid Resource Key. If yours is paid, add it on ' .
             'the configuration page at ' . $this->link('configure', $content) .
+            '. If it is free, contact us about a paid one at ' .
+            $this->link('contact-us', $content);
+    }
+
+    /**
+     * The message for the paid location properties the web page shows,
+     * given by the file named. The page shows State, County, Town and
+     * Road, so with a free key it names them all.
+     */
+    private function webMessage(string $content): string
+    {
+        return 'State, County, Town, and Road need a paid Resource Key. If ' .
+            'yours is paid, add them on the configuration page at ' .
+            $this->link('configure', $content) .
             '. If it is free, contact us about a paid one at ' .
             $this->link('contact-us', $content);
     }

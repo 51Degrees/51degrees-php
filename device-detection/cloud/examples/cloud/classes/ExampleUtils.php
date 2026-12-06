@@ -66,10 +66,6 @@ class ExampleUtils
     // logs. A key is never printed, only whether one is set.
     public const KEY_HIDDEN = '(the resource key that is set)';
 
-    // Properties that only a paid resource key returns, which the examples
-    // ask for to show what a paid key adds.
-    public const PAID_PROPERTIES = ['HardwareVendor', 'HardwareName', 'DeviceType'];
-
     // The Data Key of the engine that gives the hardware profiles.
     private const HARDWARE_DATA_KEY = 'hardware';
 

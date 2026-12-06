@@ -74,8 +74,9 @@ class GettingStartedConsoleCloud
         }
 
         fwrite($output, "Results:\n");
-        // Every property but the registration ones needs a paid resource
-        // key, and is read only when the key in use returns it.
+        // Only Country is free in Cloud V5 Basic. Every other property the
+        // example prints, the registration ones included, needs a paid
+        // resource key, and is read only when the key in use returns it.
         ExampleUtils::outputCloudProperties(
             $pipeline->getElement('ip'),
             $result->ip,

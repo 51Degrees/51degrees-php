@@ -48,6 +48,7 @@ class EveryFlowElementReadOnlyTests extends TestCase
         'Engine' => 'pipeline/engines/tests/ReadOnlyTests.php',
         'CloudEngineBase' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'CloudEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
+        'CloudPassThroughEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'CloudRequestEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'DerivedCloudEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'TranslationEngine' => 'pipeline/translation/tests/ReadOnlyTests.php',

@@ -98,7 +98,7 @@ header('Content-Type: application/json');
 
 if ($method === 'GET' && $path === '/api/v4/accessibleproperties') {
     echo json_encode(['Products' => [
-        'device' => product($device, 'CloudV5Essentials'),
+        'device' => product($device, $isPaid ? 'CloudV5Essentials' : 'CloudV5Basic'),
         'ip' => product($ip, $isPaid ? 'CloudV5Pro' : 'CloudV5Basic'),
     ]]);
 

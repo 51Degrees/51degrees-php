@@ -29,6 +29,8 @@
 #   Mirror   The old repository Packagist reads, now a read-only mirror of
 #            this directory, kept equal to it by .github/workflows/mirror.yml.
 #            null for a package that has no mirror.
+#   FirstVersion  The version of the package's first release, which
+#            common-ci's release plan needs while the package has no tag here.
 #   Vendor   Where the package's tests get their dependencies.
 #            Root: from the root vendor folder, which the root composer.json
 #            fills through path repositories, so the tests run against the
@@ -67,8 +69,8 @@
 #     is the root one. Its Live suite is not run by its CI, and its tags are
 #     published by .github/workflows/did-publish.yml, because the published
 #     tree has the OWID source copied in.
-#   pipeline/translation: Unit suite. No mirror, and its code is also
-#     tested through ip-intelligence, which requires it.
+#   pipeline/translation: Unit suite. Its code is also tested through
+#     ip-intelligence, which requires it.
 #   pipeline/derivedproperty: Unit suite, which runs the shared cases from
 #     the derived-properties submodule at the root. No mirror.
 #   device-detection/cloud: Unit suite without keys, Integration suite and the
@@ -82,7 +84,7 @@
 #   location: Unit suite without keys, and Integration suite, which needs
 #     _51DEGREES_RESOURCE_KEY_BESPOKE.
 #   ip-intelligence: Own, because its build-project.ps1 compiles the
-#     native extension and then runs composer install. No mirror yet.
+#     native extension and then runs composer install.
 #
 # Moving the Own packages to Root needs their native build split from their
 # composer install.

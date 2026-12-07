@@ -211,9 +211,13 @@ class PaidPropertiesStandInTests extends TestCase
     private function pipelineReturning(string ...$names): object
     {
         $element = new class (array_fill_keys($names, [])) {
+            /** @var array<string, array<mixed>> */
+            private array $properties;
+
             /** @param array<string, array<mixed>> $properties */
-            public function __construct(private array $properties)
+            public function __construct(array $properties)
             {
+                $this->properties = $properties;
             }
 
             /** @return array<string, array<mixed>> */
@@ -224,8 +228,11 @@ class PaidPropertiesStandInTests extends TestCase
         };
 
         return new class ($element) {
-            public function __construct(private object $element)
+            private object $element;
+
+            public function __construct(object $element)
             {
+                $this->element = $element;
             }
 
             public function getElement(string $key): object

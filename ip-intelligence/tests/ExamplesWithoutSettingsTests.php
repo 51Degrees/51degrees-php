@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\ipintelligence\tests;
 
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -38,7 +39,10 @@ use PHPUnit\Framework\TestCase;
  * the properties only the Enterprise data file has as needing it, and give
  * the link to ask for a copy. MixedExamplesTests runs the examples that use
  * the Device Detection extension as well.
+ *
+ * @group native
  */
+#[Group('native')]
 class ExamplesWithoutSettingsTests extends TestCase
 {
     // The start of every link the examples give to ask for a copy.

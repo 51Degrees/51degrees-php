@@ -31,6 +31,7 @@ use fiftyone\pipeline\ipintelligence\tests\classes\ExampleRun;
 use fiftyone\pipeline\tests\ChildPhp;
 use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -39,7 +40,10 @@ use PHPUnit\Framework\TestCase;
  * files, and the console example with no data file set for one engine or
  * both. Each case starts its own PHP with the two extensions in the order
  * it needs and none of the package's php.ini settings.
+ *
+ * @group native
  */
+#[Group('native')]
 class MixedExamplesTests extends TestCase
 {
     private const DEVICE_DETECTION = 'FiftyOneDegreesHashEngine';

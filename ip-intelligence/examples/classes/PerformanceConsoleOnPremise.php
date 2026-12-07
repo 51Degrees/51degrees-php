@@ -163,9 +163,16 @@ class PerformanceConsoleOnPremise
             : 'AsnName';
 
         fwrite($output, "Performance benchmark (on-premise IP intelligence)\n");
+        // The tier, date and path come from the data file the engine loaded,
+        // not from php.ini, so the output shows which file was measured.
+        $published = $engine->getPublishedTime();
         fwrite($output, sprintf(
-            "\tData file: %s\n",
-            ini_get(ExampleUtils::DATA_FILE_SETTING)
+            "\tUsing a '%s' data file created '%02d/%02d/%04d' from location '%s'\n",
+            $engine->getProduct(),
+            $published->getDay(),
+            $published->getMonth(),
+            $published->getYear(),
+            $engine->getDataFilePath()
         ));
         fwrite($output, "\tProfile: MaxPerformance\n");
         if ($evidenceFile !== null) {

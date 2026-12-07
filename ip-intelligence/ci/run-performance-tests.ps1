@@ -13,14 +13,11 @@ if (!$RunPerformance) {
 }
 
 # The Enterprise data file, which fetch-assets.ps1 links into the package's
-# assets folder when the data license is set, or the free Lite file, which it
-# always links there.
-$dataFile = @('51Degrees-EnterpriseIpiV41.ipi', '51Degrees-LiteIpiV41.ipi') |
-    ForEach-Object { Join-Path $PWD $RepoName 'assets' $_ } |
-    Where-Object { Test-Path -LiteralPath $_ } |
-    Select-Object -First 1
-if (-not $dataFile) {
-    throw "Neither the Enterprise nor the Lite data file is in $RepoName/assets, so the performance example cannot run"
+# assets folder when the data license is set. Published benchmarks use only
+# this file, so a run without it fails and never falls back to another file.
+$dataFile = Join-Path $PWD $RepoName 'assets' '51Degrees-EnterpriseIpiV41.ipi'
+if (-not (Test-Path -LiteralPath $dataFile)) {
+    throw "The Enterprise data file is not at $dataFile, so the performance example cannot run"
 }
 
 # The 20,000 IP addresses of the data repository's evidence, which
@@ -68,8 +65,12 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "The performance example failed with code $LASTEXITCODE"
     }
-    if (-not ($output | Where-Object { $_.Trim() -eq "Data file: $dataFile" })) {
-        throw "The performance example did not measure $dataFile"
+    # The example reads the tier, date and path from the engine's loaded data
+    # file, so this holds whatever the file is called. The engine names the
+    # tier of the Enterprise file IPIV4Enterprise.
+    $loaded = "^Using a 'IPIV4Enterprise' data file created '[^']*' from location '$([regex]::Escape($dataFile))'$"
+    if (-not ($output | Where-Object { $_.Trim() -match $loaded })) {
+        throw "The performance example did not measure the Enterprise data file $dataFile"
     }
     if (-not ($output | Where-Object { $_.Trim() -eq "Evidence: $evidenceFile" })) {
         throw "The performance example did not look up the addresses in $evidenceFile"

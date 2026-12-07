@@ -161,7 +161,7 @@ BeforeEach {
         $dataFile = ($args | Where-Object { "$_" -like '*.data_file=*' }) -replace
             '^.*\.data_file=', ''
         "Performance benchmark (on-premise IP intelligence)"
-        "`tData file: $dataFile"
+        "`tUsing a 'IPIV4Enterprise' data file created '01/12/2026' from location '$dataFile'"
         "`tEvidence: $($args[-1])"
         "`tIP addresses: 3, time cap: 10.0 s"
         "Results:"
@@ -189,15 +189,42 @@ It 'measures the Enterprise file with the 20,000 addresses of the evidence' {
     }
 }
 
-It 'measures the Lite file when the Enterprise file is absent' {
+It 'fails rather than measuring the Lite file when the Enterprise file is absent' {
     Remove-Item (Join-Path $script:PackageAssets $script:Enterprise)
 
-    & $script:Step -RepoName $script:Package -Name 'test' | Out-Null
+    { & $script:Step -RepoName $script:Package -Name 'test' } |
+        Should -Throw "*The Enterprise data file is not at*$($script:Enterprise)*"
+    Should -Invoke php -Times 0 -Exactly
+}
 
-    Should -Invoke php -Times 1 -Exactly -ParameterFilter {
-        $setting = $args | Where-Object { "$_" -like '*.data_file=*' }
-        (Split-Path -Leaf $setting) -eq $script:Lite
+It 'fails when the engine loaded a data file that is not Enterprise' {
+    Mock php {
+        $dataFile = ($args | Where-Object { "$_" -like '*.data_file=*' }) -replace
+            '^.*\.data_file=', ''
+        "`tUsing a 'IPIV4Lite' data file created '01/12/2026' from location '$dataFile'"
+        "`tEvidence: $($args[-1])"
+        "`tIP addresses: 3, time cap: 10.0 s"
+        "`tDetections per second: 12345"
+        "`tAvg ms per detection: 0.0810"
+        $global:LASTEXITCODE = 0
     }
+
+    { & $script:Step -RepoName $script:Package -Name 'test' } |
+        Should -Throw '*did not measure the Enterprise data file*'
+}
+
+It 'fails when the engine loaded a different file from the one named' {
+    Mock php {
+        "`tUsing a 'IPIV4Enterprise' data file created '01/12/2026' from location '/elsewhere/other.ipi'"
+        "`tEvidence: $($args[-1])"
+        "`tIP addresses: 3, time cap: 10.0 s"
+        "`tDetections per second: 12345"
+        "`tAvg ms per detection: 0.0810"
+        $global:LASTEXITCODE = 0
+    }
+
+    { & $script:Step -RepoName $script:Package -Name 'test' } |
+        Should -Throw '*did not measure the Enterprise data file*'
 }
 
 It 'names the data file to the example as php.ini does, so it does not start again' {
@@ -235,11 +262,11 @@ It 'fails rather than measuring without the evidence' {
     Should -Invoke php -Times 0 -Exactly
 }
 
-It 'fails when neither data file is there' {
+It 'fails when the data file is not there' {
     Get-ChildItem $script:PackageAssets | Remove-Item
 
     { & $script:Step -RepoName $script:Package -Name 'test' } |
-        Should -Throw '*Neither the Enterprise nor the Lite data file*'
+        Should -Throw '*The Enterprise data file is not at*'
     Should -Invoke php -Times 0 -Exactly
 }
 
@@ -247,7 +274,7 @@ It 'fails when the example read fewer addresses than the evidence holds' {
     Mock php {
         $dataFile = ($args | Where-Object { "$_" -like '*.data_file=*' }) -replace
             '^.*\.data_file=', ''
-        "`tData file: $dataFile"
+        "`tUsing a 'IPIV4Enterprise' data file created '01/12/2026' from location '$dataFile'"
         "`tEvidence: $($args[-1])"
         "`tIP addresses: 2, time cap: 10.0 s"
         "`tDetections per second: 12345"
@@ -272,7 +299,7 @@ It 'fails when the example did not look up the evidence' {
     Mock php {
         $dataFile = ($args | Where-Object { "$_" -like '*.data_file=*' }) -replace
             '^.*\.data_file=', ''
-        "`tData file: $dataFile"
+        "`tUsing a 'IPIV4Enterprise' data file created '01/12/2026' from location '$dataFile'"
         "`tDetections per second: 12345"
         "`tAvg ms per detection: 0.0810"
         $global:LASTEXITCODE = 0
@@ -286,7 +313,7 @@ It 'fails when the example prints no figure' {
     Mock php {
         $dataFile = ($args | Where-Object { "$_" -like '*.data_file=*' }) -replace
             '^.*\.data_file=', ''
-        "`tData file: $dataFile"
+        "`tUsing a 'IPIV4Enterprise' data file created '01/12/2026' from location '$dataFile'"
         "`tEvidence: $($args[-1])"
         "`tIP addresses: 3, time cap: 10.0 s"
         $global:LASTEXITCODE = 0
@@ -307,6 +334,115 @@ It 'fails when the example fails' {
 
 It 'runs nothing when performance is turned off' {
     & $script:Step -RepoName $script:Package -Name 'test' `
+        -RunPerformance $false | Out-Null
+
+    Should -Invoke php -Times 0 -Exactly
+}
+
+}
+
+Describe 'device-detection run-performance-tests.ps1' {
+
+BeforeAll {
+    $script:DeviceStep = Join-Path $PSScriptRoot '..' 'device-detection' `
+        'onpremise' 'ci' 'run-performance-tests.ps1'
+}
+
+BeforeEach {
+    $script:ScanDir = $env:PHP_INI_SCAN_DIR
+    $script:CommonCi = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+    $script:Package = 'onpremise'
+    $null = New-Item -ItemType Directory -Force `
+        (Join-Path $script:CommonCi $script:Package)
+    $script:Assets = New-Item -ItemType Directory -Force `
+        (Join-Path $script:CommonCi 'assets')
+    Set-Content (Join-Path $script:Assets 'TAC-HashV41.hash') ''
+    $global:TacFile = (Resolve-Path `
+        (Join-Path $script:Assets 'TAC-HashV41.hash')).Path
+
+    # The benchmark writes its figures as JSON, with the tier and path of the
+    # data file its engine loaded.
+    Mock php {
+        @{
+            DataFileTier = 'TAC'
+            DataFilePath = $global:TacFile
+            Detections = 20000
+            DetectionsPerSecond = 5000
+            RuntimeSeconds = 4
+            AvgMillisecsPerDetection = 0.2
+        } | ConvertTo-Json
+        $global:LASTEXITCODE = 0
+    }
+
+    Push-Location $script:CommonCi
+}
+
+AfterEach {
+    Pop-Location
+    Remove-Item -Recurse -Force $script:CommonCi
+    Remove-Variable TacFile -Scope Global
+    $env:PHP_INI_SCAN_DIR = $script:ScanDir
+}
+
+It 'writes the figures of a TAC data file' {
+    & $script:DeviceStep -RepoName $script:Package -Name 'test' | Out-Null
+
+    $summary = Join-Path $script:CommonCi $script:Package 'test-results' `
+        'performance-summary' 'results_test.json'
+    $result = Get-Content -Raw $summary | ConvertFrom-Json
+    $result.HigherIsBetter.DetectionsPerSecond | Should -Be 5000
+}
+
+It 'fails when the engine loaded an Enterprise data file under the TAC name' {
+    Mock php {
+        @{ DataFileTier = 'Enterprise'; DataFilePath = $global:TacFile;
+            DetectionsPerSecond = 5000; AvgMillisecsPerDetection = 0.2 } |
+            ConvertTo-Json
+        $global:LASTEXITCODE = 0
+    }
+
+    { & $script:DeviceStep -RepoName $script:Package -Name 'test' } |
+        Should -Throw "*measured a 'Enterprise' data file*"
+}
+
+It 'fails when the benchmark reports no path or another path' {
+    foreach ($path in $null, '', '/elsewhere/TAC-HashV41.hash') {
+        $global:ReportedPath = $path
+        Mock php {
+            @{ DataFileTier = 'TAC'; DataFilePath = $global:ReportedPath;
+                DetectionsPerSecond = 5000; AvgMillisecsPerDetection = 0.2 } |
+                ConvertTo-Json
+            $global:LASTEXITCODE = 0
+        }
+
+        { & $script:DeviceStep -RepoName $script:Package -Name 'test' } |
+            Should -Throw '*not the TAC data file at*'
+    }
+    Remove-Variable ReportedPath -Scope Global
+}
+
+It 'fails rather than measuring when the TAC data file is absent' {
+    Remove-Item (Join-Path $script:Assets 'TAC-HashV41.hash')
+
+    { & $script:DeviceStep -RepoName $script:Package -Name 'test' } |
+        Should -Throw '*TAC data file*was not found*'
+    Should -Invoke php -Times 0 -Exactly
+}
+
+It 'fails when the engine loaded a data file that is not TAC' {
+    Mock php {
+        @{ DataFileTier = 'Lite'; DataFilePath = $global:TacFile;
+            DetectionsPerSecond = 5000;
+            AvgMillisecsPerDetection = 0.2 } | ConvertTo-Json
+        $global:LASTEXITCODE = 0
+    }
+
+    { & $script:DeviceStep -RepoName $script:Package -Name 'test' } |
+        Should -Throw "*measured a 'Lite' data file*"
+}
+
+It 'runs nothing when performance is turned off' {
+    & $script:DeviceStep -RepoName $script:Package -Name 'test' `
         -RunPerformance $false | Out-Null
 
     Should -Invoke php -Times 0 -Exactly

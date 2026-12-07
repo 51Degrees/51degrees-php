@@ -7,15 +7,21 @@
 # published. Each package gets a new Composer project in its own folder,
 # holding only those examples and tests, whose composer.json requires the
 # released version of the package, and of every 51Degrees package it
-# requires, from Packagist. There is no path repository and no src folder,
-# so every 51Degrees class the tests load comes from the published archive,
-# which the script checks in composer.lock before the tests run.
+# requires, from Packagist. The 51Degrees packages the release requires for
+# development are required as well, at their latest release, because its
+# tests use them, as ip-intelligence's mixed example uses device detection.
+# There is no path repository and no src folder, so every 51Degrees class
+# the tests load comes from the published archive, which the script checks
+# in composer.lock before the tests run.
 #
 # The tests run are the files the package's own phpunit.xml lists whose
 # names have Example in them, run with the package's own settings and with
 # every warning, notice, deprecation, risky, incomplete or skipped test
-# failing the run. A package whose release has no example test is named in
-# the summary. The job fails when no test ran at all.
+# failing the run. No native extension is built here, so for a package that
+# packages.json marks Native, the tests in the PHPUnit group native, which
+# need its extension, are left out, neither run nor counted as skipped. A
+# package whose release has no example test is named in the summary. The
+# job fails when no test ran at all.
 #
 # The cloud examples' tests read the resource key from the environment. The
 # workflow sets _51DEGREES_RESOURCE_KEY_BESPOKE, which the tests of later
@@ -188,12 +194,24 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
     }
 
     # A composer.json with the released versions and no repositories, so
-    # Composer takes every 51Degrees package from Packagist. autoload-dev is
-    # the package's own, which maps the tests' and examples' classes.
+    # Composer takes every 51Degrees package from Packagist, those the
+    # release requires for development included. autoload-dev is the
+    # package's own, which maps the tests' and examples' classes.
     $own = git -C $repoRoot show "${tag}:$path/composer.json" | Out-String
     Assert-Success "Reading $path/composer.json at $tag"
     $own = $own | ConvertFrom-Json
-    $required = Get-RequiredReleases $name
+    $names = @($name)
+    if ($own.PSObject.Properties['require-dev']) {
+        $names += @($own.'require-dev'.PSObject.Properties |
+            ForEach-Object { $_.Name } |
+            Where-Object { $_.StartsWith("$vendor/") } |
+            ForEach-Object { $_.Substring($vendor.Length + 1) })
+    }
+    $byName = [ordered]@{}
+    foreach ($n in $names) {
+        foreach ($r in (Get-RequiredReleases $n)) { $byName[$r.Name] = $r }
+    }
+    $required = @($byName.Values)
     $require = [ordered]@{}
     foreach ($r in $required) { $require["$vendor/$($r.Name)"] = $r.Version }
     $composer = [ordered]@{
@@ -236,7 +254,8 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
     $installed | ForEach-Object { Write-Host "Installed $($_.name) $($_.version) from $($_.dist.url)" }
 
     # The package's own settings, with every PHP message, risky, incomplete
-    # or skipped test failing the run, and one suite of its example tests.
+    # or skipped test failing the run, and one suite of its example tests,
+    # without the group native for a package marked Native.
     $root = $config.DocumentElement
     foreach ($attribute in 'convertErrorsToExceptions', 'convertNoticesToExceptions',
         'convertWarningsToExceptions', 'convertDeprecationsToExceptions',
@@ -266,6 +285,15 @@ foreach ($name in ($releases.Keys | Sort-Object)) {
     }
     $suites.AppendChild($suite) | Out-Null
     $root.AppendChild($suites) | Out-Null
+    if ($package.PSObject.Properties['Native'] -and $package.Native) {
+        $group = $config.CreateElement('group')
+        $group.InnerText = 'native'
+        $exclude = $config.CreateElement('exclude')
+        $exclude.AppendChild($group) | Out-Null
+        $groups = $config.CreateElement('groups')
+        $groups.AppendChild($exclude) | Out-Null
+        $root.AppendChild($groups) | Out-Null
+    }
     $config.Save((Join-Path $project 'phpunit.xml'))
 
     $report = Join-Path $WorkFolder "$name.xml"

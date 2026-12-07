@@ -45,6 +45,17 @@ class GettingStartedConsoleCloud
         foreach (ExampleConstants::EVIDENCE_VALUES as $evidence) {
             $this->analyseEvidence($evidence, $pipeline, $output);
         }
+
+        // A free resource key, or a paid one set up without them, does not
+        // return the properties that need a paid key, so the example says
+        // once what to do about it.
+        $missing = ExampleUtils::getMissingPaidProperties(
+            $pipeline->getElement('ip'),
+            ExampleConstants::OUTPUT_PROPERTIES
+        );
+        if ($missing !== []) {
+            fwrite($output, ExampleUtils::getPaidPropertiesMessage($missing, __FILE__) . "\n");
+        }
     }
 
     /**
@@ -63,10 +74,15 @@ class GettingStartedConsoleCloud
         }
 
         fwrite($output, "Results:\n");
-        $ip = $result->ip;
-        foreach (ExampleConstants::OUTPUT_PROPERTIES as $name) {
-            ExampleUtils::outputProperty($ip, $name, $output);
-        }
+        // Only Country is free in Cloud V5 Basic. Every other property the
+        // example prints, the registration ones included, needs a paid
+        // resource key, and is read only when the key in use returns it.
+        ExampleUtils::outputCloudProperties(
+            $pipeline->getElement('ip'),
+            $result->ip,
+            ExampleConstants::OUTPUT_PROPERTIES,
+            $output
+        );
         fwrite($output, "\n");
     }
 }

@@ -501,6 +501,32 @@ class ExampleUtils
         }
     }
 
+    /**
+     * A line break, being a new line from the command line and an HTML line
+     * break from a web server, so that an example reads well run either
+     * way and a link at the end of a line is followed by nothing.
+     *
+     * @return string
+     */
+    public static function lineBreak()
+    {
+        return php_sapi_name() === 'cli' ? "\n" : "<br/>\n";
+    }
+
+    /**
+     * Text shown in bold from a web server, and as it is from the command
+     * line, where HTML would be printed as it stands.
+     *
+     * @param string $text
+     * @return string
+     */
+    public static function bold($text)
+    {
+        return php_sapi_name() === 'cli'
+            ? $text
+            : '<b>' . htmlspecialchars($text) . '</b>';
+    }
+
     public static function getDataFileDate($engine)
     {
         $date = $engine->engine->getPublishedTime();

@@ -62,6 +62,11 @@ if (substr($resourceKey, 0, 2) === "!!") {
     return;
 }
 
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+Constants::hideKeyInErrors($resourceKey, __FILE__);
+
 // We create some settings for the JavaScriptBuilder,
 // in this case an endpoint to call back to to retrieve additional
 // properties populated by client side evidence
@@ -108,14 +113,15 @@ if (isset($_GET["json"])) {
 // Now we process the flowData
 $result = $flowData->process();
 
-// In the standard call we check if the required properties exist
+// In the standard call we check if the free properties exist. Country and
+// JavaScript are returned by a free key, while State, County, Town and Road
+// need a paid one, so the example reads them through the key-aware path and
+// does not require them here.
 $properties = $pipeline->getElement("location")->getProperties();
 
-if (!isset($properties["country"]) || !isset($properties["state"]) || 
-  !isset($properties["county"]) || !isset($properties["town"]) || 
-  !isset($properties["javascript"])) {
-    echo "Make sure to include the Country, State, County, Town and " .
-        "JavaScript properties as they are used by this example.\n<br />";
+if (!isset($properties["country"]) || !isset($properties["javascript"])) {
+    echo "Make sure to include the Country and JavaScript properties as " .
+        "they are used by this example.\n<br />";
     Constants::printFindOutMore(__FILE__);
     return;
 }
@@ -139,41 +145,49 @@ if ($result->location->country->hasValue) {
 
 echo "</dd>";
 
-echo "<dt>";
-echo "<strong>State</strong>";
-echo "</dt>";
-echo "<dd>";
-if ($result->location->state->hasValue) {
-    echo $result->location->state->value;
-} else {
-    echo "Unknown (" . $result->location->state->noValueMessage . ")";
-}
-echo "</dd>";
+// State, County, Town and Road each need a paid resource key. Their values
+// are read only when the key in use returns them, so the example takes them
+// through the key-aware path.
+echo '<dt>';
+echo '<strong>State</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, 'State'));
+echo '</dd>';
 
-echo "<dt>";
-echo "<strong>County</strong>";
-echo "</dt>";
-echo "<dd>";
-if ($result->location->county->hasValue) {
-    echo $result->location->county->value;
-} else {
-    echo "Unknown (" . $result->location->county->noValueMessage . ")";
-}
-echo "</dd>";
+echo '<dt>';
+echo '<strong>County</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, 'County'));
+echo '</dd>';
 
+echo '<dt>';
+echo '<strong>Town/City</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, 'Town'));
+echo '</dd>';
 
-echo "<dt>";
-echo "<strong>Town/City</strong>";
-echo "</dt>";
-echo "<dd>";
-if ($result->location->town->hasValue) {
-    echo $result->location->town->value;
-} else {
-    echo "Unknown (" . $result->location->town->noValueMessage . ")";
-}
-echo "</dd>";
+echo '<dt>';
+echo '<strong>Road</strong>';
+echo '</dt>';
+echo '<dd>';
+echo htmlspecialchars(Constants::getPaidValue($pipeline, $result->location, Constants::PAID_PROPERTY));
+echo '</dd>';
 
 echo "</dl>";
+
+// A free resource key, or a paid one set up without them, does not return
+// the paid location properties the page shows, so it says once what to do
+// about the ones that are missing.
+$missing = Constants::getMissingProperties(
+    $pipeline,
+    ['State', 'County', 'Town', Constants::PAID_PROPERTY]
+);
+if ($missing !== []) {
+    Constants::printPaidPropertiesMessage($missing, __FILE__);
+}
 
 echo "
 <p>

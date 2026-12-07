@@ -35,6 +35,18 @@ class ExampleUtils
     // Enterprise data file.
     public const NEEDS_ENTERPRISE = 'needs the Enterprise data file';
 
+    // Shown in place of a value for a property that only a paid resource
+    // key returns, when the key in use does not return it.
+    public const NEEDS_PAID_KEY = 'needs a paid Resource Key';
+
+    // Shown in place of the resource key in anything an example prints or
+    // logs. A key is never printed, only whether one is set.
+    public const KEY_HIDDEN = '(the resource key that is set)';
+
+    // The utm_term of the links given when the resource key does not
+    // return properties that need a paid one.
+    private const PAID_PROPERTIES_TERM = 'paid-properties';
+
     // The php.ini setting naming the data file the extension builds its
     // engine from when PHP starts.
     public const DATA_FILE_SETTING = 'FiftyOneDegreesIpIntelligenceEngine.data_file';
@@ -675,6 +687,154 @@ class ExampleUtils
             // data file. Report it rather than aborting the whole example.
             fwrite($output, sprintf("\t%s: (not available - %s)\n", $name, $e->getMessage()));
         }
+    }
+
+    /**
+     * The text with the resource key replaced by KEY_HIDDEN. The cloud
+     * service's errors carry the address of the request, which holds the
+     * key.
+     *
+     * @param null|string $key The resource key in use
+     */
+    public static function withoutKey(string $text, ?string $key): string
+    {
+        return $key === null || $key === ''
+            ? $text
+            : str_replace($key, self::KEY_HIDDEN, $text);
+    }
+
+    /**
+     * Makes an error that ends a console example, such as the cloud
+     * service being out of reach, say what went wrong on standard error
+     * without the resource key, followed by the "Find out more" section,
+     * and end the example with status 1.
+     *
+     * @param null|string $key The resource key in use
+     * @param string $exampleFile The example's file, __FILE__
+     */
+    public static function hideKeyInErrors(?string $key, string $exampleFile): void
+    {
+        set_exception_handler(static function (\Throwable $error) use ($key, $exampleFile): void {
+            fwrite(STDERR, 'The example stopped. ' . get_class($error) . ': ' .
+                self::withoutKey($error->getMessage(), $key) . "\n");
+            self::printFindOutMore($exampleFile);
+            exit(1);
+        });
+    }
+
+    /**
+     * The properties among those named that need a paid resource key and
+     * that the key in use does not return. A cloud engine's properties are
+     * the ones the cloud service lists for the key. The free Cloud V5 Basic
+     * properties are held back, so a missing free property is not treated as
+     * needing a paid key.
+     *
+     * @param mixed $element The cloud engine, such as the pipeline's 'ip'
+     * element
+     * @param array<string> $names The property names, in any case
+     * @return array<string> The names the key does not return, as given
+     */
+    public static function getMissingPaidProperties($element, array $names): array
+    {
+        $properties = array_change_key_case($element->getProperties());
+        $free = array_map('strtolower', ExampleConstants::FREE_CLOUD_PROPERTIES);
+
+        return array_values(array_filter(
+            $names,
+            static fn (string $name): bool =>
+                !in_array(strtolower($name), $free, true)
+                && !array_key_exists(strtolower($name), $properties)
+        ));
+    }
+
+    /**
+     * Write each property to the output stream, or that it needs a paid
+     * resource key when the key in use does not return it. The value is
+     * only read when the key returns the property.
+     *
+     * @param mixed $element The cloud engine that produced the data
+     * @param mixed $data An ElementData instance
+     * @param array<string> $names
+     * @param resource $output
+     */
+    public static function outputCloudProperties(
+        $element,
+        $data,
+        array $names,
+        $output
+    ): void {
+        $missing = self::getMissingPaidProperties($element, $names);
+        foreach ($names as $name) {
+            if (in_array($name, $missing, true)) {
+                fwrite($output, sprintf("\t%s: %s\n", $name, self::NEEDS_PAID_KEY));
+            } else {
+                self::outputProperty($data, $name, $output);
+            }
+        }
+    }
+
+    /**
+     * The message an example gives once when the resource key does not
+     * return properties that need a paid one. A resource key's properties
+     * cannot be changed after it is created, so the message says to create a
+     * new one that includes them, and gives the link to contact us, because
+     * several of these properties are only in the Pro and Bespoke resource
+     * keys.
+     *
+     * @param array<string> $missing The properties the key does not return
+     * @param string $exampleFile The example's file, __FILE__
+     */
+    public static function getPaidPropertiesMessage(
+        array $missing,
+        string $exampleFile
+    ): string {
+        $last = (string) array_pop($missing);
+        if ($missing === []) {
+            $names = "{$last} needs";
+            $them = 'it';
+        } else {
+            $names = implode(', ', $missing) .
+                (count($missing) > 1 ? ',' : '') . " and {$last} need";
+            $them = 'them';
+        }
+
+        return "{$names} a paid Resource Key. A Resource Key's properties " .
+            'cannot be changed after it is created, so create a new Resource ' .
+            "Key that includes {$them} at " .
+            self::getTaggedLink(
+                'configure',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            ) .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' .
+            self::getTaggedLink(
+                'contact-us',
+                $exampleFile,
+                self::PAID_PROPERTIES_TERM
+            );
+    }
+
+    /**
+     * The same message for a web page, with each link one that can be
+     * followed.
+     *
+     * @param array<string> $missing The properties the key does not return
+     * @param string $exampleFile The page's file, __FILE__
+     */
+    public static function getPaidPropertiesMessageHtml(
+        array $missing,
+        string $exampleFile
+    ): string {
+        return (string) preg_replace(
+            '~https://51degrees\.com/[^\s<]*[^\s<.]~',
+            '<a href="$0">$0</a>',
+            htmlspecialchars(
+                self::getPaidPropertiesMessage($missing, $exampleFile),
+                ENT_QUOTES,
+                'UTF-8'
+            )
+        );
     }
 
     // The repositories every example lists under "Find out more".

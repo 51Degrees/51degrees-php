@@ -36,6 +36,11 @@ if (!$resourceKey) {
     return;
 }
 
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+ExampleUtils::hideKeyInErrors($resourceKey, __FILE__);
+
 (new MetadataConsoleCloud())->run(['resourceKey' => $resourceKey], STDOUT);
 
 ExampleUtils::printFindOutMore(__FILE__);

@@ -79,8 +79,9 @@
       "pipeline/translation/phpunit.xml"
     ],
     "DependsOn": ["fiftyone.pipeline.core", "fiftyone.pipeline.engines"],
-    "Publish": false,
-    "Mirror": null,
+    "Publish": true,
+    "Mirror": "pipeline-php-translation",
+    "FirstVersion": "4.6.2",
     "Vendor": "Root",
     "Ci": true
   },
@@ -178,8 +179,9 @@
       "fiftyone.pipeline.cloudrequestengine",
       "fiftyone.pipeline.translation"
     ],
-    "Publish": false,
-    "Mirror": null,
+    "Publish": true,
+    "Mirror": "ip-intelligence-php",
+    "FirstVersion": "4.6.2",
     "Vendor": "Own",
     "Ci": true,
     "Native": true

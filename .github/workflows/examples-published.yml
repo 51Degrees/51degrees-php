@@ -1,0 +1,91 @@
+name: Examples against published packages
+
+# Proves the packages published on Packagist work, by running the examples'
+# own tests against them with nothing from this checkout's package code.
+# ci/test-examples-against-published.ps1 asks Packagist for the latest
+# release of each 51Degrees package, takes that release's examples and tests
+# from its tag here, and installs the released packages into a new Composer
+# project with no path repository, then runs the tests. Every warning,
+# notice, deprecation and skipped test fails the run, and so does a run in
+# which no test ran.
+#
+# Only the cloud packages and the pipeline packages are on Packagist. The
+# on-premise packages, device-detection/onpremise and ip-intelligence, are
+# not published there, so there is no published package of theirs to test,
+# and no data file is needed.
+#
+# It runs every day, by hand, on a pull request that changes it, and from
+# another workflow, such as the publish workflow after a release, which
+# calls it with secrets: inherit.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '20 5 * * *'
+  pull_request:
+    paths:
+      - '.github/workflows/examples-published.yml'
+      - 'ci/test-examples-against-published.ps1'
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    name: examples vs published packages (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The lowest and the highest PHP the build matrix tests.
+        php: ['7.4', '8.5']
+    steps:
+      # The whole history, for the release tags the examples are taken from.
+      # The submodules hold the C code and the data files, which the
+      # published packages do not use.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          # No Xdebug, as the build matrix has none. With it, PHP disables
+          # JIT and warns at every start, which fails the tests.
+          coverage: none
+          extensions: mbstring, openssl, json, curl
+          tools: composer
+
+      # The cloud examples' tests read the resource key from the
+      # organization secret _51DEGREES_RESOURCE_KEY_BESPOKE, which the script
+      # also gives them as _51DEGREES_RESOURCE_KEY, the name the tests of the
+      # releases so far read. A pull request from a fork has no secrets, so
+      # it is skipped there with a warning. Anywhere else a missing key is an
+      # error, because a run whose cloud tests fail for want of a key has
+      # checked nothing.
+      - name: Test the examples against the published packages
+        shell: pwsh
+        env:
+          _51DEGREES_RESOURCE_KEY_BESPOKE: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
+          # The cloud service the tests call. The run removes the name when
+          # the variable is not set, so the tests call the public one.
+          _51DEGREES_CLOUD_ENDPOINT: ${{ vars._51DEGREES_CLOUD_ENDPOINT }}
+          _51DEGREES_FROM_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
+        run: |
+          if (-not $env:_51DEGREES_CLOUD_ENDPOINT) {
+            Remove-Item -Path 'Env:_51DEGREES_CLOUD_ENDPOINT' -ErrorAction SilentlyContinue
+          }
+          if (-not $env:_51DEGREES_RESOURCE_KEY_BESPOKE) {
+            if ($env:_51DEGREES_FROM_FORK -eq 'true') {
+              Write-Host ('::warning title=No resource key::A fork has no ' +
+                '_51DEGREES_RESOURCE_KEY_BESPOKE, so the examples were not tested.')
+              exit 0
+            }
+            Write-Host ('::error title=Missing organization secret::' +
+              '_51DEGREES_RESOURCE_KEY_BESPOKE is not available to this workflow.')
+            exit 1
+          }
+          ./ci/test-examples-against-published.ps1 `
+            -WorkFolder (Join-Path $env:RUNNER_TEMP 'published-examples')

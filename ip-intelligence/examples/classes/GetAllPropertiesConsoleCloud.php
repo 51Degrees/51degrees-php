@@ -52,5 +52,17 @@ class GetAllPropertiesConsoleCloud
         foreach ($properties as $key => $property) {
             ExampleUtils::outputProperty($ip, $property['name'], $output);
         }
+
+        // Only the properties the key returns are listed. A free resource
+        // key, or a paid one set up without them, leaves out the ones that
+        // need a paid key, such as the location and range properties, so
+        // the example says once what to do about it.
+        $missing = ExampleUtils::getMissingPaidProperties(
+            $pipeline->getElement('ip'),
+            ExampleConstants::OUTPUT_PROPERTIES
+        );
+        if ($missing !== []) {
+            fwrite($output, ExampleUtils::getPaidPropertiesMessage($missing, __FILE__) . "\n");
+        }
     }
 }

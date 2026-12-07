@@ -51,6 +51,11 @@ if ($params["resourceKey"] === "!!YOUR_RESOURCE_KEY!!") {
     return;
 }
 
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+Constants::hideKeyInErrors($resourceKey, __FILE__);
+
 $geolocationPipeline = new GeoLocationPipelineBuilder($params);
 
 $geolocationPipeline = $geolocationPipeline->build();

@@ -21,6 +21,7 @@
       <file>tests/ReadOnlyTests.php</file>
       <file>tests/ExamplesWithoutKeyTests.php</file>
       <file>tests/KeyFormatTests.php</file>
+      <file>tests/PaidPropertiesStandInTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/ExampleTests.php</file>

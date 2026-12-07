@@ -37,6 +37,8 @@
       <file>tests/ExamplesWithoutKeyTests.php</file>
       <file>tests/KeyFormatTests.php</file>
       <file>tests/StoppedExampleFindOutMoreTests.php</file>
+      <file>tests/PaidPropertiesStandInTests.php</file>
+      <file>tests/PerformanceEvidenceTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/WebExamplesWithoutSettingsTests.php</file>

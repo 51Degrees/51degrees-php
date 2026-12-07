@@ -60,18 +60,30 @@ class PerformanceConsoleOnPremise
      * data file contains millions of profiles, so an uncapped loop could run
      * for hours; instead we sample throughput over a fixed, short window.
      *
+     * The IP addresses come from $evidenceFile when one is given, such as
+     * the 20,000 in the data repository's ip-intelligence/evidence.yml, which
+     * the Python nightly benchmark looks up too. Otherwise they are the few
+     * in ExampleConstants::EVIDENCE_VALUES.
+     *
      * @param resource $output
      */
-    public function run(float $maxSeconds, $output): void
-    {
+    public function run(
+        float $maxSeconds,
+        $output,
+        ?string $evidenceFile = null
+    ): void {
         if (!extension_loaded('FiftyOneDegreesIpIntelligenceEngine')) {
             fwrite($output, "The FiftyOneDegreesIpIntelligenceEngine native extension is not loaded.\n");
             return;
         }
 
         $ipAddresses = [];
-        foreach (ExampleConstants::EVIDENCE_VALUES as $evidence) {
-            $ipAddresses[] = $evidence['query.client-ip'];
+        if ($evidenceFile !== null) {
+            $ipAddresses = self::readIpAddresses($evidenceFile);
+        } else {
+            foreach (ExampleConstants::EVIDENCE_VALUES as $evidence) {
+                $ipAddresses[] = $evidence['query.client-ip'];
+            }
         }
 
         // The timed loop below only exits from inside the inner foreach.
@@ -87,10 +99,44 @@ class PerformanceConsoleOnPremise
         // extension and stays loaded.
         $element = new IpIntelligenceOnPremise();
         try {
-            $this->measure($element->engine, $ipAddresses, $maxSeconds, $output);
+            $this->measure(
+                $element->engine,
+                $ipAddresses,
+                $evidenceFile,
+                $maxSeconds,
+                $output
+            );
         } finally {
             $element->close();
         }
+    }
+
+    /**
+     * The client IP addresses in a YAML evidence file such as the data
+     * repository's ip-intelligence/evidence.yml, which is a stream of YAML
+     * documents each holding one IP address under a key ending in
+     * .client-ip, in the order the file gives them.
+     *
+     * @param string $path The YAML evidence file
+     * @return array<string>
+     * @throws \RuntimeException When the file cannot be read
+     */
+    public static function readIpAddresses(string $path): array
+    {
+        $lines = is_file($path) && is_readable($path)
+            ? file($path, FILE_IGNORE_NEW_LINES)
+            : false;
+        if ($lines === false) {
+            throw new \RuntimeException("The evidence file {$path} cannot be read.");
+        }
+        $ipAddresses = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^[a-z]+\.client-ip:\s*([\'"]?)(.+?)\1\s*$/', $line, $match) === 1) {
+                $ipAddresses[] = $match[2];
+            }
+        }
+
+        return $ipAddresses;
     }
 
     /**
@@ -99,11 +145,14 @@ class PerformanceConsoleOnPremise
      *
      * @param mixed $engine The native engine
      * @param array<string> $ipAddresses
+     * @param string|null $evidenceFile The file the IP addresses came from,
+     * if any
      * @param resource $output
      */
     private function measure(
         $engine,
         array $ipAddresses,
+        ?string $evidenceFile,
         float $maxSeconds,
         $output
     ): void {
@@ -119,6 +168,9 @@ class PerformanceConsoleOnPremise
             ini_get(ExampleUtils::DATA_FILE_SETTING)
         ));
         fwrite($output, "\tProfile: MaxPerformance\n");
+        if ($evidenceFile !== null) {
+            fwrite($output, sprintf("\tEvidence: %s\n", $evidenceFile));
+        }
         fwrite($output, sprintf("\tIP addresses: %d, time cap: %.1f s\n", count($ipAddresses), $maxSeconds));
 
         // Warm-up pass (not timed) so the data file pages and caches are hot.

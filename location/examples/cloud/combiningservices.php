@@ -39,7 +39,9 @@
  * You can create a resource key using the 51Degrees [configuration page](https://51degrees.com/configure/vHk79wZn?utm_source=code&utm_medium=example&utm_campaign=51degrees-php&utm_content=examples-cloud-combiningservices.php&utm_term=header).
  * 
  * This example uses the 'Country' and 'IsMobile' properties, which are
- * pre-populated when creating a key using the link above.
+ * pre-populated when creating a key using the link above. It also asks
+ * for 'Road', which needs a paid resource key, and says what to do about
+ * it when the key does not return it.
  *
  * Expected output
  * ```
@@ -83,6 +85,11 @@ if (substr($resourceKey, 0, 2) === "!!") {
 
     return;
 }
+
+// A key is never printed, so an error that ends the example, which can hold
+// the address of a request to the cloud service, says what went wrong
+// without it.
+Constants::hideKeyInErrors($resourceKey, __FILE__);
 
 // Create settings for the pipeline builder
 // This includes:
@@ -141,6 +148,11 @@ if ($country->hasValue) {
     echo Constants::lineBreak();
 };
 
+// Road needs a paid resource key. Its value is read only when the key in
+// use returns it.
+echo 'Road: ' . Constants::getPaidValue($pipeline, $flowData->location, Constants::PAID_PROPERTY);
+echo Constants::lineBreak();
+
 echo "Is user agent '" . $userAgent . "' a mobile device?";
 echo Constants::lineBreak();
 
@@ -154,6 +166,14 @@ if ($flowData->device->ismobile->hasValue) {
     // If it doesn't have a meaningful result, we echo out the reason why
     // it wasn't meaningful
     print($flowData->device->ismobile->noValueMessage);
+}
+echo Constants::lineBreak();
+
+// A free resource key, or a paid one set up without it, does not return
+// Road, so the example says once what to do about it.
+$missing = Constants::getMissingProperties($pipeline, [Constants::PAID_PROPERTY]);
+if ($missing !== []) {
+    Constants::printPaidPropertiesMessage($missing, __FILE__);
 }
 
 Constants::printFindOutMore(__FILE__);

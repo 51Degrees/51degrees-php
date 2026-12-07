@@ -102,6 +102,7 @@ class ExamplesWithoutSettingsTests extends TestCase
             'Contact us for a copy at ' . self::CONTACT_US,
             $printed
         );
+        $this->assertPlainConsoleOutput($printed);
     }
 
     public function testManualDataUpdate()
@@ -116,6 +117,7 @@ class ExamplesWithoutSettingsTests extends TestCase
             'Contact us for a copy at ' . self::CONTACT_US,
             $printed
         );
+        $this->assertPlainConsoleOutput($printed);
     }
 
     public function testGettingStartedWeb()
@@ -132,6 +134,23 @@ class ExamplesWithoutSettingsTests extends TestCase
             $run->output
         );
         $this->assertStringContainsString(self::CONTACT_US, $run->output);
+    }
+
+    /**
+     * Checks a console example printed no HTML, which a terminal shows as
+     * it stands, and that the contact link ends its line, so that nothing
+     * a terminal could take as part of the link follows it.
+     */
+    private function assertPlainConsoleOutput(string $printed): void
+    {
+        foreach (['</br>', '<br', '<b>'] as $html) {
+            $this->assertStringNotContainsString($html, $printed);
+        }
+        $this->assertMatchesRegularExpression(
+            '~Contact us for a copy at https://51degrees\.com/contact-us\?' .
+            '[a-z0-9_=&.-]*&utm_term=enterprise-data-file\n~',
+            $printed
+        );
     }
 
     /**

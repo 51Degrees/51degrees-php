@@ -104,8 +104,8 @@ function manualDataUpdate_checkifmobile($pipeline, $userAgent = '')
 
         // First we check if the property we're looking for has a meaningful result
 
-        echo "Is User-Agent '<b>" . $userAgent . "</b>' a mobile device?:";
-        echo "</br>\n";
+        echo "Is User-Agent '" . ExampleUtils::bold($userAgent) . "' a mobile device?:";
+        echo ExampleUtils::lineBreak();
 
         if ($result->device->ismobile->hasValue) {
             if ($result->device->ismobile->value) {
@@ -121,15 +121,15 @@ function manualDataUpdate_checkifmobile($pipeline, $userAgent = '')
 
         // HardwareVendor is only in the Enterprise data file. The value is
         // read only when the data file in use has the property.
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
         echo 'Hardware Vendor: ' . ExampleUtils::getEnterpriseValue(
             $pipeline->getElement('device'),
             $result->device,
             'hardwarevendor'
         );
 
-        echo "</br>\n";
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
+        echo ExampleUtils::lineBreak();
     } finally {
         $flowData->close();
     }
@@ -144,7 +144,7 @@ try {
 
     manualDataUpdate_checkifmobile($pipeline, $desktopUA);
     manualDataUpdate_checkifmobile($pipeline, $iPhoneUA);
-    echo 'Reloading data file...';
+    echo 'Reloading data file...' . ExampleUtils::lineBreak();
     // Update the device detection engine with the data file from the
     // same location.
     // In this example, we haven't actually copied a new data file in,
@@ -166,7 +166,7 @@ try {
             __FILE__,
             'enterprise-data-file'
         ));
-        echo "</br>\n";
+        echo ExampleUtils::lineBreak();
     }
 } finally {
     $pipeline->close();

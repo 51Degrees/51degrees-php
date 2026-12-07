@@ -45,7 +45,7 @@ declare(strict_types=1);
  * 3. Redeem. The page hands the encrypted result to this server, which
  *    parses the 51Did, checks its signature offline against the
  *    published keys, then calls redeem through the DidClient with the
- *    51Did, the encrypted result and the account's licence key, and
+ *    51Did, the encrypted result and the account's License Key, and
  *    receives the signature outcome, the true creator context verdict,
  *    when the verification happened (verifiedAt) and how long ago that
  *    was (secondsSinceVerified).
@@ -149,12 +149,12 @@ if (!$resource) {
         . '</ul></div>');
 }
 
-// Only an account that holds licence keys needs one to redeem, because
-// the licence key is what keeps redemption to the acting party's own
+// Only an account that holds License Keys needs one to redeem, because
+// the License Key is what keeps redemption to the acting party's own
 // servers. An account holding none has nothing to check against, so the
 // demo runs without it, and where the account does hold some the
 // redemption reports the context unreadable.
-$licence = readVariable('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY') ?: null;
+$license = readVariable('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY') ?: null;
 
 // One client for the server. The endpoint argument is left null so the
 // client reads _51DEGREES_CLOUD_ENDPOINT itself, the same variable the 51Degrees
@@ -165,7 +165,19 @@ $licence = readVariable('_51DEGREES_LICENSE_KEY', 'LICENSE_KEY') ?: null;
 // option of the cloud service. Both run the same service, so the demo
 // works unchanged against either. The page receives the same base
 // through its __API__ placeholder.
-$client = new DidClient($resource, $licence);
+$client = new DidClient($resource, $license);
+
+/**
+ * The text with the Resource Key and the License Key left out. A key is
+ * never shown, only whether one is set, and the cloud's errors can carry
+ * the address of a request, which holds the Resource Key.
+ */
+function withoutKeys(string $text, string $resource, ?string $license): string
+{
+    $keys = array_filter([$resource, (string) $license], 'strlen');
+
+    return str_replace($keys, '(the key that is set)', $text);
+}
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
@@ -196,7 +208,7 @@ if ($path === '/redeem') {
     // own server. The 51Did arrives from the page in the URL-safe
     // alphabet, which tryFromBase64 accepts, and whatever else arrives
     // under that name (nothing, or an array from a repeated parameter) is
-    // answered with the reason rather than raised. The licence key is
+    // answered with the reason rather than raised. The License Key is
     // added by the client here and only here, so the browser never sees
     // it.
     $read = FodId::tryFromBase64($_GET['51did'] ?? null);
@@ -230,18 +242,19 @@ if ($path === '/redeem') {
         return;
     } catch (InvalidArgumentException $error) {
         // The cloud refused the 51Did, and its message says why.
-        answerJson(400, ['errors' => [$error->getMessage()]]);
+        answerJson(400, ['errors' => [withoutKeys($error->getMessage(), $resource, $license)]]);
         return;
     } catch (CloudException $error) {
         // Another status from the service, relayed with what it said.
         $status = $error->getStatusCode();
         answerJson($status >= 100 ? $status : 502, [
-            'error' => $error->getMessage(),
+            'error' => withoutKeys($error->getMessage(), $resource, $license),
         ]);
         return;
     } catch (Throwable $error) {
         // The cloud could not be reached, or a key could not be read.
-        answerJson(502, ['error' => 'redeem failed: ' . $error->getMessage()]);
+        answerJson(502, ['error' => 'redeem failed: '
+            . withoutKeys($error->getMessage(), $resource, $license)]);
         return;
     }
     // The cloud's own shape (signature, context, factors when present,

@@ -33,13 +33,35 @@ and [ip-intelligence-dotnet](https://github.com/51Degrees/51degrees-dotnet/tree/
 
 ## Installation
 
+`51degrees/fiftyone.ipintelligence` and `51degrees/fiftyone.pipeline.translation`,
+which it needs, are not on Packagist yet, so install them from a clone of this
+repository until they are. Clone it beside your project:
+
+```bash
+git clone --recurse-submodules https://github.com/51Degrees/51degrees-php
+```
+
+Then add both packages to your project's `composer.json` as path repositories.
+Composer reads repositories only from your project, not from the packages it
+installs, so both are needed. Path packages come in as development versions,
+so allow those too:
+
+```json
+{
+    "repositories": [
+        { "type": "path", "url": "../51degrees-php/ip-intelligence" },
+        { "type": "path", "url": "../51degrees-php/pipeline/translation" }
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
+```
+
 ```bash
 composer require 51degrees/fiftyone.ipintelligence
 ```
 
-> `51degrees/fiftyone.pipeline.translation` is not on Packagist yet, so
-> `composer.json` resolves it from [`pipeline/translation`](../pipeline/translation)
-> in this repository, through a Composer path repository.
+The other packages it needs come from Packagist as usual.
 
 ## Cloud
 

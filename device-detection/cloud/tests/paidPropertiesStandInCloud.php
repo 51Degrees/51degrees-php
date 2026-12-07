@@ -27,17 +27,12 @@
 // device results as the cloud service does for each resource key below,
 // the evidence keys, and anything else with 404.
 
-// The device properties a free resource key returns, with the value the
-// stand-in gives each. IsMobile and DeviceType are in the free Cloud V5
-// Basic product.
-const FREE_PROPERTIES = [
+// Every device property the stand-in can return, with its type and the
+// value it gives each. IsMobile and DeviceType are in the free Cloud V5
+// Basic product; the rest are in the paid Cloud V5 Essentials product.
+const PROPERTIES = [
     'IsMobile' => ['Boolean', true],
-    'DeviceType' => ['String', 'SmartPhone']
-];
-
-// The device properties that need a paid resource key, with the value the
-// stand-in gives each.
-const PAID_PROPERTIES = [
+    'DeviceType' => ['String', 'SmartPhone'],
     'PlatformName' => ['String', 'Android'],
     'PlatformVersion' => ['String', '9.0'],
     'BrowserName' => ['String', 'Samsung Browser'],
@@ -46,14 +41,21 @@ const PAID_PROPERTIES = [
     'HardwareName' => ['Array', ['Galaxy S9']]
 ];
 
-// The resource keys the stand-in knows, each with the paid properties it
-// returns. The first is a free key, the second a paid key with every
-// paid property, and the third a paid key set up with only some of them.
-// Any other key is answered as a free key.
+// The free Cloud V5 Basic properties, which a free resource key returns.
+const FREE_PROPERTIES = ['IsMobile', 'DeviceType'];
+
+// The resource keys the stand-in knows, each with the properties it returns.
+// 'free-key' is a free key; 'paid-key' a paid key with every property;
+// 'paid-key-without-some' a paid key set up with only some of the paid ones;
+// 'paid-key-without-platformname' a paid key whose one missing property is
+// PlatformName; and 'paid-key-without-devicetype' a paid key whose one
+// missing property is the free DeviceType. Any other key is a free key.
 const KEYS = [
-    'free-key' => [],
-    'paid-key' => ['PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
-    'paid-key-without-some' => ['HardwareVendor']
+    'free-key' => ['IsMobile', 'DeviceType'],
+    'paid-key' => ['IsMobile', 'DeviceType', 'PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
+    'paid-key-without-some' => ['IsMobile', 'DeviceType', 'HardwareVendor'],
+    'paid-key-without-platformname' => ['IsMobile', 'DeviceType', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
+    'paid-key-without-devicetype' => ['IsMobile', 'PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName']
 ];
 
 /**
@@ -63,10 +65,19 @@ const KEYS = [
  */
 function propertiesOf(string $key): array
 {
-    return FREE_PROPERTIES + array_intersect_key(
-        PAID_PROPERTIES,
-        array_flip(KEYS[$key] ?? [])
-    );
+    return array_intersect_key(PROPERTIES, array_flip(KEYS[$key] ?? FREE_PROPERTIES));
+}
+
+/**
+ * The product tier the stand-in reports for the key: the free Cloud V5
+ * Basic when it returns only free properties, and the paid Cloud V5
+ * Essentials when it returns any that need a paid resource key.
+ */
+function tierOf(string $key): string
+{
+    $names = KEYS[$key] ?? FREE_PROPERTIES;
+
+    return array_diff($names, FREE_PROPERTIES) === [] ? 'CloudV5Basic' : 'CloudV5Essentials';
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -84,7 +95,7 @@ if ($method === 'GET' && $path === '/api/v4/accessibleproperties') {
         ];
     }
     echo json_encode(['Products' => ['device' => [
-        'DataTier' => 'CloudV4Free',
+        'DataTier' => tierOf((string) ($_GET['resource'] ?? '')),
         'Properties' => $properties
     ]]]);
 

@@ -49,6 +49,12 @@ class Constants
     // country, and the address, such as the road, needs a paid one.
     public const PAID_PROPERTY = 'Road';
 
+    // The properties a free Cloud V5 Basic resource key returns, in lower
+    // case. A missing one of these does not need a paid resource key, so the
+    // examples do not flag it. The address properties, such as the road, are
+    // only in the Pro and Bespoke resource keys.
+    public const FREE_PROPERTIES = ['country', 'javascript'];
+
     // Shown in place of the resource key in anything an example prints or
     // logs. A key is never printed, only whether one is set.
     public const KEY_HIDDEN = '(the resource key that is set)';
@@ -194,9 +200,11 @@ class Constants
     }
 
     /**
-     * The properties among those named that the resource key does not
-     * return. The location engine's properties are the ones the cloud
-     * service lists for the key.
+     * The properties among those named that need a paid resource key and
+     * that the key in use does not return. The location engine's properties
+     * are the ones the cloud service lists for the key. The FREE_PROPERTIES
+     * are held back, so a missing free property is not treated as needing a
+     * paid key.
      *
      * @param Pipeline $pipeline
      * @param string[] $names The property names, in any case
@@ -209,7 +217,8 @@ class Constants
         );
 
         return array_values(array_filter($names, function ($name) use ($properties) {
-            return !array_key_exists(strtolower($name), $properties);
+            return !in_array(strtolower($name), self::FREE_PROPERTIES, true)
+                && !array_key_exists(strtolower($name), $properties);
         }));
     }
 
@@ -238,9 +247,10 @@ class Constants
 
     /**
      * The message an example gives once when the resource key does not
-     * return properties that need a paid one. The key may be free, or paid
-     * and set up without them, so the message says what to do in each
-     * case, and ends with the link to contact us about a paid key.
+     * return properties that need a paid one. A resource key's properties
+     * cannot be changed after it is created, so the message says to create a
+     * new one that includes them, and gives the link to contact us, because
+     * the address properties are only in the Pro and Bespoke resource keys.
      *
      * @param string[] $missing The properties the key does not return
      * @param string $exampleFile The example's file, __FILE__
@@ -258,14 +268,16 @@ class Constants
             $them = 'them';
         }
 
-        return "{$names} a paid Resource Key. If yours is paid, add " .
-            "{$them} on the configuration page at " .
+        return "{$names} a paid Resource Key. A Resource Key's properties " .
+            'cannot be changed after it is created, so create a new Resource ' .
+            "Key that includes {$them} at " .
             self::getTaggedLink(
                 'configure',
                 $exampleFile,
                 self::PAID_PROPERTIES_TERM
             ) .
-            '. If it is free, contact us about a paid one at ' .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' .
             self::getTaggedLink(
                 'contact-us',
                 $exampleFile,

@@ -51,12 +51,12 @@ const PAID_LOCATION = [
 ];
 
 /**
- * A product as the accessible properties list it.
+ * A product as the accessible properties list it, at the given data tier.
  *
  * @param array<string, mixed> $values The properties, with their values
  * @return array<string, mixed>
  */
-function product(array $values): array
+function product(array $values, string $tier): array
 {
     $properties = [];
     foreach ($values as $name => $value) {
@@ -68,7 +68,7 @@ function product(array $values): array
         ];
     }
 
-    return ['DataTier' => 'CloudV4', 'Properties' => $properties];
+    return ['DataTier' => $tier, 'Properties' => $properties];
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -82,8 +82,8 @@ header('Content-Type: application/json');
 
 if ($method === 'GET' && $path === '/api/v4/accessibleproperties') {
     echo json_encode(['Products' => [
-        'location' => product($location),
-        'device' => product($device)
+        'location' => product($location, $key === PAID_KEY ? 'CloudV5Pro' : 'CloudV5Basic'),
+        'device' => product($device, 'CloudV5Essentials')
     ]]);
 
     return;

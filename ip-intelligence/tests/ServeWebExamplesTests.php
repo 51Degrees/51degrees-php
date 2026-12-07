@@ -28,6 +28,7 @@ namespace fiftyone\pipeline\ipintelligence\tests;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\tests\ChildPhp;
 use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -37,7 +38,10 @@ use PHPUnit\Framework\TestCase;
  * PHP starts with the system's own settings and a php.ini that only loads
  * the extensions the page needs, leaving out the package's php.ini, which
  * names a data file, and the environment variables that name one.
+ *
+ * @group native
  */
+#[Group('native')]
 class ServeWebExamplesTests extends TestCase
 {
     // Long enough for the launcher to download the Lite file, or for the

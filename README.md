@@ -35,12 +35,12 @@ a separate package.
 | [pipeline/engines](pipeline/engines) | `51degrees/fiftyone.pipeline.engines` | pipeline-php-engines | Engines shared functionality library for 51Degrees Pipeline API. |
 | [pipeline/cloudrequestengine](pipeline/cloudrequestengine) | `51degrees/fiftyone.pipeline.cloudrequestengine` | pipeline-php-cloudrequestengine | Cloud request engine for 51Degrees Pipeline API. Used to send requests to the 51Degrees cloud service. |
 | [pipeline/did](pipeline/did) | `51degrees/fiftyone.pipeline.did` | pipeline-php-did | Strongly typed reader for the 51Did (51Degrees Identifier) returned by the 51Degrees Cloud service, and a client for the cloud's 51Did endpoints. |
-| [pipeline/translation](pipeline/translation) | `51degrees/fiftyone.pipeline.translation` | None | Generic translation engine for the 51Degrees Pipeline API. |
+| [pipeline/translation](pipeline/translation) | `51degrees/fiftyone.pipeline.translation` | pipeline-php-translation | Generic translation engine for the 51Degrees Pipeline API. |
 | [pipeline/derivedproperty](pipeline/derivedproperty) | `51degrees/fiftyone.pipeline.derivedproperty` | None | Derived property element for the 51Degrees Pipeline API. Computes properties such as HumanConfidence and IsGdpr from the properties other elements have produced. |
 | [device-detection/cloud](device-detection/cloud) | `51degrees/fiftyone.devicedetection` | device-detection-php | Device detection engines for the 51Degrees Pipeline API. Identify devices, operating systems, browsers, and crawlers from HTTP headers. |
 | [device-detection/onpremise](device-detection/onpremise) | `51degrees/fiftyone.devicedetection` | None | On-premise Device Detection engines for PHP built for the 51Degrees Pipeline API. Parse HTTP headers locally. |
 | [location](location) | `51degrees/fiftyone.geolocation` | location-php | Geolocation engines for 51Degrees Pipeline API. Perform reverse geocoding using longitude and latitude to populate postal addresses. |
-| [ip-intelligence](ip-intelligence) | `51degrees/fiftyone.ipintelligence` | None yet | IP Intelligence engines for the 51Degrees Pipeline API. Identify the country, region, network and approximate location of an IP address, via the cloud service or on-premise with a local data file. |
+| [ip-intelligence](ip-intelligence) | `51degrees/fiftyone.ipintelligence` | ip-intelligence-php | IP Intelligence engines for the 51Degrees Pipeline API. Identify the country, region, network and approximate location of an IP address, via the cloud service or on-premise with a local data file. |
 
 `device-detection/onpremise` uses the same package name as
 `device-detection/cloud`. It is not on Packagist. Projects use it through a
@@ -125,9 +125,8 @@ A release tag must be on `main`, the highest of its package's tags here, and
 above every version on its mirror, or the workflows refuse it and tag
 nothing.
 
-`pipeline/translation`, `pipeline/derivedproperty`,
-`device-detection/onpremise` and `ip-intelligence` have no mirror, so they
-are not released to Packagist from here.
+`pipeline/derivedproperty` and `device-detection/onpremise` have no mirror,
+so they are not released to Packagist from here.
 
 ## Getting the code
 

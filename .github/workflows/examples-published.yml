@@ -9,10 +9,14 @@ name: Examples against published packages
 # notice, deprecation and skipped test fails the run, and so does a run in
 # which no test ran.
 #
-# Only the cloud packages and the pipeline packages are on Packagist. The
-# on-premise packages, device-detection/onpremise and ip-intelligence, are
-# not published there, so there is no published package of theirs to test,
-# and no data file is needed.
+# The pipeline packages, the cloud packages and ip-intelligence are on
+# Packagist. device-detection/onpremise is not, so it is not tested here.
+# The workflow builds no native extension and uses no data file, so
+# ip-intelligence's tests that need its extension, which are in the PHPUnit
+# group native, are left out, and its other example tests run, those of the
+# cloud examples among them. Its tests get fiftyone.devicedetection from
+# Packagist as well, which ip-intelligence requires for development, for
+# its mixed example.
 #
 # It runs every day, by hand, on a pull request that changes it, and from
 # another workflow, such as the publish workflow after a release, which

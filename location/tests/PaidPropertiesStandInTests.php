@@ -93,7 +93,7 @@ class PaidPropertiesStandInTests extends TestCase
         );
         $lines = explode("\n", $run->output);
         $said = array_values(array_filter($lines, function ($line) {
-            return strpos($line, 'a paid Resource Key. If yours is paid') !== false;
+            return strpos($line, "a paid Resource Key. A Resource Key's") !== false;
         }));
         $this->assertCount(1, $said, $run->printed());
         $this->assertSame($this->message('examples-cloud-' . $script), $said[0], $run->printed());
@@ -164,12 +164,12 @@ class PaidPropertiesStandInTests extends TestCase
     {
         $page = $this->servePage(self::FREE_KEY);
         $this->assertStringContainsString(Constants::NEEDS_PAID_KEY, $page, $page);
-        $this->assertSame(1, substr_count($page, 'a paid Resource Key. If yours is paid'), $page);
+        $this->assertSame(1, substr_count($page, "a paid Resource Key. A Resource Key's"), $page);
         $found = preg_match('~<p>([^<]*a paid Resource Key\..*?)</p>~s', $page, $paragraph);
         $this->assertSame(1, $found, $page);
         $text = strip_tags($paragraph[1]);
         $content = 'examples-cloud-webintegration.php';
-        $this->assertSame($this->message($content), $text, $page);
+        $this->assertSame($this->webMessage($content), $text, $page);
         $this->assertMatchesRegularExpression(self::CONTACT_LINK, $text, $page);
         $this->assertStringEndsWith(
             '">' . $this->link('contact-us', $content) . '</a>',
@@ -183,6 +183,63 @@ class PaidPropertiesStandInTests extends TestCase
         $page = $this->servePage(self::PAID_KEY);
         $this->assertStringContainsString(self::ROAD, $page, $page);
         $this->assertNoMessage($page, $page);
+    }
+
+    /**
+     * A missing free property is held back, while a missing paid property is
+     * noted. Country and JavaScript are free in Cloud V5 Basic, so a key that
+     * does not return one of them does not need a paid key for it, but the
+     * address properties, such as Road, are only in the Pro and Bespoke
+     * Resource Keys, so a missing one is noted.
+     */
+    public function testFreePropertiesAreHeldBackAndPaidOnesAreNoted()
+    {
+        $pipeline = $this->pipelineReturning('country', 'javascript');
+        $this->assertSame(
+            ['Road'],
+            Constants::getMissingProperties(
+                $pipeline,
+                ['Country', 'JavaScript', 'Road']
+            )
+        );
+    }
+
+    /**
+     * A stand-in pipeline whose location engine lists the properties named,
+     * in lower case, as the cloud service does for a resource key.
+     */
+    private function pipelineReturning(string ...$names): object
+    {
+        $element = new class (array_fill_keys($names, [])) {
+            /** @var array<string, array<mixed>> */
+            private array $properties;
+
+            /** @param array<string, array<mixed>> $properties */
+            public function __construct(array $properties)
+            {
+                $this->properties = $properties;
+            }
+
+            /** @return array<string, array<mixed>> */
+            public function getProperties(): array
+            {
+                return $this->properties;
+            }
+        };
+
+        return new class ($element) {
+            private object $element;
+
+            public function __construct(object $element)
+            {
+                $this->element = $element;
+            }
+
+            public function getElement(string $key): object
+            {
+                return $this->element;
+            }
+        };
     }
 
     /**
@@ -252,14 +309,31 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
-     * The message for Road, given by the file named.
+     * The message for Road, given by the file named, as the console
+     * examples that show only Road give it.
      */
     private function message(string $content): string
     {
-        return 'Road needs a paid Resource Key. If yours is paid, add it on ' .
-            'the configuration page at ' . $this->link('configure', $content) .
-            '. If it is free, contact us about a paid one at ' .
-            $this->link('contact-us', $content);
+        return "Road needs a paid Resource Key. A Resource Key's properties " .
+            'cannot be changed after it is created, so create a new Resource ' .
+            'Key that includes it at ' . $this->link('configure', $content) .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' . $this->link('contact-us', $content);
+    }
+
+    /**
+     * The message for the paid location properties the web page shows,
+     * given by the file named. The page shows State, County, Town and
+     * Road, so with a free key it names them all.
+     */
+    private function webMessage(string $content): string
+    {
+        return 'State, County, Town, and Road need a paid Resource Key. ' .
+            "A Resource Key's properties cannot be changed after it is " .
+            'created, so create a new Resource Key that includes them at ' .
+            $this->link('configure', $content) .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' . $this->link('contact-us', $content);
     }
 
     /**

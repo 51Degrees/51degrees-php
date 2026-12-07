@@ -133,9 +133,9 @@ if (!$resourceKey) {
         $flowData->evidence->set('query.client-ip', $ip);
         $data = $flowData->process()->ip;
 
-        // Every property but the registration ones needs a paid resource
-        // key. One the key in use does not return says so, and its value
-        // is not read.
+        // Only Country is free in Cloud V5 Basic. Every other property, the
+        // registration ones included, needs a paid resource key. One the key
+        // in use does not return says so, and its value is not read.
         $missing = ExampleUtils::getMissingPaidProperties(
             $pipeline->getElement('ip'),
             ExampleConstants::OUTPUT_PROPERTIES

@@ -725,7 +725,9 @@ class ExampleUtils
     /**
      * The properties among those named that need a paid resource key and
      * that the key in use does not return. A cloud engine's properties are
-     * the ones the cloud service lists for the key.
+     * the ones the cloud service lists for the key. The free Cloud V5 Basic
+     * properties are held back, so a missing free property is not treated as
+     * needing a paid key.
      *
      * @param mixed $element The cloud engine, such as the pipeline's 'ip'
      * element
@@ -735,11 +737,13 @@ class ExampleUtils
     public static function getMissingPaidProperties($element, array $names): array
     {
         $properties = array_change_key_case($element->getProperties());
+        $free = array_map('strtolower', ExampleConstants::FREE_CLOUD_PROPERTIES);
 
         return array_values(array_filter(
-            array_udiff($names, ExampleConstants::FREE_CLOUD_PROPERTIES, 'strcasecmp'),
+            $names,
             static fn (string $name): bool =>
-                !array_key_exists(strtolower($name), $properties)
+                !in_array(strtolower($name), $free, true)
+                && !array_key_exists(strtolower($name), $properties)
         ));
     }
 
@@ -771,9 +775,11 @@ class ExampleUtils
 
     /**
      * The message an example gives once when the resource key does not
-     * return properties that need a paid one. The key may be free, or paid
-     * and set up without them, so the message says what to do in each
-     * case, and ends with the link to contact us about a paid key.
+     * return properties that need a paid one. A resource key's properties
+     * cannot be changed after it is created, so the message says to create a
+     * new one that includes them, and gives the link to contact us, because
+     * several of these properties are only in the Pro and Bespoke resource
+     * keys.
      *
      * @param array<string> $missing The properties the key does not return
      * @param string $exampleFile The example's file, __FILE__
@@ -792,14 +798,16 @@ class ExampleUtils
             $them = 'them';
         }
 
-        return "{$names} a paid Resource Key. If yours is paid, add " .
-            "{$them} on the configuration page at " .
+        return "{$names} a paid Resource Key. A Resource Key's properties " .
+            'cannot be changed after it is created, so create a new Resource ' .
+            "Key that includes {$them} at " .
             self::getTaggedLink(
                 'configure',
                 $exampleFile,
                 self::PAID_PROPERTIES_TERM
             ) .
-            '. If it is free, contact us about a paid one at ' .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' .
             self::getTaggedLink(
                 'contact-us',
                 $exampleFile,

@@ -28,28 +28,34 @@ declare(strict_types=1);
 // PaidPropertiesStandInTests. It answers the accessible properties and the
 // results as the cloud service does for each resource key below, the
 // evidence keys, and anything else with 404. Every key gets the device
-// properties the mixed examples print. 'free-key' gets only the IP
-// intelligence registration properties, 'paid-key' every IP intelligence
-// property the examples print, and 'paid-key-without-areas' every one of
-// those but Areas, as a paid key set up without it.
+// properties the mixed examples print. A free key gets only Country, the one
+// free IP intelligence property in Cloud V5 Basic. A paid key gets every IP
+// intelligence property the examples print, less any it is listed below as
+// set up without: 'paid-key' leaves out none, 'paid-key-without-areas'
+// leaves out Areas, and 'paid-key-without-registeredname' leaves out the
+// Pro-and-Bespoke-only RegisteredName.
 
 require __DIR__ . '/../examples/classes/ExampleConstants.php';
 
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 
-const KEYS_WITH_PAID_PROPERTIES = ['paid-key', 'paid-key-without-areas'];
-const KEY_WITHOUT_AREAS = 'paid-key-without-areas';
+const PAID_KEYS = [
+    'paid-key' => [],
+    'paid-key-without-areas' => ['Areas'],
+    'paid-key-without-registeredname' => ['RegisteredName'],
+];
 
 /**
- * A product as the accessible properties list it, every property a string.
+ * A product as the accessible properties list it, every property a string,
+ * at the given data tier.
  *
  * @param array<string> $names
  * @return array<string, mixed>
  */
-function product(array $names): array
+function product(array $names, string $tier): array
 {
     return [
-        'DataTier' => 'CloudV4',
+        'DataTier' => $tier,
         'Properties' => array_map(static fn (string $name): array => [
             'Name' => $name,
             'Type' => 'String',
@@ -83,19 +89,17 @@ if (preg_match('~^/api/v4/([^/]+)\.json$~', $path, $match) === 1) {
 } else {
     $key = (string) ($_GET['resource'] ?? '');
 }
-$ip = in_array($key, KEYS_WITH_PAID_PROPERTIES, true)
-    ? ExampleConstants::OUTPUT_PROPERTIES
+$isPaid = array_key_exists($key, PAID_KEYS);
+$ip = $isPaid
+    ? array_values(array_diff(ExampleConstants::OUTPUT_PROPERTIES, PAID_KEYS[$key]))
     : ExampleConstants::FREE_CLOUD_PROPERTIES;
-if ($key === KEY_WITHOUT_AREAS) {
-    $ip = array_values(array_diff($ip, ['Areas']));
-}
 $device = ExampleConstants::DEVICE_OUTPUT_PROPERTIES;
 header('Content-Type: application/json');
 
 if ($method === 'GET' && $path === '/api/v4/accessibleproperties') {
     echo json_encode(['Products' => [
-        'device' => product($device),
-        'ip' => product($ip),
+        'device' => product($device, 'CloudV5Essentials'),
+        'ip' => product($ip, $isPaid ? 'CloudV5Pro' : 'CloudV5Basic'),
     ]]);
 
     return;

@@ -43,10 +43,14 @@ use PHPUnit\Framework\TestCase;
 class PaidPropertiesStandInTests extends TestCase
 {
     // The resource keys the stand-in knows: a free key, a paid key with
-    // every paid property, and a paid key with only HardwareVendor.
+    // every paid property, a paid key with only HardwareVendor, a paid key
+    // whose one missing property is PlatformName, and a paid key whose one
+    // missing property is the free DeviceType.
     private const FREE_KEY = 'free-key';
     private const PAID_KEY = 'paid-key';
     private const PAID_KEY_WITHOUT_SOME = 'paid-key-without-some';
+    private const PAID_KEY_WITHOUT_PLATFORMNAME = 'paid-key-without-platformname';
+    private const PAID_KEY_WITHOUT_DEVICETYPE = 'paid-key-without-devicetype';
 
     // The examples, as scripts.
     private const GETTING_STARTED = 'cloud/gettingStartedConsole.php';
@@ -84,12 +88,13 @@ class PaidPropertiesStandInTests extends TestCase
         $run = $this->runScript(self::GETTING_STARTED, self::FREE_KEY);
         $this->assertNeedsPaidKey(
             $run,
-            ['Hardware Vendor', 'Hardware Name', 'Device Type'],
-            'HardwareVendor, HardwareName, and DeviceType need a paid ' .
-            'Resource Key. If yours is paid, add them on the configuration ' .
-            'page at ' . $this->link('configure', self::GETTING_STARTED_CONTENT) .
-            '. If it is free, contact us about a paid one at ' .
-            $this->link('contact-us', self::GETTING_STARTED_CONTENT)
+            ['Platform Name', 'Platform Version', 'Browser Name', 'Browser Version', 'Hardware Vendor', 'Hardware Name'],
+            $this->paidNote(
+                'PlatformName, PlatformVersion, BrowserName, BrowserVersion, ' .
+                'HardwareVendor, and HardwareName need',
+                'them',
+                self::GETTING_STARTED_CONTENT
+            )
         );
     }
 
@@ -99,12 +104,13 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertStringContainsString("\tHardware Vendor: Samsung\n", $run->output, $run->printed());
         $this->assertNeedsPaidKey(
             $run,
-            ['Hardware Name', 'Device Type'],
-            'HardwareName and DeviceType need a paid Resource Key. If yours ' .
-            'is paid, add them on the configuration page at ' .
-            $this->link('configure', self::GETTING_STARTED_CONTENT) .
-            '. If it is free, contact us about a paid one at ' .
-            $this->link('contact-us', self::GETTING_STARTED_CONTENT)
+            ['Platform Name', 'Platform Version', 'Browser Name', 'Browser Version', 'Hardware Name'],
+            $this->paidNote(
+                'PlatformName, PlatformVersion, BrowserName, BrowserVersion, ' .
+                'and HardwareName need',
+                'them',
+                self::GETTING_STARTED_CONTENT
+            )
         );
     }
 
@@ -123,11 +129,7 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertNeedsPaidKey(
             $run,
             ['Hardware Vendor'],
-            'HardwareVendor needs a paid Resource Key. If yours is paid, ' .
-            'add it on the configuration page at ' .
-            $this->link('configure', self::FAILURE_TO_MATCH_CONTENT) .
-            '. If it is free, contact us about a paid one at ' .
-            $this->link('contact-us', self::FAILURE_TO_MATCH_CONTENT)
+            $this->paidNote('HardwareVendor needs', 'it', self::FAILURE_TO_MATCH_CONTENT)
         );
     }
 
@@ -135,6 +137,34 @@ class PaidPropertiesStandInTests extends TestCase
     {
         $run = $this->runScript(self::FAILURE_TO_MATCH, self::PAID_KEY);
         $this->assertStringContainsString('Hardware Vendor: Samsung', $run->output, $run->printed());
+        $this->assertNoPaidKeyLine($run);
+    }
+
+    /**
+     * With a key whose one missing property is PlatformName, the example
+     * still gives the note, so the note is not tied to a fixed list. The go
+     * fix's old hard-coded list did not count PlatformName, so this guards
+     * against that mistake creeping back.
+     */
+    public function testGettingStartedConsoleNotesAPaidPropertyOutsideTheOldList()
+    {
+        $run = $this->runScript(self::GETTING_STARTED, self::PAID_KEY_WITHOUT_PLATFORMNAME);
+        $this->assertNeedsPaidKey(
+            $run,
+            ['Platform Name'],
+            $this->paidNote('PlatformName needs', 'it', self::GETTING_STARTED_CONTENT)
+        );
+    }
+
+    /**
+     * With a key whose one missing property is the free DeviceType, the
+     * example gives no note, because a missing free property does not need a
+     * paid key. DeviceType guards the fix, because the old hard-coded list
+     * counted it as paid, which would have given a note.
+     */
+    public function testGettingStartedConsoleDoesNotNoteAMissingFreeProperty()
+    {
+        $run = $this->runScript(self::GETTING_STARTED, self::PAID_KEY_WITHOUT_DEVICETYPE);
         $this->assertNoPaidKeyLine($run);
     }
 
@@ -188,17 +218,16 @@ class PaidPropertiesStandInTests extends TestCase
     {
         $file = __DIR__ . '/../examples/cloud/gettingStartedConsole.php';
         $this->assertStringStartsWith(
-            'DeviceType needs a paid Resource Key. If yours is paid, add it ',
-            ExampleUtils::getPaidPropertiesMessage(['DeviceType'], $file)
+            "HardwareVendor needs a paid Resource Key. A Resource Key's",
+            ExampleUtils::getPaidPropertiesMessage(['HardwareVendor'], $file)
         );
         $this->assertStringStartsWith(
-            'HardwareName and DeviceType need a paid Resource Key. If yours ' .
-            'is paid, add them ',
-            ExampleUtils::getPaidPropertiesMessage(['HardwareName', 'DeviceType'], $file)
+            "HardwareName and HardwareVendor need a paid Resource Key. A Resource Key's",
+            ExampleUtils::getPaidPropertiesMessage(['HardwareName', 'HardwareVendor'], $file)
         );
         $this->assertMatchesRegularExpression(
             self::CONTACT_LINK,
-            ExampleUtils::getPaidPropertiesMessage(ExampleUtils::PAID_PROPERTIES, $file)
+            ExampleUtils::getPaidPropertiesMessage(['HardwareVendor', 'HardwareName'], $file)
         );
     }
 
@@ -244,7 +273,7 @@ class PaidPropertiesStandInTests extends TestCase
         }
         $lines = explode("\n", $run->output);
         $said = array_keys(array_filter($lines, function ($printed) {
-            return strpos($printed, 'a paid Resource Key. If yours is paid') !== false;
+            return strpos($printed, "a paid Resource Key. A Resource Key's") !== false;
         }));
         $this->assertCount(1, $said, $run->printed());
         $this->assertSame($line, $lines[$said[0]], $run->printed());
@@ -279,6 +308,23 @@ class PaidPropertiesStandInTests extends TestCase
         fclose($socket);
 
         return $address;
+    }
+
+    /**
+     * The note the example prints, naming the properties that need a paid
+     * key, with "needs"/"need" and "it"/"them" already chosen in $names and
+     * $them, given by the file named. The note says a Resource Key's
+     * properties cannot be changed, so a new one must be created, and ends
+     * with the link to contact us about a paid Resource Key.
+     */
+    private function paidNote(string $names, string $them, string $content): string
+    {
+        return $names . " a paid Resource Key. A Resource Key's properties " .
+            'are chosen when it is created and cannot be changed, so create ' .
+            "a new Resource Key that includes {$them} at " .
+            $this->link('configure', $content) .
+            '. A paid Resource Key needs a paid License Key. If you do not ' .
+            'have one, contact us at ' . $this->link('contact-us', $content);
     }
 
     /**

@@ -108,13 +108,12 @@ class ExampleConstants
         ]
     ];
 
-    // The IP intelligence properties a free resource key returns, the
-    // registration properties that the free Lite data file also has. Every
-    // other property the examples print needs a paid resource key.
+    // The IP intelligence property a free cloud resource key returns, which
+    // is Country, in Cloud V5 Basic. Every other property the examples print
+    // needs a paid resource key. The tests use this to stand in for a free
+    // key.
     public const FREE_CLOUD_PROPERTIES = [
-        'RegisteredName',
-        'RegisteredOwner',
-        'RegisteredCountry',
+        'Country',
     ];
 
     // IP intelligence properties printed by the getting started examples.

@@ -52,16 +52,20 @@ class PaidPropertiesStandInTests extends TestCase
     private const FREE_KEY = 'free-key';
     private const PAID_KEY = 'paid-key';
     private const PAID_KEY_WITHOUT_AREAS = 'paid-key-without-areas';
+    private const PAID_KEY_WITHOUT_REGISTEREDNAME = 'paid-key-without-registeredname';
 
     // The properties the examples print that need a paid key, in the order
-    // printed, which a free key does not return.
-    private const MISSING = 'IpRangeStart, IpRangeEnd, Country, CountryCode, ' .
+    // printed, which a free key does not return. A free key returns Country,
+    // which is in Cloud V5 Basic, so only Country is left out.
+    private const MISSING = 'RegisteredName, RegisteredOwner, ' .
+        'RegisteredCountry, IpRangeStart, IpRangeEnd, CountryCode, ' .
         'CountryCode3, Region, State, Town, Latitude, Longitude, Areas, ' .
         'AccuracyRadiusMin, and TimeZoneOffset';
 
     // The same for the mixed page, which does not show Areas.
-    private const MISSING_WEB_MIXED = 'IpRangeStart, IpRangeEnd, Country, ' .
-        'CountryCode, CountryCode3, Region, State, Town, Latitude, Longitude, ' .
+    private const MISSING_WEB_MIXED = 'RegisteredName, RegisteredOwner, ' .
+        'RegisteredCountry, IpRangeStart, IpRangeEnd, CountryCode, ' .
+        'CountryCode3, Region, State, Town, Latitude, Longitude, ' .
         'AccuracyRadiusMin, and TimeZoneOffset';
 
     // A contact link that follows the 51Degrees convention, with exactly
@@ -119,6 +123,20 @@ class PaidPropertiesStandInTests extends TestCase
             'examples-classes-gettingstartedconsolecloud.php',
             $run->printed()
         );
+    }
+
+    public function testGettingStartedNotesARegistrationPropertyOnItsOwn(): void
+    {
+        // RegisteredName is only in the Pro and Bespoke Resource Keys, so a
+        // key whose one missing property is RegisteredName still needs a paid
+        // Resource Key, and the example notes it.
+        $run = $this->runConsole('cloud/gettingstarted-console.php', self::PAID_KEY_WITHOUT_REGISTEREDNAME);
+        $this->assertStringContainsString(
+            "\tRegisteredName: " . ExampleUtils::NEEDS_PAID_KEY . "\n",
+            $run->output,
+            $run->printed()
+        );
+        $this->assertMessage($run->output, 'RegisteredName', 'examples-classes-gettingstartedconsolecloud.php', $run->printed());
     }
 
     public function testGetAllPropertiesWithAFreeKey(): void
@@ -222,15 +240,29 @@ class PaidPropertiesStandInTests extends TestCase
     public function testThePaidPropertiesMessageNamesTheMissingProperties(): void
     {
         $this->assertStringStartsWith(
-            'Town needs a paid Resource Key. If yours is paid, add it ',
+            "Town needs a paid Resource Key. A Resource Key's properties cannot be changed",
             ExampleUtils::getPaidPropertiesMessage(['Town'], __FILE__)
         );
         $this->assertStringStartsWith(
-            'Country and Town need a paid Resource Key. If yours is paid, add them ',
-            ExampleUtils::getPaidPropertiesMessage(['Country', 'Town'], __FILE__)
+            "Region and Town need a paid Resource Key. A Resource Key's properties cannot be changed",
+            ExampleUtils::getPaidPropertiesMessage(['Region', 'Town'], __FILE__)
         );
         $this->assertSame(
-            [],
+            ['RegisteredName', 'Town'],
+            ExampleUtils::getMissingPaidProperties(
+                new class () {
+                    /** @return array<string, array<string, string>> */
+                    public function getProperties(): array
+                    {
+                        return ['country' => []];
+                    }
+                },
+                ['Country', 'RegisteredName', 'Town']
+            ),
+            'A property the key does not return needs a paid key, whichever it is.'
+        );
+        $this->assertSame(
+            ['Town'],
             ExampleUtils::getMissingPaidProperties(
                 new class () {
                     /** @return array<string, array<string, string>> */
@@ -239,9 +271,9 @@ class PaidPropertiesStandInTests extends TestCase
                         return [];
                     }
                 },
-                ExampleConstants::FREE_CLOUD_PROPERTIES
+                ['Country', 'Town']
             ),
-            'The registration properties never need a paid key.'
+            'Country is free, so a missing Country is held back while Town is noted.'
         );
     }
 
@@ -301,7 +333,7 @@ class PaidPropertiesStandInTests extends TestCase
     {
         $lines = explode("\n", $output);
         $said = array_values(array_filter($lines, static function (string $line): bool {
-            return strpos($line, 'a paid Resource Key. If yours is paid') !== false;
+            return strpos($line, "a paid Resource Key. A Resource Key's") !== false;
         }));
         $this->assertCount(1, $said, $printed);
         $this->assertSame($this->message($missing, $content), $said[0], $printed);
@@ -320,7 +352,7 @@ class PaidPropertiesStandInTests extends TestCase
     private function assertPageMessage(string $page, string $missing, string $content): void
     {
         $this->assertStringContainsString(ExampleUtils::NEEDS_PAID_KEY, $page, $page);
-        $this->assertSame(1, substr_count($page, 'a paid Resource Key. If yours is paid'), $page);
+        $this->assertSame(1, substr_count($page, "a paid Resource Key. A Resource Key's"), $page);
         $found = preg_match('~<p class="c-eg-message__text">(.*?)</p>~s', $page, $paragraph);
         $this->assertSame(1, $found, $page);
         $text = strip_tags($paragraph[1]);
@@ -351,10 +383,11 @@ class PaidPropertiesStandInTests extends TestCase
         $one = strpos($missing, ' ') === false;
 
         return $missing . ($one ? ' needs' : ' need') . ' a paid Resource Key. ' .
-            'If yours is paid, add ' . ($one ? 'it' : 'them') .
-            ' on the configuration page at ' . $this->link('configure', $content) .
-            '. If it is free, contact us about a paid one at ' .
-            $this->link('contact-us', $content);
+            "A Resource Key's properties cannot be changed after it is " .
+            'created, so create a new Resource Key that includes ' .
+            ($one ? 'it' : 'them') . ' at ' . $this->link('configure', $content) .
+            '. Some properties are only in the Pro and Bespoke Resource Keys, ' .
+            'so contact us about one at ' . $this->link('contact-us', $content);
     }
 
     /**

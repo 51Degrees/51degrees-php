@@ -35,6 +35,7 @@ use fiftyone\pipeline\ipintelligence\examples\classes\OfflineProcessingConsoleOn
 use fiftyone\pipeline\ipintelligence\examples\classes\EnvironmentVariable;
 use fiftyone\pipeline\ipintelligence\tests\classes\Constants;
 use fiftyone\pipeline\ipintelligence\tests\classes\MockHttpClient;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 class ExampleTests extends TestCase
@@ -151,6 +152,10 @@ class ExampleTests extends TestCase
         }
     }
 
+    /**
+     * @group native
+     */
+    #[Group('native')]
     public function testOnPremiseGettingStarted(): void
     {
         $this->skipUnlessOnPremiseAvailable();
@@ -162,6 +167,10 @@ class ExampleTests extends TestCase
         $this->assertStringContainsString('Results:', $text);
     }
 
+    /**
+     * @group native
+     */
+    #[Group('native')]
     public function testOnPremiseMetadata(): void
     {
         $this->skipUnlessOnPremiseAvailable();
@@ -172,6 +181,10 @@ class ExampleTests extends TestCase
         $this->assertStringContainsString('IP intelligence properties', $text);
     }
 
+    /**
+     * @group native
+     */
+    #[Group('native')]
     public function testOnPremiseOfflineProcessing(): void
     {
         $this->skipUnlessOnPremiseAvailable();

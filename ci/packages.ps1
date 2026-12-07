@@ -53,6 +53,8 @@
 #   Native   The package builds a PHP extension, which its scripts build
 #            with phpize, configure and make. Their old matrices never had a
 #            Windows image, so the package is skipped on Windows.
+#            ci/test-examples-against-published.ps1 builds no extension, so
+#            it leaves out the package's tests in the PHPUnit group native.
 #
 # A package is also skipped on a leg whose PHP is below the "php" constraint
 # in the package's composer.json. On such a leg it is left out of the root

@@ -28,6 +28,7 @@ namespace fiftyone\pipeline\ipintelligence\tests;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
 use fiftyone\pipeline\ipintelligence\tests\classes\ExampleRun;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -36,7 +37,10 @@ use PHPUnit\Framework\TestCase;
  * settings. Each runs in its own PHP, because the extension builds its
  * engine when PHP starts. Each page must end with the Find out more
  * section, with every 51degrees.com link it carries tagged.
+ *
+ * @group native
  */
+#[Group('native')]
 class WebExamplesWithoutSettingsTests extends TestCase
 {
     // Where the data repository keeps the free data files.

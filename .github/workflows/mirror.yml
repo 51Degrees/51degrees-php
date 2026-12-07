@@ -86,7 +86,10 @@ jobs:
               continue
             fi
             url="https://x-access-token:${MIRROR_PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/${mirror}.git"
-            out=$(git push "$url" "$s:refs/heads/main" 2>&1); rc=$?
+            # "|| rc=$?" stops a refused push ending the step, so git's
+            # output is shown and the other mirrors still run.
+            rc=0
+            out=$(git push "$url" "$s:refs/heads/main" 2>&1) || rc=$?
             echo "$p split=$s rc=$rc"
             echo "$out"
             if [ $rc -ne 0 ]; then

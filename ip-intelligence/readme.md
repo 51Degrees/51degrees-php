@@ -6,6 +6,8 @@
 location associated with an IP address, either via the 51Degrees cloud service or
 on-premise using a local data file.
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 This package is built on the
 [51Degrees Pipeline API](https://github.com/51Degrees/51degrees-php/tree/main/pipeline/core) and mirrors
 the structure of [device-detection-php](https://github.com/51Degrees/51degrees-php/tree/main/device-detection/cloud)

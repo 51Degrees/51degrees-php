@@ -377,7 +377,7 @@ class JavascriptBuilderElement extends FlowElement
             $vars[$key] = $value;
         }
 
-        $vars['_jsonObject'] = json_encode($flowData->jsonbundler->json);
+        $vars['_jsonObject'] = JsonBundlerElement::encode($flowData->jsonbundler->json);
 
         // Generate URL and autoUpdate params
         $protocol = $this->settings['_protocol'];

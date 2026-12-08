@@ -144,6 +144,26 @@ class JsonBundlerElement extends FlowElement
     }
 
     /**
+     * The JSON text of the array the element writes. An element's entry with
+     * no values, as when the element failed, is written as an empty object
+     * rather than the empty list PHP would write. The client-side script
+     * fills an object from the values it cached on an earlier page view but
+     * keeps a list as it is.
+     *
+     * @param array<string, mixed> $json
+     */
+    public static function encode(array $json): string
+    {
+        foreach ($json as $key => $value) {
+            if ($key !== 'javascriptProperties' && $value === []) {
+                $json[$key] = new \stdClass();
+            }
+        }
+
+        return (string) json_encode($json);
+    }
+
+    /**
      * The JSONBundler extracts all properties from a FlowData and serializes them into JSON.
      */
     public function processInternal(FlowData $flowData): void

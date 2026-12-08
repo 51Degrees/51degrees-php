@@ -131,6 +131,28 @@ class WebIntegrationFailureTests extends TestCase
     }
 
     /**
+     * The entry of an element that failed is an empty object, not an empty
+     * list, in the JSON and in the JavaScript. The client-side script fills
+     * an object from the values it cached on an earlier page view, but keeps
+     * a list as it is, so a list loses those values.
+     */
+    public function testAFailedElementIsAnEmptyObjectInTheClientSideContent(): void
+    {
+        $pipeline = self::pipeline();
+
+        $server = self::server('POST');
+        $json = Utils::jsonResponse(self::flowData($pipeline, $server), $server);
+        $this->assertStringContainsString('"unreachable":{}', $json->body);
+
+        $server = self::server('GET');
+        $script = Utils::javascriptResponse(
+            self::flowData($pipeline, $server),
+            $server
+        );
+        $this->assertStringContainsString('"unreachable":{}', $script->body);
+    }
+
+    /**
      * When the Set Headers Element itself failed, no response header is
      * set from it and setting the headers does not throw, so neither the
      * element's missing value message nor an error reaches the browser.

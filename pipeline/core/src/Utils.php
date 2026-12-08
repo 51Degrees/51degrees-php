@@ -259,7 +259,7 @@ class Utils
             static function (FlowData $flowData): string {
                 $data = self::dataUnlessFailed($flowData, 'jsonbundler');
 
-                return $data === null ? '{}' : (string) json_encode($data->json);
+                return $data === null ? '{}' : JsonBundlerElement::encode($data->json);
             }
         );
     }

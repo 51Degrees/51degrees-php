@@ -677,7 +677,7 @@ The flow has three steps.
 In production step 2 runs in the visitor's browser (the page relays the
 encrypted result to your server) and step 3 runs on your server, which is
 the party holding the License Key. The demo passes a single-use
-`challenge`, binding the encrypted result to one transaction.
+`transaction`, binding the encrypted result to one page load.
 
 A verdict of `nocontext` is a normal outcome rather than an error,
 because a self-hosted service may be configured not to emit the creator
@@ -696,11 +696,12 @@ status and the start of the body.
 serving `page.html`, that runs the flow the way production does. The
 browser creates the 51Did and calls `verify-full`, so the cloud observes
 the browser's live connection, then the page hands the encrypted result
-to its own server, which redeems it with the License Key. A fresh
-challenge is issued per page load and bound through both steps by the
-cloud. A production server would also remember the value it issued and
-reject a redemption carrying any other, which the demo keeps out of
-scope. The creation call requests every 51Did identifier in one request
+to its own server, which redeems it with the License Key, acts on the
+verdict, and then shows it to the page. A fresh transaction is made per
+page load and kept in the visitor's session. The page sends it on the
+client script's address and with `verify-full`, and the server redeems
+with the value from the session, never one from the page, and takes it
+out of the session so it is used once. The creation call requests every 51Did identifier in one request
 and the page shows all six in a table, the probabilistic pair
 (`IdProbGlobal` and `IdProbLic`) derived from the connection, the
 deterministic hashed-email pair (`IdHemGlobal` and `IdHemLic`) derived
@@ -713,13 +714,36 @@ shared across customers, licensed ones are scoped to the License Key.
 The one part of the demo that belongs on your server is the redeem call,
 because it adds the License Key the browser never sees. The `/redeem`
 branch of `examples/creator-context-web/server.php` is that call, and
-these are its essential lines. The 51Did, the encrypted result and the
-challenge arrive from the page, the License Key is the client's, and the
-answer goes back to the page in the cloud's own shape with one extra
-field, `serverSignature`, from the offline signature check.
+these are its essential lines. The 51Did and the encrypted result
+arrive from the page, the transaction comes from the session, the License
+Key is the client's, and the server decides whether to trust the 51Did
+before it answers. The answer goes back to the page in the cloud's own
+shape with two extra fields, `serverSignature` from the offline signature
+check and `trusted` from the server's decision.
 
 ```php
+use fiftyone\pipeline\did\ContextOutcome;
+use fiftyone\pipeline\did\DidClient;
+use fiftyone\pipeline\did\FodId;
+use fiftyone\pipeline\did\SignatureOutcome;
+
 $client = new DidClient($resource, $license);   // once, at start-up
+
+// The transaction this session's page was given, used once. The demo
+// starts the session with an HttpOnly, SameSite Lax cookie.
+session_start();
+$transaction = $_SESSION['transaction'] ?? '';
+unset($_SESSION['transaction'], $_SESSION['trusted51Did']);
+session_write_close();
+if (!is_string($transaction) || $transaction === '') {
+    http_response_code(400);
+    header('Content-Type: application/json');
+    echo json_encode(['errors' => [
+        'This session holds no transaction to redeem with, so load '
+        . 'the page again.',
+    ]]);
+    return;
+}
 
 $read = FodId::tryFromBase64($_GET['51did'] ?? null);
 if (!$read->ok) {
@@ -734,11 +758,21 @@ $fodId = $read->fodId;
 $serverSignature = $client->verifySignature($fodId) ? 'verified' : 'invalid';
 $redeemed = $client->redeem(
     $fodId,
-    $_GET['result'] ?? '',
-    $_GET['challenge'] ?? ''
+    sealedResult: (string) ($_GET['sealedResult'] ?? ''),
+    transaction: $transaction
 );
+
+// Act on the verdict first. Only a verified signature and a verified
+// creator context make the 51Did trusted.
+$trusted = $redeemed->signature === SignatureOutcome::Verified
+    && $redeemed->context === ContextOutcome::Verified;
+session_start();
+$_SESSION['trusted51Did'] = $trusted ? $_GET['51did'] : null;
+session_write_close();
+
 $answer = $redeemed->toArray();
 $answer['serverSignature'] = $serverSignature;
+$answer['trusted'] = $trusted;
 http_response_code($redeemed->statusCode);
 header('Content-Type: application/json');
 echo json_encode($answer);
@@ -748,9 +782,9 @@ The branch answers a value that does not read as a 51Did with a 400 naming
 the status, a `NotSupportedException` with a 404 and a text body, which the
 page reports as not supported by this host, an `InvalidArgumentException`
 with a 400 and the cloud's `errors`, and an unreachable cloud with a 502
-and `{ "error": ... }`. A production server
-would also remember the challenge it issued and reject a redemption
-carrying any other.
+and `{ "error": ... }`. A session with no
+transaction left, because its page was never loaded or its transaction
+was already used, is answered with a 400 and is not redeemed.
 
 ### Environment variables
 

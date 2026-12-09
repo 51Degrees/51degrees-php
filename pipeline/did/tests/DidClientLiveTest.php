@@ -96,11 +96,12 @@ class DidClientLiveTest extends TestCase
      * of the client because the identifier describes the caller's own
      * connection. Evidence given is sent with the request.
      *
-     * Where the call requested HumanConfidence, being where the response
-     * holds the browser tests, the remote server decides whether the first
-     * call holds a 51Did, so null is returned when it holds none and the
-     * test that needed one ends there. Where the call did not request
-     * HumanConfidence, the 51Did comes on the first call and is returned.
+     * A call with a User-Agent looks like a browser, so the remote server
+     * may hand out the browser tests and create the 51Did on a later call.
+     * Null is returned only then, once the answer is shown to hold the
+     * browser tests, and the test that needed a 51Did ends there. Any other
+     * call must hold a 51Did, and fails with the reason the answer gives
+     * when it does not.
      *
      * @param array<string, string> $evidence
      */
@@ -108,15 +109,53 @@ class DidClientLiveTest extends TestCase
     {
         $json = $this->json($evidence);
         $value = self::probabilistic($json);
-        if ($value === null && self::requestedHumanConfidence($json)) {
+        if ($value === null && self::looksLikeBrowser($evidence)) {
+            $this->assertTrue(
+                self::requestedHumanConfidence($json),
+                'A browser call returned no probabilistic identifier and no '
+                . 'browser tests: ' . self::nullReason($json)
+            );
             return null;
         }
         $this->assertIsString(
             $value,
             'The json endpoint returned no probabilistic identifier: '
-            . substr((string) json_encode($json), 0, 200)
+            . self::nullReason($json)
         );
         return FodId::fromBase64($value);
+    }
+
+    /**
+     * Whether the evidence makes the call look like a browser, being whether
+     * it holds a User-Agent.
+     *
+     * @param array<string, string> $evidence
+     */
+    private static function looksLikeBrowser(array $evidence): bool
+    {
+        foreach (array_keys($evidence) as $name) {
+            if (strcasecmp((string) $name, 'user-agent') === 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The reason a `json` answer gives for holding no probabilistic 51Did,
+     * or the start of the answer where it gives none.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function nullReason(array $json): string
+    {
+        foreach (['idproblicnullreason', 'idprobglobalnullreason'] as $field) {
+            $reason = $json['fodid'][$field] ?? null;
+            if (is_string($reason) && $reason !== '') {
+                return $reason;
+            }
+        }
+        return substr((string) json_encode($json), 0, 200);
     }
 
     /**
@@ -169,14 +208,27 @@ class DidClientLiveTest extends TestCase
 
     /**
      * Whether the call requested HumanConfidence, being whether the answer
-     * holds the browser tests the remote server hands out with it.
+     * holds the browser tests the remote server hands out with it. They come
+     * as BrowserTestsJavaScript or as one BtNJavaScript property for each
+     * test, so any of these holding a script counts.
      *
      * @param array<string, mixed> $json
      */
     private static function requestedHumanConfidence(array $json): bool
     {
-        $script = $json['browserderived']['browsertestsjavascript'] ?? null;
-        return is_string($script) && $script !== '';
+        $properties = $json['browserderived'] ?? null;
+        if (!is_array($properties)) {
+            return false;
+        }
+        $test = '/^(browsertests|bt\d+)javascript$/i';
+        foreach ($properties as $name => $script) {
+            if (preg_match($test, (string) $name) === 1
+                && is_string($script)
+                && $script !== '') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -258,12 +310,10 @@ class DidClientLiveTest extends TestCase
         ?string $licenceVariable
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
-        // A browser User-Agent unlike the one verify-context sees below, so
-        // the factors move and the verdict reports every one of them.
-        $fodId = $this->create(['user-agent' =>
-            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
-            . 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
-            . 'Mobile/15E148 Safari/604.1']);
+        // No browser User-Agent, because a call that looks like a browser
+        // gets its 51Did only once its browser tests have answered. The
+        // verdict reports every factor whether or not it moved.
+        $fodId = $this->create();
         if ($fodId === null) {
             // The key lists HumanConfidence and the first call gave no
             // 51Did, and only that call is tested.

@@ -166,6 +166,10 @@ class CreatorContextPageTest extends TestCase
         $this->assertStringContainsString('TEST-RESOURCE-KEY.js', $script);
         $this->assertStringContainsString('id.usage=non-marketing', $script);
         $this->assertStringContainsString('id.email=', $script);
+        $this->assertStringContainsString(
+            'transaction=test-challenge',
+            $script
+        );
         $this->assertSame(
             'created for this browser',
             $record['rows']['s-create']
@@ -217,7 +221,9 @@ class CreatorContextPageTest extends TestCase
 
     /**
      * The licence key lives on the server, so the sealed result goes
-     * there and the verdict comes back from there.
+     * there and the verdict comes back from there. The server redeems
+     * with the transaction it kept in the session, so the page does not
+     * send one.
      */
     public function testTheResultIsRedeemedOnThePagesOwnServer(): void
     {
@@ -231,10 +237,8 @@ class CreatorContextPageTest extends TestCase
             'sealedResult=sealed-result',
             $redeem[0]
         );
-        $this->assertStringContainsString(
-            'transaction=test-challenge',
-            $redeem[0]
-        );
+        $this->assertStringNotContainsString('transaction=', $redeem[0]);
+        $this->assertStringNotContainsString('challenge=', $redeem[0]);
         $this->assertSame('verified', $record['rows']['s-signature']);
         $this->assertSame('verified', $record['rows']['s-context']);
     }

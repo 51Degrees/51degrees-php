@@ -31,6 +31,32 @@ php examples/CloudEngine.php
 
 `tests/ExampleTests.php` runs it in its own PHP with no settings, as CI does.
 
+Two Human Confidence gates stand in front of a retailer's product pages and
+price API, using only PHP and its curl extension. Each is one file that PHP's
+built-in web server routes every request to. Run either from this folder,
+then open http://localhost:5151/products/1.
+
+- [examples/HumanConfidenceGate.php](examples/HumanConfidenceGate.php) sends
+  an unchecked session a holding page that loads the 51Degrees script with
+  the Resource Key, and redeems the sealed value the page posts back with the
+  License Key, on the server.
+
+  ```
+  _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... php examples/HumanConfidenceGate.php
+  ```
+
+- [examples/HumanConfidenceJa4Gate.php](examples/HumanConfidenceJa4Gate.php)
+  is for a host whose TLS terminator or load balancer reports the visitor's
+  JA4 and HTTP/2 settings in request headers. It has no holding page, and
+  sends what the server measures to the cloud.
+
+  ```
+  _51DEGREES_LICENSE_KEY=... _51DEGREES_JA4_HEADER=x-ja4 _51DEGREES_H2_HEADER=x-h2 php examples/HumanConfidenceJa4Gate.php
+  ```
+
+`tests/HumanConfidenceGateTests.php` serves each gate pointed at a stand-in
+for the cloud service, so it needs no key and no network.
+
 ## Human Confidence
 
 Add a `DerivedCloudEngine` after the Cloud Request Engine and read

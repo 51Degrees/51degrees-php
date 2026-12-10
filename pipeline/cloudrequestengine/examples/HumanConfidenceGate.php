@@ -36,6 +36,11 @@
 //   _51DEGREES_LICENSE_KEY         stays on the server, and redeems
 //   _51DEGREES_CLOUD_ENDPOINT      the API base, ending /api/v4/
 //   _51DEGREES_EXAMPLE_HTTP_PORTS  the port, 5151 unless set
+//   _51DEGREES_GA4_MEASUREMENT_ID  your GA4 measurement ID, G-..., to send
+//                                  Human Confidence to Google Analytics
+//   _51DEGREES_GA4_API_SECRET      a Measurement Protocol API secret for
+//                                  that stream, which stays on the server
+//   _51DEGREES_GA4_ENDPOINT        GA4's collect address, unless set
 
 define('CLOUD', rtrim(getenv('_51DEGREES_CLOUD_ENDPOINT') ?:
     'https://cloud.51degrees.com/api/v4/', '/') . '/');
@@ -45,6 +50,12 @@ define('PORT', (int) explode(',', getenv('_51DEGREES_EXAMPLE_HTTP_PORTS') ?: '51
 const KEEP_SECONDS = 30 * 60; // check again after 30 minutes
 const TIMEOUT_MS = 2000; // a slow cloud can't hold up the website longer
 const MAX_SEALED = 16384; // larger than any sealed value, never sent
+define('GA4_ID', (string) getenv('_51DEGREES_GA4_MEASUREMENT_ID'));
+define('GA4_SECRET', (string) getenv('_51DEGREES_GA4_API_SECRET')); // server only
+// Google's validation server, /debug/mp/collect, answers with what is wrong
+// with an event and collects nothing.
+define('GA4_ENDPOINT', getenv('_51DEGREES_GA4_ENDPOINT') ?:
+    'https://www.google-analytics.com/mp/collect');
 
 /**
  * Redeems a sealed value with the cloud, for the session's transaction.
@@ -96,9 +107,60 @@ function redeem(string $sealed, string $transaction): string
 }
 
 /**
+ * Sends the level to GA4 as the page's own event, fod, through the
+ * Measurement Protocol, so it joins the visitor's visit. It sends only when
+ * both GA4 settings are set and the page sent its GA4 client ID.
+ *
+ * @param string $answer High, Medium or Low
+ * @param mixed $clientId the page's GA4 client ID, if it sent one
+ * @param mixed $sessionId the page's GA4 session ID, if it sent one
+ */
+function sendToGa4(string $answer, $clientId, $sessionId): void
+{
+    if (GA4_ID === '' || GA4_SECRET === '' || !is_string($clientId) ||
+        preg_match('/^[A-Za-z0-9_.-]{1,100}\z/', $clientId) !== 1) {
+        return;
+    }
+    $params = ['derived_humanconfidence' => $answer];
+    // The session ID joins the event to the visit the page's tag started.
+    if (is_string($sessionId) && preg_match('/^[0-9]{1,15}\z/', $sessionId) === 1) {
+        $params['session_id'] = (int) $sessionId;
+    }
+    $curl = curl_init(GA4_ENDPOINT .
+        '?measurement_id=' . rawurlencode(GA4_ID) .
+        '&api_secret=' . rawurlencode(GA4_SECRET));
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'client_id' => $clientId,
+            'events' => [['name' => 'fod', 'params' => $params]]
+        ]),
+        CURLOPT_TIMEOUT_MS => TIMEOUT_MS,
+        CURLOPT_NOSIGNAL => true,
+        CURLOPT_RETURNTRANSFER => true
+    ]);
+    $body = curl_exec($curl);
+    if (!is_string($body)) {
+        // curl's error text can hold the URL, and so the API secret, so
+        // only its kind is logged.
+        error_log('GA4: ' . curl_strerror(curl_errno($curl)));
+
+        return;
+    }
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    // GA4 answers with no body. Its validation server answers with what is
+    // wrong with the event, if anything.
+    if ($status < 200 || $status > 299 || $body !== '') {
+        error_log("GA4: {$status} {$body}");
+    }
+}
+
+/**
  * The page an unchecked session gets. It loads the 51Degrees script with
  * the Resource Key and the session's transaction value, posts the sealed
- * value to /human-check, and reloads.
+ * value to /human-check, with the page's GA4 client ID and session ID when
+ * GA4 is set up, and reloads.
  *
  * @param string $transaction the session's transaction value
  * @return string the page
@@ -107,22 +169,59 @@ function holdingPage(string $transaction): string
 {
     $script = htmlspecialchars(CLOUD . rawurlencode(RESOURCE) . '.js?transaction=' .
         rawurlencode($transaction));
+    $ga4 = json_encode(GA4_ID, JSON_HEX_TAG | JSON_HEX_AMP);
+    // Your Google tag, with no page view for this holding page.
+    $tag = '';
+    if (GA4_ID !== '') {
+        $gtag = htmlspecialchars('https://www.googletagmanager.com/gtag/js?id=' . rawurlencode(GA4_ID));
+        $tag = <<<HTML
+<script async src="{$gtag}"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag() { dataLayer.push(arguments); }
+gtag('js', new Date());
+gtag('config', {$ga4}, { send_page_view: false });
+</script>
+
+HTML;
+    }
 
     return <<<HTML
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>One moment</title></head>
 <body><p>One moment, please.</p>
-<script src="{$script}"></script>
+{$tag}<script src="{$script}"></script>
 <script>
+var GA4 = {$ga4};
 var sent = false;
 function send(value) {
   if (sent) return;
   sent = true;
-  fetch('/human-check', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'humanconfidence=' + encodeURIComponent(value || '')
-  }).finally(function () { location.reload(); });
+  var body = 'humanconfidence=' + encodeURIComponent(value || '');
+  var posted = false;
+  function post() {
+    if (posted) return;
+    posted = true;
+    fetch('/human-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body
+    }).finally(function () { location.reload(); });
+  }
+  if (!GA4 || typeof gtag === 'undefined') return post();
+  // The GA4 client ID and session ID go with the sealed value, so the
+  // server's event joins this visit. A blocked tag never answers, so the
+  // page posts without them after a second.
+  var asked = 0;
+  function got(name) {
+    return function (id) {
+      if (id) body += '&' + name + '=' + encodeURIComponent(id);
+      if (++asked === 2) post();
+    };
+  }
+  gtag('get', GA4, 'client_id', got('ga_client_id'));
+  gtag('get', GA4, 'session_id', got('ga_session_id'));
+  setTimeout(post, 1000);
 }
 // If the script hasn't completed after 10 seconds, carry on without it.
 setTimeout(function () { send(''); }, 10000);
@@ -241,6 +340,7 @@ function serve(): void
             error_log('Low: ' . ipOf() . ' ' . ($_SERVER['HTTP_USER_AGENT'] ?? ''));
         }
         $_SESSION['human'] = ['answer' => $answer, 'until' => time() + KEEP_SECONDS, 'ip' => ipOf()];
+        sendToGa4($answer, $_POST['ga_client_id'] ?? null, $_POST['ga_session_id'] ?? null);
         send(204, '');
 
         return;

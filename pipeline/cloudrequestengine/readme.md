@@ -39,7 +39,11 @@ then open http://localhost:5151/products/1.
 - [examples/HumanConfidenceGate.php](examples/HumanConfidenceGate.php) sends
   an unchecked session a holding page that loads the 51Degrees script with
   the Resource Key, and redeems the sealed value the page posts back with the
-  License Key, on the server.
+  License Key, on the server. With `_51DEGREES_GA4_MEASUREMENT_ID` and
+  `_51DEGREES_GA4_API_SECRET` set, the holding page sends its GA4 client ID
+  and session ID with the sealed value, and the server sends the level to
+  GA4 as `derived_humanconfidence` on the page's `fod` event, through the
+  Measurement Protocol.
 
   ```
   _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... php examples/HumanConfidenceGate.php

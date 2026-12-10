@@ -756,14 +756,14 @@ carrying any other.
 
 | Variable | Meaning |
 | --- | --- |
-| `_51DEGREES_RESOURCE_KEY` | Required. The resource key of your account, public by nature |
+| `_51DEGREES_RESOURCE_KEY` | Required. The resource key of your account, public by nature. The demo asks for the six 51Did properties, `IdProbGlobal`, `IdProbLic`, `IdHemGlobal`, `IdHemLic`, `IdRandGlobal` and `IdRandLic`, so create the key with them |
 | `_51DEGREES_LICENSE_KEY` | Optional. A License Key of the same account, server side only. Only an account that holds License Keys needs one to redeem, so an account holding none runs without it |
 | `_51DEGREES_CLOUD_ENDPOINT` | Optional. The cloud API base including the `/api/v4/` segment, defaulting to `https://cloud.51degrees.com/api/v4/`. This is the same variable the cloud request engine honours. A host other than `cloud.51degrees.com` would be used to (a) use an on premise web server, or (b) use a privately hosted version of the 51Degrees cloud for performance reasons. This is the private hosting option of the cloud service. Both run the same service, so the demo works unchanged against either |
 
 ### How to run
 
-Run `composer install` in this package's folder once, then from its
-`examples/creator-context-web` folder start the built-in server and open
+Run `git submodule update --init owid-php` and then `composer install` in
+this package's folder once, then from its `examples/creator-context-web` folder start the built-in server and open
 `http://localhost:5151/` in a browser. The port is the `php -S` argument.
 
 ```bash

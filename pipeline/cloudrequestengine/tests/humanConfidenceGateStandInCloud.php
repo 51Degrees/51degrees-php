@@ -29,7 +29,8 @@
 // Modes: high, low and medium answer with that level. unreadable answers
 // High with a status other than success, error answers High with status
 // 500, notjson answers with a page, novalue answers with no value, and slow
-// answers High after 3 seconds.
+// answers High after 3 seconds. It stands in for GA4 at /mp/collect too,
+// which answers 204 in every mode.
 
 $files = sys_get_temp_dir() . '/hc-gate-stand-in-' . (int) ($_SERVER['SERVER_PORT'] ?? 0);
 $mode = trim((string) file_get_contents($files . '.mode'));
@@ -39,6 +40,8 @@ file_put_contents(
     json_encode([
         'method' => $_SERVER['REQUEST_METHOD'] ?? '',
         'path' => $path,
+        'query' => $_SERVER['QUERY_STRING'] ?? '',
+        'contentType' => $_SERVER['CONTENT_TYPE'] ?? null,
         'license' => $_SERVER['HTTP_X_51D_LICENSE_KEY'] ?? null,
         'body' => (string) file_get_contents('php://input')
     ]) . "\n",
@@ -58,6 +61,11 @@ if ($path === '/api/v4/evidencekeys') {
         'header.client-ip',
         'query.client-ip'
     ]);
+
+    return;
+}
+if ($path === '/mp/collect') {
+    http_response_code(204);
 
     return;
 }

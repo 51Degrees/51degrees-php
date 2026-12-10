@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\tests\classes\ExampleRun;
 use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -46,6 +47,10 @@ class HumanConfidenceGateTests extends TestCase
     // What the JA4 gate's host reports in the headers it names.
     private const JA4_VALUE = 't13d1516h2_8daaf6152771_02713d6af862';
     private const H2_VALUE = '1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p';
+
+    // The GA4 settings the step 1 gate gets, with the stand-in as GA4.
+    private const GA4_ID = 'G-TEST123';
+    private const GA4_SECRET = 'NotARealGa4ApiSecret';
 
     // How long a server has to start listening.
     private const START_SECONDS = 10;
@@ -272,6 +277,85 @@ class HumanConfidenceGateTests extends TestCase
 
         $this->assertSame([], $this->calls());
         $this->assertSame('/challenge', $this->visit('/products/1')['headers']['location'] ?? null);
+    }
+
+    /**
+     * With the GA4 settings, the holding page has the Google tag with no
+     * page view and never the API secret, and the server sends the level to
+     * GA4 as the page's fod event with its client and session IDs.
+     *
+     * @dataProvider ga4Levels
+     */
+    #[DataProvider('ga4Levels')]
+    public function testStep1SendsTheLevelToGa4AsThePageEventWithItsClientAndSessionIds(string $mode, string $level): void
+    {
+        $this->start(self::STEP1, $this->ga4Settings());
+        $this->mode($mode);
+
+        $page = $this->visit('/products/1')['body'];
+        $this->assertStringContainsString('googletagmanager.com/gtag/js?id=' . self::GA4_ID, $page);
+        $this->assertStringContainsString('send_page_view: false', $page);
+        $this->assertStringNotContainsString(self::GA4_SECRET, $page);
+        $this->humanCheck('sealed-value', '&ga_client_id=1234567890.1765380000&ga_session_id=1765380000');
+
+        $sent = $this->ga4Calls();
+        $this->assertCount(1, $sent);
+        parse_str($sent[0]['query'], $query);
+        $this->assertSame(self::GA4_ID, $query['measurement_id'] ?? null);
+        $this->assertSame(self::GA4_SECRET, $query['api_secret'] ?? null);
+        $this->assertSame('application/json', $sent[0]['contentType']);
+        $this->assertSame(
+            '{"client_id":"1234567890.1765380000","events":[{"name":"fod",' .
+                '"params":{"derived_humanconfidence":"' . $level . '","session_id":1765380000}}]}',
+            $sent[0]['body']
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function ga4Levels(): array
+    {
+        return [
+            'High' => ['high', 'High'],
+            'Medium when the cloud does not answer' => ['slow', 'Medium']
+        ];
+    }
+
+    /**
+     * Nothing goes to GA4 without both GA4 settings, or without a client ID
+     * from the page, and the visitor gets the same answer.
+     *
+     * @dataProvider ga4Unsent
+     */
+    #[DataProvider('ga4Unsent')]
+    public function testStep1SendsNothingToGa4(bool $settings, string $more): void
+    {
+        $this->start(self::STEP1, $settings ? $this->ga4Settings() : [
+            '_51DEGREES_GA4_MEASUREMENT_ID' => '',
+            '_51DEGREES_GA4_API_SECRET' => ''
+        ]);
+
+        $page = $this->visit('/products/1')['body'];
+        if (!$settings) {
+            $this->assertStringNotContainsString('googletagmanager', $page);
+        }
+        $this->humanCheck('sealed-value', $more);
+
+        $this->assertSame([], $this->ga4Calls());
+        $this->assertSame(200, $this->visit('/products/1')['status']);
+    }
+
+    /**
+     * @return array<string, array{bool, string}>
+     */
+    public static function ga4Unsent(): array
+    {
+        return [
+            'without the GA4 settings' => [false, '&ga_client_id=1.2'],
+            'without a client ID' => [true, ''],
+            'with a client ID that is not one' => [true, '&ga_client_id=' . rawurlencode('x"><script>')]
+        ];
     }
 
     /**
@@ -586,9 +670,23 @@ class HumanConfidenceGateTests extends TestCase
      *
      * @return array{status: int, headers: array<string, string>, body: string}
      */
-    private function humanCheck(string $sealed): array
+    private function humanCheck(string $sealed, string $more = ''): array
     {
-        return $this->visit('/human-check', [], 'humanconfidence=' . rawurlencode($sealed));
+        return $this->visit('/human-check', [], 'humanconfidence=' . rawurlencode($sealed) . $more);
+    }
+
+    /**
+     * The GA4 settings, with the stand-in as GA4.
+     *
+     * @return array<string, string>
+     */
+    private function ga4Settings(): array
+    {
+        return [
+            '_51DEGREES_GA4_MEASUREMENT_ID' => self::GA4_ID,
+            '_51DEGREES_GA4_API_SECRET' => self::GA4_SECRET,
+            '_51DEGREES_GA4_ENDPOINT' => str_replace('/api/v4/', '/mp/collect', self::$endpoint)
+        ];
     }
 
     /**
@@ -614,7 +712,7 @@ class HumanConfidenceGateTests extends TestCase
     /**
      * The requests the stand-in got since the test started.
      *
-     * @return array<array{method: string, path: string, license: null|string, body: string}>
+     * @return array<array{method: string, path: string, query: string, contentType: null|string, license: null|string, body: string}>
      */
     private function calls(): array
     {
@@ -627,9 +725,21 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
+     * The calls to the stand-in for GA4.
+     *
+     * @return array<array{method: string, path: string, query: string, contentType: null|string, license: null|string, body: string}>
+     */
+    private function ga4Calls(): array
+    {
+        return array_values(array_filter($this->calls(), static function (array $call): bool {
+            return $call['path'] === '/mp/collect';
+        }));
+    }
+
+    /**
      * The calls to the cloud's json endpoint.
      *
-     * @return array<array{method: string, path: string, license: null|string, body: string}>
+     * @return array<array{method: string, path: string, query: string, contentType: null|string, license: null|string, body: string}>
      */
     private function jsonCalls(): array
     {

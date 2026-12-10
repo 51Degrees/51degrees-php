@@ -49,6 +49,7 @@
       <file>tests/HumanConfidenceTransactionsTests.php</file>
       <file>tests/HumanConfidenceRedeemTests.php</file>
       <file>tests/RedirectTests.php</file>
+      <file>tests/HumanConfidenceGateTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/CloudRequestTests.php</file>

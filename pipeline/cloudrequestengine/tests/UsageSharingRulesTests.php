@@ -1,0 +1,299 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\cloudrequestengine\tests;
+
+use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
+use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\Pipeline;
+use fiftyone\pipeline\core\PipelineBuilder;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The request carries only the Evidence that usage sharing shares, or that
+ * an element in the Pipeline accepts, as the Processing section of the cloud
+ * request engine specification requires, whether or not the Pipeline has a
+ * Usage Sharing Element.
+ *
+ * Each test builds a pipeline of the Engine and one element that accepts
+ * query.accepted-elsewhere alone. The Engine's own filter is the list the
+ * cloud service's evidencekeys answer gives, which names query.User-Agent
+ * and query.id.email alone, so every other query key is one no element
+ * accepts unless its name starts with 51D_.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/usage-sharing-element.md#shared-evidence
+ */
+class UsageSharingRulesTests extends TestCase
+{
+    public const resourceKey = 'AAAAAAAAAAAA';
+
+    /**
+     * The keys the cloud service's evidencekeys answer lists.
+     */
+    public const listedKeys = ['query.User-Agent', 'query.id.email'];
+
+    /**
+     * The one key the other element in the pipeline accepts.
+     */
+    public const acceptedElsewhere = 'query.accepted-elsewhere';
+
+    /** @var array<array{string, string, null|string}> */
+    private array $requests = [];
+
+    /**
+     * header.cookie is never in the request, in any letter case.
+     */
+    public function testHeaderCookieIsNeverShared(): void
+    {
+        foreach (['header.cookie', 'Header.Cookie'] as $key) {
+            $fields = $this->sentFields([$key => 'field=value; 51D_field=value']);
+
+            $this->assertArrayNotHasKey('cookie', $fields, $key);
+            $this->assertArrayNotHasKey('Cookie', $fields, $key);
+        }
+    }
+
+    /**
+     * A cookie goes in only where its name starts with 51D_, in any letter
+     * case, whether or not the cloud service lists it.
+     */
+    public function testOnlyCookiesNamed51DAreShared(): void
+    {
+        $fields = $this->sentFields([
+            'cookie.field' => 'value',
+            'cookie.51D_experiment' => 'sent',
+            'Cookie.51d_lower' => 'sent-too',
+        ]);
+
+        $this->assertArrayNotHasKey('field', $fields);
+        $this->assertSame('sent', $fields['51D_experiment'] ?? null);
+        $this->assertSame('sent-too', $fields['51d_lower'] ?? null);
+    }
+
+    /**
+     * A query key goes in where its name starts with 51D_ or an element in
+     * the pipeline accepts it, the Engine itself included, and not
+     * otherwise.
+     */
+    public function testAQueryValueIsSharedWhereNamed51DOrAccepted(): void
+    {
+        $fields = $this->sentFields([
+            'query.field' => 'value',
+            'query.51D_answer' => 'answer',
+            'query.User-Agent' => 'iPhone',
+            self::acceptedElsewhere => 'kept',
+        ]);
+
+        $this->assertArrayNotHasKey('field', $fields);
+        $this->assertSame('answer', $fields['51D_answer'] ?? null);
+        $this->assertSame('iPhone', $fields['User-Agent'] ?? null);
+        $this->assertSame('kept', $fields['accepted-elsewhere'] ?? null);
+    }
+
+    /**
+     * request-query and request-path are never in the request, as the
+     * whole key or after a dot, in any letter case.
+     */
+    public function testRequestQueryAndRequestPathAreNeverShared(): void
+    {
+        $fields = $this->sentFields([
+            'server.request-query' => 'field=value',
+            'server.request-path' => '/page',
+            'other.Request-Query' => 'field=value',
+        ]);
+
+        $this->assertArrayNotHasKey('request-query', $fields);
+        $this->assertArrayNotHasKey('Request-Query', $fields);
+        $this->assertArrayNotHasKey('request-path', $fields);
+    }
+
+    /**
+     * id.email and id.salt follow the rule for their prefix: as query
+     * values they go in where an element accepts them, and as headers they
+     * go in as every header but header.cookie does.
+     */
+    public function testIdEmailAndIdSaltGoWhereTheirPrefixAllows(): void
+    {
+        $fields = $this->sentFields([
+            'query.id.email' => 'value',
+            'query.id.salt' => 'value',
+        ]);
+
+        $this->assertSame('value', $fields['id.email'] ?? null);
+        $this->assertArrayNotHasKey('id.salt', $fields);
+
+        $fields = $this->sentFields(['header.id.salt' => 'value']);
+
+        $this->assertSame('value', $fields['id.salt'] ?? null);
+    }
+
+    /**
+     * A header other than header.cookie, and a cookie named 51D_, still go
+     * in when the cloud service does not list them.
+     */
+    public function testHeadersAnd51DCookiesTheServiceDoesNotListAreShared(): void
+    {
+        $fields = $this->sentFields([
+            'header.sec-ch-ua-platform' => 'Windows',
+            'cookie.51D_experiment' => 'beta',
+        ]);
+
+        $this->assertSame('Windows', $fields['sec-ch-ua-platform'] ?? null);
+        $this->assertSame('beta', $fields['51D_experiment'] ?? null);
+    }
+
+    /**
+     * A web request read by setFromWebRequest, with a posted body and
+     * cookies, sends its headers, its 51D_ cookie and the query value an
+     * element accepts, and none of the rest.
+     */
+    public function testAWebRequestSendsOnlyWhatUsageSharingShares(): void
+    {
+        $pipeline = $this->pipeline();
+        $data = $pipeline->createFlowData();
+        $data->evidence->setFromWebRequest(
+            [
+                'HTTP_USER_AGENT' => 'iPhone',
+                'HTTP_SEC_CH_UA_PLATFORM' => 'Windows',
+                'HTTP_COOKIE' => 'field=value; 51D_experiment=beta',
+                'REMOTE_ADDR' => '1.2.3.4',
+                'REQUEST_METHOD' => 'POST',
+                'REQUEST_URI' => '/page?other=value',
+                'QUERY_STRING' => 'other=value',
+            ],
+            ['field' => 'value', '51D_experiment' => 'beta'],
+            ['posted' => 'value', 'accepted-elsewhere' => 'kept']
+        );
+        $data->process();
+
+        $fields = $this->dataRequestFields();
+
+        $this->assertSame('iPhone', $fields['user-agent'] ?? null);
+        $this->assertSame('Windows', $fields['sec-ch-ua-platform'] ?? null);
+        $this->assertSame('beta', $fields['51D_experiment'] ?? null);
+        $this->assertSame('kept', $fields['accepted-elsewhere'] ?? null);
+        $this->assertArrayNotHasKey('posted', $fields);
+        $this->assertArrayNotHasKey('field', $fields);
+        $this->assertArrayNotHasKey('cookie', $fields);
+        $this->assertArrayNotHasKey('request-query', $fields);
+        $this->assertArrayNotHasKey('request-path', $fields);
+    }
+
+    /**
+     * The Engine and an element that accepts query.accepted-elsewhere alone.
+     */
+    private function pipeline(): Pipeline
+    {
+        $engine = new CloudRequestEngine([
+            'httpClient' => $this->recordingClient(),
+            'resourceKey' => self::resourceKey,
+        ]);
+
+        return (new PipelineBuilder())
+            ->add($engine)
+            ->add(new class () extends FlowElement {
+                public string $dataKey = 'accepts-one-query-key';
+
+                public function getEvidenceKeyFilter(): EvidenceKeyFilter
+                {
+                    return new BasicListEvidenceKeyFilter([UsageSharingRulesTests::acceptedElsewhere]);
+                }
+            })
+            ->build();
+    }
+
+    /**
+     * Processes one request with the Evidence given, and returns the fields
+     * of the data request, with the fields the Sequence Element sets on
+     * every request removed.
+     *
+     * @param array<string, int|string> $evidence
+     * @return array<string, string>
+     */
+    private function sentFields(array $evidence): array
+    {
+        $data = $this->pipeline()->createFlowData();
+        foreach ($evidence as $key => $value) {
+            $data->evidence->set($key, $value);
+        }
+        $data->process();
+
+        return $this->dataRequestFields();
+    }
+
+    /**
+     * The fields of the last request recorded, which is the data request,
+     * read back from the form encoded body.
+     *
+     * @return array<string, string>
+     */
+    private function dataRequestFields(): array
+    {
+        $this->assertNotSame([], $this->requests, 'No request was made');
+        $content = (string) $this->requests[count($this->requests) - 1][2];
+        // Read by hand rather than with parse_str, which changes the dots
+        // in a name such as id.email.
+        $fields = [];
+        foreach ($content === '' ? [] : explode('&', $content) as $pair) {
+            [$name, $value] = array_pad(explode('=', $pair, 2), 2, '');
+            $fields[urldecode($name)] = urldecode($value);
+        }
+        unset($fields['session-id'], $fields['sequence']);
+
+        return $fields;
+    }
+
+    /**
+     * A client that records every request as [method, url, body] and answers
+     * each endpoint with canned data. The evidencekeys answer lists
+     * self::listedKeys alone.
+     */
+    private function recordingClient(): HttpClient
+    {
+        $this->requests = [];
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willReturnCallback(
+            function (string $type, string $url, ?string $content): string {
+                $this->requests[] = [$type, $url, $content];
+                $lower = strtolower($url);
+                if (strpos($lower, 'accessibleproperties') !== false) {
+                    return '{"Products": {"device": {"Properties": [' .
+                        '{"Name": "IsMobile", "Type": "Boolean"}]}}}';
+                }
+                if (strpos($lower, 'evidencekeys') !== false) {
+                    return (string) json_encode(self::listedKeys);
+                }
+
+                return '{"device":{"ismobile":true}}';
+            }
+        );
+
+        return $client;
+    }
+}

@@ -27,6 +27,9 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\engines\DataKeyedCache;
@@ -299,7 +302,29 @@ class ServerRoutePassThroughTests extends TestCase
                 'endpoint' => '/json',
                 'minify' => false,
             ],
-        ]))->add($engine)->build();
+        ]))->add($engine)->add(self::connectionAccepted())->build();
+    }
+
+    /**
+     * An element that accepts the query keys the server supplies the
+     * visitor's connection under. The cloud service's evidencekeys answer
+     * lists all three, and this element stands in for that, so the
+     * Engine's own list below, and with it the cache key, stays as it is.
+     */
+    private static function connectionAccepted(): FlowElement
+    {
+        return new class () extends FlowElement {
+            public string $dataKey = 'accepts-connection';
+
+            public function getEvidenceKeyFilter(): EvidenceKeyFilter
+            {
+                return new BasicListEvidenceKeyFilter([
+                    'query.client-ip',
+                    'query.ja4',
+                    'query.h2',
+                ]);
+            }
+        };
     }
 
     /**

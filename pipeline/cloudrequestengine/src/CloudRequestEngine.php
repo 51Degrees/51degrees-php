@@ -839,8 +839,10 @@ class CloudRequestEngine extends Engine
      * an earlier one, and a replacement by a key other than a query key
      * is raised as a warning.
      *
-     * Every Evidence value goes in, including a value no element in the
-     * Pipeline accepts, because what the cloud service uses changes over
+     * Only the Evidence that usageSharingMayShare allows goes in, being
+     * the Evidence that usage sharing shares or that an element in the
+     * Pipeline accepts. A header or a 51D_ cookie goes in whether or not the
+     * cloud service lists it, because what the service uses changes over
      * time. The reserved names, and any value under the web request view's
      * key, are left out by addQueryData. The view itself is never in the
      * Evidence values.
@@ -851,7 +853,12 @@ class CloudRequestEngine extends Engine
     {
         $queryData = [];
 
-        $evidence = $flowData->evidence->getAllIncludingUnaccepted();
+        $evidence = [];
+        foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
+            if (self::usageSharingMayShare($flowData, (string) $key)) {
+                $evidence[$key] = $value;
+            }
+        }
 
         // Add the other evidence lowest precedence first.
         $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_OTHER));
@@ -862,6 +869,61 @@ class CloudRequestEngine extends Engine
 
         // Add query evidence.
         return $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_QUERY_PREFIX));
+    }
+
+    /**
+     * Whether the request may carry the Evidence under $key, which it may
+     * where usage sharing could share it, whatever the Usage Sharing
+     * Element's configuration and whether or not the Pipeline has one, or
+     * where an element in the Pipeline accepts it. Keys are compared
+     * without regard to letter case.
+     *
+     * - A header may go, apart from Constants::COOKIE_HEADER_KEY.
+     * - A cookie may go where its name starts with 51D_.
+     * - A query value may go where its name starts with 51D_ or an element
+     *   in the Pipeline accepts it. query.humanconfidence may go too,
+     *   because the Engine redeems it itself and the Redeeming through the
+     *   JSON call section of the human confidence specification puts it in
+     *   the call. The Engine's rules for humanconfidence then decide
+     *   whether it goes.
+     * - The names in Constants::NEVER_SHARED_EVIDENCE_NAMES never go.
+     * - Evidence under any other prefix may go.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
+     */
+    private static function usageSharingMayShare(FlowData $flowData, string $key): bool
+    {
+        $lower = strtolower($key);
+        if ($lower === Constants::COOKIE_HEADER_KEY) {
+            return false;
+        }
+        foreach (Constants::NEVER_SHARED_EVIDENCE_NAMES as $name) {
+            if (
+                $lower === $name ||
+                substr($lower, -strlen($name) - 1) === Constants::EVIDENCE_SEPERATOR . $name
+            ) {
+                return false;
+            }
+        }
+
+        $parts = explode(Constants::EVIDENCE_SEPERATOR, $lower, 2);
+        if (count($parts) !== 2) {
+            return true;
+        }
+        [$prefix, $name] = $parts;
+        $named51D = strncmp($name, Constants::ANSWER_NAME_START, strlen(Constants::ANSWER_NAME_START)) === 0;
+        if ($prefix === Constants::EVIDENCE_COOKIE_PREFIX) {
+            return $named51D;
+        }
+        if ($prefix === Constants::EVIDENCE_QUERY_PREFIX) {
+            // The Engine is an element of the Pipeline, so a key the cloud
+            // service lists is accepted here too.
+            return $named51D ||
+                $name === SealedHumanConfidence::FIELD ||
+                $flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey($key);
+        }
+
+        return true;
     }
 
     /**

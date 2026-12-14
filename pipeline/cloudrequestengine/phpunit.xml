@@ -35,6 +35,7 @@
       <file>tests/TimeoutTests.php</file>
       <file>tests/AspectEnginePropertiesTests.php</file>
       <file>tests/CloudAllEvidenceTests.php</file>
+      <file>tests/UsageSharingRulesTests.php</file>
       <file>tests/ServerRoutePassThroughTests.php</file>
       <file>tests/ServerRouteBrowserDerivedTests.php</file>
       <file>tests/AnswerCacheKeyTests.php</file>

@@ -33,9 +33,10 @@ use fiftyone\pipeline\core\PipelineBuilder;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The Engine sends every Evidence value in the Flow Data apart from the
- * reserved names and the web request view, as the Processing section of the
- * cloud request engine specification requires.
+ * The Engine sends the Evidence in the Flow Data that usage sharing shares,
+ * whether or not the cloud service lists it, apart from the reserved names
+ * and the web request view, as the Processing section of the cloud request
+ * engine specification requires.
  *
  * Each test builds a pipeline whose only element is the Engine, so the
  * Engine's own evidence key filter is the only filter the Evidence is
@@ -59,24 +60,25 @@ class CloudAllEvidenceTests extends TestCase
     /**
      * Keys the service does not list, one under each of the three prefixes
      * the Engine orders its request by, so none of them is accepted by the
-     * Engine's own filter.
+     * Engine's own filter. The query and cookie names start with 51D_, so
+     * usage sharing shares them.
      */
     private const UNLISTED = [
-        'query.my-own-thing' => 'alpha',
+        'query.51D_answer' => 'alpha',
         'header.sec-ch-ua-platform' => 'Windows',
         'cookie.51D_experiment' => 'beta',
     ];
 
     /**
-     * Sends every Evidence value the cloud service does not list, under each
-     * of the three prefixes, which is the behaviour decision on cloud
-     * Evidence.
+     * Sends Evidence the cloud service does not list, under each of the
+     * three prefixes, where usage sharing shares it, which is the behaviour
+     * decision on cloud Evidence.
      */
     public function testEvidenceTheServiceDoesNotListIsStillSent(): void
     {
         $fields = $this->sentFields(self::UNLISTED);
 
-        $this->assertSame('alpha', $fields['my-own-thing'] ?? null);
+        $this->assertSame('alpha', $fields['51D_answer'] ?? null);
         $this->assertSame('Windows', $fields['sec-ch-ua-platform'] ?? null);
         $this->assertSame('beta', $fields['51D_experiment'] ?? null);
     }

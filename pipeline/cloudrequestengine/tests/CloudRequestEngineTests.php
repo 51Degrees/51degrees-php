@@ -741,7 +741,7 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
         $sent = [];
         $keys = '["query.resource","query.license","query.licence","query.values",' .
             '"header.resource","cookie.license","query.other",' .
-            '"header.other","cookie.cookie-only"]';
+            '"header.other","cookie.51D_cookie-only"]';
         $client = $this->createMock(HttpClient::class);
         $client->method('makeCloudRequest')->willReturnCallback(
             function () use (&$sent, $keys) {
@@ -770,7 +770,7 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
         $data->evidence->set('cookie.License', 'cookie_license');
         $data->evidence->set('query.other', 'query_other');
         $data->evidence->set('header.other', 'header_other');
-        $data->evidence->set('cookie.cookie-only', 'cookie_only');
+        $data->evidence->set('cookie.51D_cookie-only', 'cookie_only');
         $data->process();
 
         $this->assertCount(1, $sent);
@@ -780,7 +780,7 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
         );
         parse_str($sent[0]['content'], $fields);
         $this->assertSame('query_other', $fields['other']);
-        $this->assertSame('cookie_only', $fields['cookie-only']);
+        $this->assertSame('cookie_only', $fields['51D_cookie-only']);
         $this->assertSame(CloudRequestEngineTests::resourceKey, $fields['resource']);
         foreach (['license', 'licence', 'values'] as $name) {
             $this->assertArrayNotHasKey($name, $fields);
@@ -795,7 +795,8 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
      * from highest to lowest precedence, and ranks any other prefix
      * alphabetically after them. Each pair of prefixes gives one name, set
      * higher first so the order set cannot decide it, and the higher
-     * prefix's value is the one sent.
+     * prefix's value is the one sent. Each name starts with 51D_, so usage
+     * sharing shares it under every prefix.
      */
     public function testGetContent_eachPrefixWinsOverEveryLaterOne()
     {
@@ -804,7 +805,7 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
         $evidence = [];
         foreach ($order as $i => $higher) {
             foreach (array_slice($order, $i + 1) as $lower) {
-                $name = "n-{$higher}-{$lower}";
+                $name = "51D_n-{$higher}-{$lower}";
                 $evidence[] = ["{$higher}.{$name}", $higher];
                 $evidence[] = ["{$lower}.{$name}", $lower];
             }
@@ -815,7 +816,7 @@ class CloudRequestEngineTests extends CloudRequestEngineTestsBase
         $wrong = [];
         foreach ($order as $i => $higher) {
             foreach (array_slice($order, $i + 1) as $lower) {
-                $name = "n-{$higher}-{$lower}";
+                $name = "51D_n-{$higher}-{$lower}";
                 $sent = $result[$name] ?? null;
                 if ($sent !== $higher) {
                     $wrong[] = "{$name} sent " . var_export($sent, true);

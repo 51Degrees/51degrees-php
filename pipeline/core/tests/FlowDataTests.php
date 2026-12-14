@@ -31,6 +31,7 @@ use fiftyone\pipeline\core\HttpRequest;
 use fiftyone\pipeline\core\Messages;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\ListedEvidenceElement;
 use PHPUnit\Framework\TestCase;
 
 class FlowDataTests extends TestCase
@@ -160,11 +161,14 @@ class FlowDataTests extends TestCase
     /**
      * A key that differs from one already set only in letter case is the
      * same key, so its value replaces the first, under the first key's
-     * letters.
+     * letters. An element in the Pipeline accepts the key.
      */
     public function testAKeyInOtherLettersIsTheSameKey()
     {
-        $flowData = (new PipelineBuilder([]))->build()->createFlowData();
+        $flowData = (new PipelineBuilder([]))
+            ->add(new ListedEvidenceElement(['query.name']))
+            ->build()
+            ->createFlowData();
         $flowData->evidence->set('query.Name', 'first');
         $flowData->evidence->set('QUERY.name', 'second');
 

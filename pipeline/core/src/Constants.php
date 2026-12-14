@@ -39,4 +39,10 @@ class Constants
      * for the client side object.
      */
     public const EVIDENCE_OBJECT_NAME = 'query.fod-js-object-name';
+
+    /**
+     * The evidence key the page request uses to say whether the client side
+     * script may write cookies.
+     */
+    public const EVIDENCE_ENABLE_COOKIES = 'query.fod-js-enable-cookies';
 }

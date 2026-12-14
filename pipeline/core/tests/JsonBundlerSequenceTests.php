@@ -30,6 +30,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\JavascriptBuilderElement;
 use fiftyone\pipeline\core\JsonBundlerElement;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\ListedEvidenceElement;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -78,15 +79,19 @@ class ScriptPropertyElement extends FlowElement
  */
 class JsonBundlerSequenceTests extends TestCase
 {
-    private function withoutSequenceElement(?FlowElement $first = null)
+    /**
+     * A Flow Data of a Pipeline with no Sequence Element, holding the
+     * elements given ahead of the JSON Bundler.
+     */
+    private function withoutSequenceElement(FlowElement ...$first)
     {
         $builder = new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
             'suppressProcessExceptions' => true,
         ]);
-        if ($first !== null) {
-            $builder->add($first);
+        foreach ($first as $element) {
+            $builder->add($element);
         }
         $builder->add(new JsonBundlerElement());
         $builder->add(new JavascriptBuilderElement([]));
@@ -117,7 +122,7 @@ class JsonBundlerSequenceTests extends TestCase
 
     public function testAQueryStringSequenceIsNotASequenceNumber()
     {
-        $flowData = $this->withoutSequenceElement();
+        $flowData = $this->withoutSequenceElement(self::sequenceAccepted());
         $flowData->evidence->set('query.sequence', '3');
         $flowData->process();
 
@@ -126,7 +131,10 @@ class JsonBundlerSequenceTests extends TestCase
 
     public function testAnIntegerInEvidenceIsTheSequenceNumber()
     {
-        $flowData = $this->withoutSequenceElement(new ScriptPropertyElement());
+        $flowData = $this->withoutSequenceElement(
+            self::sequenceAccepted(),
+            new ScriptPropertyElement()
+        );
         $flowData->evidence->set('query.sequence', 9);
         $flowData->process();
 
@@ -139,7 +147,10 @@ class JsonBundlerSequenceTests extends TestCase
 
     public function testFromTenTheJavaScriptPropertiesAreNotListed()
     {
-        $flowData = $this->withoutSequenceElement(new ScriptPropertyElement());
+        $flowData = $this->withoutSequenceElement(
+            self::sequenceAccepted(),
+            new ScriptPropertyElement()
+        );
         $flowData->evidence->set('query.sequence', 10);
         $flowData->process();
 
@@ -174,5 +185,14 @@ class JsonBundlerSequenceTests extends TestCase
         $this->assertFalse(
             (new JsonBundlerElement())->filterEvidenceKey('query.sequence')
         );
+    }
+
+    /**
+     * An element that accepts query.sequence, as the Sequence Element does,
+     * and adds no data, so that Evidence keeps a sequence set by the test.
+     */
+    private static function sequenceAccepted(): ListedEvidenceElement
+    {
+        return new ListedEvidenceElement(['query.sequence']);
     }
 }

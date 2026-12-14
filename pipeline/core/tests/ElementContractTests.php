@@ -166,6 +166,14 @@ class ElementContractTests extends TestCase
      * An element's result changes only with the Evidence it accepts. The
      * Pipeline keeps every value, so an element that read a value it does
      * not accept would give another result when only that value changed.
+     *
+     * The one exception is the JavaScript Builder's parameters, which carry
+     * every query value an element in the Pipeline accepts, as step 7 of the
+     * Process section of its specification says, while the element accepts
+     * only the query keys that specification lists. Its script is compared
+     * without the parameters, and the parameters must hold the value.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#process
      */
     public function testEvidenceAnElementDoesNotAcceptLeavesItsResultAlone(): void
     {
@@ -186,6 +194,21 @@ class ElementContractTests extends TestCase
                 if ($pipeline->getElement($dataKey)->filterEvidenceKey($key)) {
                     continue;
                 }
+                if ($dataKey === 'javascriptbuilder' && strpos($key, 'query.') === 0) {
+                    $name = substr($key, strlen('query.'));
+                    $this->assertStringContainsString(
+                        '"' . $name . '":"first+value"',
+                        self::parameters($first[$dataKey]),
+                        "$dataKey left out $key, which the Pipeline accepts"
+                    );
+                    $this->assertStringContainsString(
+                        '"' . $name . '":"second+value"',
+                        self::parameters($second[$dataKey]),
+                        "$dataKey left out $key, which the Pipeline accepts"
+                    );
+                    $first[$dataKey] = self::withoutParameters($first[$dataKey]);
+                    $second[$dataKey] = self::withoutParameters($second[$dataKey]);
+                }
                 $this->assertSame(
                     $first[$dataKey],
                     $second[$dataKey],
@@ -196,5 +219,46 @@ class ElementContractTests extends TestCase
         }
 
         $this->assertGreaterThan(0, $compared);
+    }
+
+    /**
+     * The pattern of the parameters in the JavaScript Builder's script,
+     * minified or not.
+     */
+    private const PARAMETERS = '/renderedParameters\s*=\s*function\(\)\s*\{\s*return\s*(\{.*?\})\s*;\s*\}\s*;/s';
+
+    /**
+     * The parameters of the JavaScript Builder's script in its result.
+     *
+     * @param array<string, mixed> $result
+     */
+    private static function parameters(array $result): string
+    {
+        $found = preg_match(self::PARAMETERS, (string) $result['javascript'], $matches);
+
+        return $found === 1 ? $matches[1] : '';
+    }
+
+    /**
+     * The JavaScript Builder's result with the parameters of its script
+     * taken out.
+     *
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private static function withoutParameters(array $result): array
+    {
+        $result['javascript'] = (string) preg_replace(
+            self::PARAMETERS,
+            'renderedParameters=null;',
+            (string) $result['javascript'],
+            1,
+            $count
+        );
+        if ($count !== 1) {
+            throw new \RuntimeException('No parameters in the script');
+        }
+
+        return $result;
     }
 }

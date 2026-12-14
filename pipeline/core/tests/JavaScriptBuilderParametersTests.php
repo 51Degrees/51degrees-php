@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\JavascriptBuilderElement;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\AcceptsEveryKeyElement;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -85,15 +86,18 @@ class ScriptDeviceElement extends FlowElement
 class JavaScriptBuilderParametersTests extends TestCase
 {
     /**
-     * The JavaScript Builder accepts a key that starts with query., in any
-     * letter case, and not one that only holds query. somewhere inside it.
+     * The JavaScript Builder accepts the query keys its specification
+     * lists, in any letter case, and no other key that starts with query.
+     * or holds query. somewhere inside it.
      */
-    public function testOnlyAKeyStartingWithQueryIsAccepted()
+    public function testOnlyTheListedQueryKeysAreAccepted()
     {
         $element = new JavascriptBuilderElement();
 
-        $this->assertTrue($element->filterEvidenceKey('query.anything'));
-        $this->assertTrue($element->filterEvidenceKey('Query.Anything'));
+        $this->assertTrue($element->filterEvidenceKey('query.fod-js-object-name'));
+        $this->assertTrue($element->filterEvidenceKey('Query.Fod-Js-Enable-Cookies'));
+        $this->assertFalse($element->filterEvidenceKey('query.anything'));
+        $this->assertFalse($element->filterEvidenceKey('Query.Anything'));
         $this->assertFalse($element->filterEvidenceKey('header.x-query.y'));
         $this->assertFalse($element->filterEvidenceKey('cookie.query.z'));
     }
@@ -581,17 +585,22 @@ class JavaScriptBuilderParametersTests extends TestCase
         return $matches[1];
     }
 
+    /**
+     * The script for the Evidence given. The parameters carry only the query
+     * values an element in the Pipeline accepts, so the Pipeline holds an
+     * element that accepts every key.
+     */
     private function render(
         array $evidence,
         string $endpoint = '/json',
         ?FlowElement $element = null
     ): string {
-        $builder = new PipelineBuilder([
+        $builder = (new PipelineBuilder([
             'javascriptBuilderSettings' => [
                 'endpoint' => $endpoint,
                 'minify' => false
             ]
-        ]);
+        ]))->add(new AcceptsEveryKeyElement());
         if ($element !== null) {
             $builder->add($element);
         }

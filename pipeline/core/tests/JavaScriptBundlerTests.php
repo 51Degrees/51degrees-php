@@ -27,6 +27,7 @@ use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\ListedEvidenceElement;
 use PHPUnit\Framework\TestCase;
 
 class TestEngine extends FlowElement
@@ -242,7 +243,15 @@ class JavaScriptBundlerTests extends TestCase
      */
     public function testParametersExcludeSessionIdAndSequence()
     {
-        $flowData = (new TestPipeline(false))->pipeline->createFlowData();
+        // The parameters carry only the query values an element in the
+        // Pipeline accepts, so one element accepts query.mark.
+        $flowData = (new PipelineBuilder([
+            'javascriptBuilderSettings' => ['minify' => false],
+        ]))
+            ->add(new TestEngine())
+            ->add(new ListedEvidenceElement(['query.mark']))
+            ->build()
+            ->createFlowData();
         $flowData->evidence->set('query.session-id', 'test-session');
         $flowData->evidence->set('query.sequence', 1);
         $flowData->evidence->set('query.mark', 'kept');
@@ -261,8 +270,8 @@ class JavaScriptBundlerTests extends TestCase
         $this->assertCount(1, $parameters);
         $this->assertStringNotContainsString('session-id', $parameters[0]);
         $this->assertStringNotContainsString('sequence', $parameters[0]);
-        // Every other query value is still there, or this would pass with no
-        // parameters at all.
+        // A query value an element accepts is still there, or this would
+        // pass with no parameters at all.
         $this->assertStringContainsString('kept', $parameters[0]);
     }
 

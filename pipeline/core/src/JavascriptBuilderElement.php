@@ -103,6 +103,17 @@ class JavascriptBuilderElement extends FlowElement
     private const DEFAULT_SEQUENCE = 1;
 
     /**
+     * The Evidence keys the element accepts, in lower case, as the Accepted
+     * Evidence section of its specification lists them.
+     */
+    private const ACCEPTED_EVIDENCE = [
+        'header.host',
+        'header.protocol',
+        Constants::EVIDENCE_OBJECT_NAME,
+        Constants::EVIDENCE_ENABLE_COOKIES,
+    ];
+
+    /**
      * The largest sequence the SequenceElement counts from, so that adding
      * one stays within a 32 bit signed integer.
      */
@@ -344,23 +355,24 @@ class JavascriptBuilderElement extends FlowElement
     }
 
     /**
-     * The JavaScriptBuilder captures query string evidence and
-     * headers for detecting whether the request is http or https.
+     * The JavaScriptBuilder accepts the four Evidence keys its
+     * specification names, being the host and protocol headers for the
+     * callback URL and the two query values that choose the script's object
+     * name and whether it writes cookies, and no other query key.
+     *
+     * The filter is a function rather than a list, so the Vary header of a
+     * client side response names only the headers a request carries.
+     * header.protocol is set from the request rather than sent as a header
+     * of that name.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
      */
     public function getEvidenceKeyFilter(): EvidenceKeyFilter
     {
         $filter = new EvidenceKeyFilter();
 
-        $filter->filterEvidenceKey = function ($key) {
-            if (strpos($key, 'query.') === 0) {
-                return true;
-            }
-
-            if ($key == 'header.host' || $key == 'header.protocol') {
-                return true;
-            }
-
-            return false;
+        $filter->filterEvidenceKey = static function (string $key): bool {
+            return in_array($key, self::ACCEPTED_EVIDENCE, true);
         };
 
         return $filter;
@@ -455,7 +467,7 @@ class JavascriptBuilderElement extends FlowElement
         $vars['_sequence'] = $sequence === null
             ? self::DEFAULT_SEQUENCE : self::getSequence($sequence->get('sequence'));
 
-        $enableCookies = $flowData->evidence->get('query.fod-js-enable-cookies');
+        $enableCookies = $flowData->evidence->get(Constants::EVIDENCE_ENABLE_COOKIES);
         if ($enableCookies !== null) {
             $vars['_enableCookies'] = strtolower($enableCookies) === 'true';
         }

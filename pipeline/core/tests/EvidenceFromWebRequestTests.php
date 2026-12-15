@@ -28,6 +28,7 @@ namespace fiftyone\pipeline\core\tests;
 use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\AcceptsEveryKeyElement;
 use fiftyone\pipeline\core\tests\classes\ExampleFlowElement2;
 use PHPUnit\Framework\TestCase;
 
@@ -253,7 +254,9 @@ class EvidenceFromWebRequestTests extends TestCase
 
     /**
      * Evidence read from a request described by $server, with $body as the
-     * text of the request body.
+     * text of the request body. get() answers only the keys an element
+     * accepts, so the Pipeline holds an element that accepts every key, as
+     * an element reading these names would accept them.
      *
      * @param array<string, string> $server
      */
@@ -261,6 +264,7 @@ class EvidenceFromWebRequestTests extends TestCase
     {
         $pipeline = (new PipelineBuilder())
             ->add(new ExampleFlowElement2())
+            ->add(new AcceptsEveryKeyElement())
             ->build();
         $flowData = $pipeline->createFlowData();
         $evidence = new EvidenceWithBody($flowData, $body);

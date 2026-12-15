@@ -134,6 +134,17 @@ class HumanConfidenceRedeemTests extends TestCase
     }
 
     /**
+     * An evidencekeys answer that lists query.transaction beside the usual
+     * keys, as the cloud service's list does, so that a query.transaction
+     * is a key the Pipeline accepts.
+     */
+    private static function listingTheTransaction(): callable
+    {
+        return static fn (): string =>
+            '["header.user-agent", "query.humanconfidence", "query.transaction"]';
+    }
+
+    /**
      * A pipeline of a Cloud Request Engine and the derived cloud engine,
      * whose JSON call is answered by the function given.
      *
@@ -950,9 +961,9 @@ class HumanConfidenceRedeemTests extends TestCase
                 $flowData = $this->process($pipeline, [
                     'query.humanconfidence' => $sealed,
                     'header.transaction' => 'TRANSACTION-ONE',
-                    'cookie.transaction' => 'TRANSACTION-TWO',
+                    'server.transaction' => 'TRANSACTION-TWO',
                     'header.humanconfidence' => $sealed,
-                    'cookie.humanconfidence' => $sealed,
+                    'server.humanconfidence' => $sealed,
                 ], $page->pageId());
             } finally {
                 restore_error_handler();
@@ -1175,7 +1186,12 @@ PHP
      */
     public function testAnEmptyHumanConfidenceUnderAnotherKeyChangesNothing(): void
     {
-        $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']));
+        $pipeline = $this->pipeline(
+            self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']),
+            [],
+            null,
+            self::listingTheTransaction()
+        );
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', 'agent');
         $flowData->evidence->set('cookie.humanconfidence', '');
@@ -1257,6 +1273,33 @@ PHP
         foreach ($notBlank as $case => $value) {
             $this->assertFalse(SealedHumanConfidence::isBlank($value), $case);
         }
+    }
+
+    /**
+     * Where no element in the Pipeline accepts query.humanconfidence, the
+     * call carries neither the sealed result nor a transaction, the page's
+     * transaction stays kept, and the sealed result reads Medium as not
+     * sent.
+     */
+    public function testWhereNoElementAcceptsTheSealedResultTheTransactionStaysKept(): void
+    {
+        $pipeline = $this->pipeline(
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
+            [],
+            null,
+            static fn (): string => '["header.user-agent"]'
+        );
+        $page = $this->newPage();
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertCount(1, $this->calls);
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
+        $this->assertArrayNotHasKey('transaction', $this->calls[0]);
+        $this->assertFalse($flowData->get(Constants::DATA_KEY)->sealedResultSent());
+        $this->assertSame(['Medium', self::NOTHING_REDEEMS], self::read($flowData));
+        $this->assertSame(
+            self::transactionOf($page),
+            HumanConfidenceTransactionsTests::take($this->transactions, $page->pageId())
+        );
     }
 
     /**
@@ -1419,7 +1462,7 @@ PHP
             $flowData = $pipeline->createFlowData();
             $flowData->evidence->set('header.user-agent', 'agent');
             $flowData->evidence->set('header.humanconfidence', $sealed);
-            $flowData->evidence->set('cookie.x-copy', 'from a cookie');
+            $flowData->evidence->set('server.x-copy', 'from the server');
             $flowData->evidence->set('header.x-copy', $sealed);
             $flowData->process();
         } finally {
@@ -1468,7 +1511,7 @@ PHP
         try {
             $flowData = $pipeline->createFlowData();
             $flowData->evidence->set('header.user-agent', 'agent');
-            $flowData->evidence->set('cookie.x-key', 'from a cookie ' . self::LICENSE);
+            $flowData->evidence->set('server.x-key', 'from the server ' . self::LICENSE);
             $flowData->evidence->set('header.x-key', self::LICENSE);
             $flowData->process();
         } finally {
@@ -1485,7 +1528,7 @@ PHP
         $pipeline = $this->pipeline(self::answer([
             'humanconfidence' => 'Low',
             'humanconfidencesource' => 'Passive',
-        ]));
+        ]), [], null, self::listingTheTransaction());
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', 'agent');
         $flowData->evidence->set('query.humanconfidence', '');

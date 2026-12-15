@@ -478,8 +478,10 @@ class CloudRequestEngine extends Engine
      * request's page id, which goes in as transaction. Where no transaction
      * is kept for the page, as when the request has no page id, an unknown
      * one, or one whose transaction was taken or has expired, the sealed
-     * result is left out and reads Medium. A call that holds the sealed
-     * result names derived.HumanConfidence and
+     * result is left out and reads Medium. Where no element in the Pipeline
+     * accepts query.humanconfidence, the sealed result is not in the fields,
+     * so the transaction stays kept and nothing redeems the sealed result.
+     * A call that holds the sealed result names derived.HumanConfidence and
      * derived.HumanConfidenceSource.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
@@ -495,9 +497,21 @@ class CloudRequestEngine extends Engine
         ?string &$transaction
     ): ?string {
         $transaction = null;
-        // The kept transaction is taken only where it is sent, so a request
-        // without a License Key leaves it for the page.
-        if ($this->licenseKey !== '') {
+        // The kept transaction is taken only where it is sent with the
+        // sealed result, so a request without a License Key, or one whose
+        // sealed result no element in the Pipeline accepts, leaves it for
+        // the page.
+        $sealedResult = SealedHumanConfidence::in($flowData);
+        $sealedResultInFields = false;
+        foreach ($fields as $name => $value) {
+            if (
+                strcasecmp((string) $name, SealedHumanConfidence::FIELD) === 0 &&
+                (string) $value === $sealedResult
+            ) {
+                $sealedResultInFields = true;
+            }
+        }
+        if ($this->licenseKey !== '' && $sealedResultInFields) {
             $transaction = $this->takeTransaction(SealedHumanConfidence::pageIn($flowData));
         }
         foreach (array_keys($fields) as $name) {
@@ -512,6 +526,9 @@ class CloudRequestEngine extends Engine
         }
         if ($this->licenseKey === '') {
             return SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY;
+        }
+        if (!$sealedResultInFields) {
+            return SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS;
         }
         if ($transaction === null) {
             return SealedHumanConfidence::MESSAGE_NO_TRANSACTION;
@@ -839,8 +856,10 @@ class CloudRequestEngine extends Engine
      * an earlier one, and a replacement by a key other than a query key
      * is raised as a warning.
      *
-     * Every Evidence value goes in, including a value no element in the
-     * Pipeline accepts, because what the cloud service uses changes over
+     * Only the Evidence that usageSharingMayShare allows goes in, being
+     * the Evidence that usage sharing shares or that an element in the
+     * Pipeline accepts. A header or a 51D_ cookie goes in whether or not the
+     * cloud service lists it, because what the service uses changes over
      * time. The reserved names, and any value under the web request view's
      * key, are left out by addQueryData. The view itself is never in the
      * Evidence values.
@@ -851,7 +870,12 @@ class CloudRequestEngine extends Engine
     {
         $queryData = [];
 
-        $evidence = $flowData->evidence->getAllIncludingUnaccepted();
+        $evidence = [];
+        foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
+            if (self::usageSharingMayShare($flowData, (string) $key)) {
+                $evidence[$key] = $value;
+            }
+        }
 
         // Add the other evidence lowest precedence first.
         $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_OTHER));
@@ -862,6 +886,74 @@ class CloudRequestEngine extends Engine
 
         // Add query evidence.
         return $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_QUERY_PREFIX));
+    }
+
+    /**
+     * Whether the request may carry the Evidence under $key, which it may
+     * where usage sharing could share it, whatever the Usage Sharing
+     * Element's configuration and whether or not the Pipeline has one, or
+     * where an element in the Pipeline accepts it. Keys are compared
+     * without regard to letter case.
+     *
+     * - A header may go, apart from Constants::COOKIE_HEADER_KEY, which
+     *   never goes as the whole key or after a dot.
+     * - A cookie may go where its name starts with 51D_.
+     * - A query value may go where its name starts with 51D_ or an element
+     *   in the Pipeline accepts it.
+     * - The names in Constants::NEVER_SHARED_EVIDENCE_NAMES never go.
+     * - The names in Constants::ACCEPTED_ONLY_EVIDENCE_NAMES go only where
+     *   an element in the Pipeline accepts the key.
+     * - Evidence under any other prefix may go.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
+     */
+    private static function usageSharingMayShare(FlowData $flowData, string $key): bool
+    {
+        $lower = strtolower($key);
+        if (self::isNamed($lower, Constants::COOKIE_HEADER_KEY)) {
+            return false;
+        }
+        foreach (Constants::NEVER_SHARED_EVIDENCE_NAMES as $name) {
+            if (self::isNamed($lower, $name)) {
+                return false;
+            }
+        }
+        foreach (Constants::ACCEPTED_ONLY_EVIDENCE_NAMES as $name) {
+            if (
+                self::isNamed($lower, $name) &&
+                !$flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey($key)
+            ) {
+                return false;
+            }
+        }
+
+        $parts = explode(Constants::EVIDENCE_SEPERATOR, $lower, 2);
+        if (count($parts) !== 2) {
+            return true;
+        }
+        [$prefix, $name] = $parts;
+        $named51D = strncmp($name, Constants::ANSWER_NAME_START, strlen(Constants::ANSWER_NAME_START)) === 0;
+        if ($prefix === Constants::EVIDENCE_COOKIE_PREFIX) {
+            return $named51D;
+        }
+        if ($prefix === Constants::EVIDENCE_QUERY_PREFIX) {
+            // The Engine is an element of the Pipeline, so a key the cloud
+            // service lists is accepted here too.
+            return $named51D ||
+                $flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey($key);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a lower case Evidence key is the name given, as the whole key
+     * or after a dot.
+     */
+    private static function isNamed(string $lower, string $name): bool
+    {
+        return $lower === $name ||
+            substr($lower, -strlen($name) - 1) === Constants::EVIDENCE_SEPERATOR . $name;
     }
 
     /**

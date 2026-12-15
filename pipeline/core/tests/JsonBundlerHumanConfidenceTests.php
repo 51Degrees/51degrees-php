@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\core\tests;
 
 use fiftyone\pipeline\core\AspectPropertyValue;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\PipelineBuilder;
@@ -47,6 +48,17 @@ class HumanConfidenceEchoElement extends FlowElement
         'Listed' => ['type' => 'array'],
         'Own' => ['type' => 'string'],
     ];
+
+    /**
+     * The element accepts the two Evidence values it reads.
+     */
+    public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter([
+            'query.humanconfidence',
+            'query.humanconfidencepage',
+        ]);
+    }
 
     public function processInternal($flowData): void
     {

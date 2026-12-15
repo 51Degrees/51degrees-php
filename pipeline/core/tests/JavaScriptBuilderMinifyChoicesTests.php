@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\core\tests;
 
 use fiftyone\pipeline\core\AspectPropertyValue;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\JavascriptBuilderElement;
@@ -50,6 +51,18 @@ class MinifyChoicesDeviceElement extends FlowElement
         'fetch' => ['type' => 'bool'],
         'text' => ['type' => 'string'],
     ];
+
+    /**
+     * The element accepts the three Evidence values it reads.
+     */
+    public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter([
+            'query.t-promise',
+            'query.t-fetch',
+            'query.t-text',
+        ]);
+    }
 
     public function processInternal($flowData): void
     {

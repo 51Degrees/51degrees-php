@@ -895,7 +895,8 @@ class CloudRequestEngine extends Engine
      * where an element in the Pipeline accepts it. Keys are compared
      * without regard to letter case.
      *
-     * - A header may go, apart from Constants::COOKIE_HEADER_KEY.
+     * - A header may go, apart from Constants::COOKIE_HEADER_KEY, which
+     *   never goes as the whole key or after a dot.
      * - A cookie may go where its name starts with 51D_.
      * - A query value may go where its name starts with 51D_ or an element
      *   in the Pipeline accepts it.
@@ -909,7 +910,7 @@ class CloudRequestEngine extends Engine
     private static function usageSharingMayShare(FlowData $flowData, string $key): bool
     {
         $lower = strtolower($key);
-        if ($lower === Constants::COOKIE_HEADER_KEY) {
+        if (self::isNamed($lower, Constants::COOKIE_HEADER_KEY)) {
             return false;
         }
         foreach (Constants::NEVER_SHARED_EVIDENCE_NAMES as $name) {

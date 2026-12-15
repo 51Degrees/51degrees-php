@@ -222,8 +222,9 @@ class Constants
         'id.email', 'id.salt',
     ];
 
-    // The header key that usage sharing never shares. Cookies are shared
-    // one at a time, under the cookie prefix, where their names allow.
+    // The header key that usage sharing never shares, matched as the whole
+    // key or after a dot. Cookies are shared one at a time, under the
+    // cookie prefix, where their names allow.
     public const COOKIE_HEADER_KEY = 'header.cookie';
 
     // Evidence names, under any prefix, that belong to one visitor. A

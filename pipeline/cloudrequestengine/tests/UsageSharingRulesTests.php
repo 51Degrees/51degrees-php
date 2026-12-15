@@ -68,16 +68,23 @@ class UsageSharingRulesTests extends TestCase
     private array $requests = [];
 
     /**
-     * header.cookie is never in the request, in any letter case.
+     * header.cookie is never in the request, as the whole key or after a
+     * dot, in any letter case.
      */
     public function testHeaderCookieIsNeverShared(): void
     {
-        foreach (['header.cookie', 'Header.Cookie'] as $key) {
+        $sent = [];
+        foreach (['header.cookie', 'Header.Cookie', 'server.header.cookie', 'Other.Header.Cookie'] as $key) {
             $fields = $this->sentFields([$key => 'field=value; 51D_field=value']);
 
             $this->assertArrayNotHasKey('cookie', $fields, $key);
             $this->assertArrayNotHasKey('Cookie', $fields, $key);
+            if (in_array('field=value; 51D_field=value', $fields, true)) {
+                $sent[] = $key;
+            }
         }
+
+        $this->assertSame([], $sent, 'Sent though usage sharing never shares it');
     }
 
     /**

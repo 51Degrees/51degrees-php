@@ -214,6 +214,14 @@ class Constants
         'request-query', 'request-path',
     ];
 
+    // Evidence names sent only where an element in the Pipeline accepts the
+    // key, matched as the whole key or after a dot. The cloud service needs
+    // them to create a 51Did from a hashed email. See
+    // CloudRequestEngine::usageSharingMayShare().
+    public const ACCEPTED_ONLY_EVIDENCE_NAMES = [
+        'id.email', 'id.salt',
+    ];
+
     // The header key that usage sharing never shares. Cookies are shared
     // one at a time, under the cookie prefix, where their names allow.
     public const COOKIE_HEADER_KEY = 'header.cookie';

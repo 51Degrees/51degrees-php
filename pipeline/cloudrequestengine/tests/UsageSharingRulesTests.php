@@ -41,7 +41,8 @@ use PHPUnit\Framework\TestCase;
  * Usage Sharing Element.
  *
  * Each test builds a pipeline of the Engine and one element that accepts
- * query.accepted-elsewhere alone. The Engine's own filter is the list the
+ * query.accepted-elsewhere, and in one test the id.email and id.salt keys
+ * that test names. The Engine's own filter is the list the
  * cloud service's evidencekeys answer gives, which names query.User-Agent
  * and query.id.email alone, so every other query key is one no element
  * accepts unless its name starts with 51D_.
@@ -134,23 +135,51 @@ class UsageSharingRulesTests extends TestCase
     }
 
     /**
-     * id.email and id.salt follow the rule for their prefix: as query
-     * values they go in where an element accepts them, and as headers they
-     * go in as every header but header.cookie does.
+     * id.email and id.salt, as the whole key or after a dot, are not in the
+     * request where no element in the Pipeline accepts the key, whatever
+     * the prefix and in any letter case.
      */
-    public function testIdEmailAndIdSaltGoWhereTheirPrefixAllows(): void
+    public function testIdEmailAndIdSaltAreLeftOutWhereNoElementAcceptsThem(): void
     {
-        $fields = $this->sentFields([
-            'query.id.email' => 'value',
-            'query.id.salt' => 'value',
-        ]);
+        $sent = [];
+        foreach ([
+            'id.email',
+            'ID.Salt',
+            'header.id.email',
+            'Header.ID.Salt',
+            'server.id.email',
+            'query.id.salt',
+        ] as $key) {
+            $fields = $this->sentFields([$key => 'value', 'query.User-Agent' => 'iPhone']);
 
-        $this->assertSame('value', $fields['id.email'] ?? null);
-        $this->assertArrayNotHasKey('id.salt', $fields);
+            $this->assertSame('iPhone', $fields['User-Agent'] ?? null, $key);
+            if (in_array('value', $fields, true)) {
+                $sent[] = $key;
+            }
+        }
 
-        $fields = $this->sentFields(['header.id.salt' => 'value']);
+        $this->assertSame([], $sent, 'Sent with no element accepting them');
+    }
 
-        $this->assertSame('value', $fields['id.salt'] ?? null);
+    /**
+     * id.email and id.salt, as the whole key or after a dot, are in the
+     * request where an element in the Pipeline accepts the key, in any
+     * letter case. The cloud service lists query.id.email, and the other
+     * element accepts the rest.
+     */
+    public function testIdEmailAndIdSaltGoWhereAnElementAcceptsThem(): void
+    {
+        $accepted = [self::acceptedElsewhere, 'header.id.salt', 'server.id.email', 'id.salt'];
+        foreach ([
+            'Query.ID.Email' => 'ID.Email',
+            'header.id.salt' => 'id.salt',
+            'Server.ID.Email' => 'ID.Email',
+            'ID.Salt' => 'Salt',
+        ] as $key => $field) {
+            $fields = $this->sentFields([$key => 'value'], $accepted);
+
+            $this->assertSame('value', $fields[$field] ?? null, $key);
+        }
     }
 
     /**
@@ -206,9 +235,12 @@ class UsageSharingRulesTests extends TestCase
     }
 
     /**
-     * The Engine and an element that accepts query.accepted-elsewhere alone.
+     * The Engine and an element that accepts the keys given, which are
+     * query.accepted-elsewhere alone unless a test names more.
+     *
+     * @param array<string> $accepted
      */
-    private function pipeline(): Pipeline
+    private function pipeline(array $accepted = [self::acceptedElsewhere]): Pipeline
     {
         $engine = new CloudRequestEngine([
             'httpClient' => $this->recordingClient(),
@@ -217,12 +249,18 @@ class UsageSharingRulesTests extends TestCase
 
         return (new PipelineBuilder())
             ->add($engine)
-            ->add(new class () extends FlowElement {
+            ->add(new class ($accepted) extends FlowElement {
                 public string $dataKey = 'accepts-one-query-key';
+
+                /** @param array<string> $accepted */
+                public function __construct(private array $accepted)
+                {
+                    parent::__construct();
+                }
 
                 public function getEvidenceKeyFilter(): EvidenceKeyFilter
                 {
-                    return new BasicListEvidenceKeyFilter([UsageSharingRulesTests::acceptedElsewhere]);
+                    return new BasicListEvidenceKeyFilter($this->accepted);
                 }
             })
             ->build();
@@ -234,11 +272,12 @@ class UsageSharingRulesTests extends TestCase
      * every request removed.
      *
      * @param array<string, int|string> $evidence
+     * @param array<string> $accepted The keys the other element accepts
      * @return array<string, string>
      */
-    private function sentFields(array $evidence): array
+    private function sentFields(array $evidence, array $accepted = [self::acceptedElsewhere]): array
     {
-        $data = $this->pipeline()->createFlowData();
+        $data = $this->pipeline($accepted)->createFlowData();
         foreach ($evidence as $key => $value) {
             $data->evidence->set($key, $value);
         }

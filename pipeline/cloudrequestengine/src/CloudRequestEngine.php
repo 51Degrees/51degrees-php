@@ -887,6 +887,8 @@ class CloudRequestEngine extends Engine
      *   the call. The Engine's rules for humanconfidence then decide
      *   whether it goes.
      * - The names in Constants::NEVER_SHARED_EVIDENCE_NAMES never go.
+     * - The names in Constants::ACCEPTED_ONLY_EVIDENCE_NAMES go only where
+     *   an element in the Pipeline accepts the key.
      * - Evidence under any other prefix may go.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
@@ -898,9 +900,14 @@ class CloudRequestEngine extends Engine
             return false;
         }
         foreach (Constants::NEVER_SHARED_EVIDENCE_NAMES as $name) {
+            if (self::isNamed($lower, $name)) {
+                return false;
+            }
+        }
+        foreach (Constants::ACCEPTED_ONLY_EVIDENCE_NAMES as $name) {
             if (
-                $lower === $name ||
-                substr($lower, -strlen($name) - 1) === Constants::EVIDENCE_SEPERATOR . $name
+                self::isNamed($lower, $name) &&
+                !$flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey($key)
             ) {
                 return false;
             }
@@ -924,6 +931,16 @@ class CloudRequestEngine extends Engine
         }
 
         return true;
+    }
+
+    /**
+     * Whether a lower case Evidence key is the name given, as the whole key
+     * or after a dot.
+     */
+    private static function isNamed(string $lower, string $name): bool
+    {
+        return $lower === $name ||
+            substr($lower, -strlen($name) - 1) === Constants::EVIDENCE_SEPERATOR . $name;
     }
 
     /**

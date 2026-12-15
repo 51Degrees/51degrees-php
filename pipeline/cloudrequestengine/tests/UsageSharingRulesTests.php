@@ -259,10 +259,14 @@ class UsageSharingRulesTests extends TestCase
             ->add(new class ($accepted) extends FlowElement {
                 public string $dataKey = 'accepts-one-query-key';
 
+                /** @var array<string> */
+                private array $accepted;
+
                 /** @param array<string> $accepted */
-                public function __construct(private array $accepted)
+                public function __construct(array $accepted)
                 {
                     parent::__construct();
+                    $this->accepted = $accepted;
                 }
 
                 public function getEvidenceKeyFilter(): EvidenceKeyFilter

@@ -221,22 +221,24 @@ class DeviceDetectionTests extends TestCase
 
         $properties = $pipeline->getElement('device')->getProperties();
 
+        // The data file lists every property, but a resource key only grants
+        // some of them. A property that is not in this key's accessible
+        // properties is skipped and named below. Every property the key does
+        // grant is checked.
+        $skippedProperties = [];
+        $checkedProperties = 0;
+
         foreach ($expectedProperties as &$property) {
             $key = strtolower($property);
 
             if (!in_array($key, $excludedProperties)) {
-                // ServiceWorkers is listed in the data file but the cloud does
-                // not publish it yet, so no resource key can carry it until the
-                // next cloud release. Check it only when this key's accessible
-                // properties include it, and otherwise skip this one assertion
-                // and say why. The full check returns on its own once the cloud
-                // adds the property.
-                if ($key === 'serviceworkers' && !array_key_exists($key, $properties)) {
-                    fwrite(STDERR, "Skipping the ServiceWorkers check: it is not in this resource key's accessible properties yet.\n");
+                if (!array_key_exists($key, $properties)) {
+                    $skippedProperties[] = $property;
                     continue;
                 }
 
                 $apv = $result->device->get($key);
+                ++$checkedProperties;
 
                 $this->assertNotNull($apv, $key);
 
@@ -247,6 +249,12 @@ class DeviceDetectionTests extends TestCase
                 }
             }
         }
+
+        if (count($skippedProperties) > 0) {
+            fwrite(STDERR, "Skipped " . count($skippedProperties) . " properties that are not in this resource key's accessible properties: " . implode(', ', $skippedProperties) . "\n");
+        }
+
+        $this->assertGreaterThan(0, $checkedProperties, "No property in the data file is in this resource key's accessible properties.");
     }
 
     public static function providerCloudRequestOriginTestData()

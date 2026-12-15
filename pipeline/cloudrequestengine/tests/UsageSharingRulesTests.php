@@ -42,10 +42,10 @@ use PHPUnit\Framework\TestCase;
  *
  * Each test builds a pipeline of the Engine and one element that accepts
  * query.accepted-elsewhere, and in one test the id.email and id.salt keys
- * that test names. The Engine's own filter is the list the
- * cloud service's evidencekeys answer gives, which names query.User-Agent
- * and query.id.email alone, so every other query key is one no element
- * accepts unless its name starts with 51D_.
+ * that test names. The Engine's own filter is the list the cloud service's
+ * evidencekeys answer gives, which names query.User-Agent, query.id.email,
+ * and query.humanconfidence alone, so every other query key is one no
+ * element accepts unless its name starts with 51D_.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/usage-sharing-element.md#shared-evidence
@@ -57,7 +57,7 @@ class UsageSharingRulesTests extends TestCase
     /**
      * The keys the cloud service's evidencekeys answer lists.
      */
-    public const listedKeys = ['query.User-Agent', 'query.id.email'];
+    public const listedKeys = ['query.User-Agent', 'query.id.email', 'query.humanconfidence'];
 
     /**
      * The one key the other element in the pipeline accepts.

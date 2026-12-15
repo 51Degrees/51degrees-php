@@ -478,8 +478,10 @@ class CloudRequestEngine extends Engine
      * request's page id, which goes in as transaction. Where no transaction
      * is kept for the page, as when the request has no page id, an unknown
      * one, or one whose transaction was taken or has expired, the sealed
-     * result is left out and reads Medium. A call that holds the sealed
-     * result names derived.HumanConfidence and
+     * result is left out and reads Medium. Where no element in the Pipeline
+     * accepts query.humanconfidence, the sealed result is not in the fields,
+     * so the transaction stays kept and nothing redeems the sealed result.
+     * A call that holds the sealed result names derived.HumanConfidence and
      * derived.HumanConfidenceSource.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
@@ -495,9 +497,21 @@ class CloudRequestEngine extends Engine
         ?string &$transaction
     ): ?string {
         $transaction = null;
-        // The kept transaction is taken only where it is sent, so a request
-        // without a License Key leaves it for the page.
-        if ($this->licenseKey !== '') {
+        // The kept transaction is taken only where it is sent with the
+        // sealed result, so a request without a License Key, or one whose
+        // sealed result no element in the Pipeline accepts, leaves it for
+        // the page.
+        $sealedResult = SealedHumanConfidence::in($flowData);
+        $sealedResultInFields = false;
+        foreach ($fields as $name => $value) {
+            if (
+                strcasecmp((string) $name, SealedHumanConfidence::FIELD) === 0 &&
+                (string) $value === $sealedResult
+            ) {
+                $sealedResultInFields = true;
+            }
+        }
+        if ($this->licenseKey !== '' && $sealedResultInFields) {
             $transaction = $this->takeTransaction(SealedHumanConfidence::pageIn($flowData));
         }
         foreach (array_keys($fields) as $name) {
@@ -512,6 +526,9 @@ class CloudRequestEngine extends Engine
         }
         if ($this->licenseKey === '') {
             return SealedHumanConfidence::MESSAGE_NO_LICENSE_KEY;
+        }
+        if (!$sealedResultInFields) {
+            return SealedHumanConfidence::MESSAGE_NOTHING_REDEEMS;
         }
         if ($transaction === null) {
             return SealedHumanConfidence::MESSAGE_NO_TRANSACTION;
@@ -881,11 +898,7 @@ class CloudRequestEngine extends Engine
      * - A header may go, apart from Constants::COOKIE_HEADER_KEY.
      * - A cookie may go where its name starts with 51D_.
      * - A query value may go where its name starts with 51D_ or an element
-     *   in the Pipeline accepts it. query.humanconfidence may go too,
-     *   because the Engine redeems it itself and the Redeeming through the
-     *   JSON call section of the human confidence specification puts it in
-     *   the call. The Engine's rules for humanconfidence then decide
-     *   whether it goes.
+     *   in the Pipeline accepts it.
      * - The names in Constants::NEVER_SHARED_EVIDENCE_NAMES never go.
      * - The names in Constants::ACCEPTED_ONLY_EVIDENCE_NAMES go only where
      *   an element in the Pipeline accepts the key.
@@ -926,7 +939,6 @@ class CloudRequestEngine extends Engine
             // The Engine is an element of the Pipeline, so a key the cloud
             // service lists is accepted here too.
             return $named51D ||
-                $name === SealedHumanConfidence::FIELD ||
                 $flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey($key);
         }
 

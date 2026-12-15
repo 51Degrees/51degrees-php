@@ -1276,6 +1276,33 @@ PHP
     }
 
     /**
+     * Where no element in the Pipeline accepts query.humanconfidence, the
+     * call carries neither the sealed result nor a transaction, the page's
+     * transaction stays kept, and the sealed result reads Medium as not
+     * sent.
+     */
+    public function testWhereNoElementAcceptsTheSealedResultTheTransactionStaysKept(): void
+    {
+        $pipeline = $this->pipeline(
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
+            [],
+            null,
+            static fn (): string => '["header.user-agent"]'
+        );
+        $page = $this->newPage();
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertCount(1, $this->calls);
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
+        $this->assertArrayNotHasKey('transaction', $this->calls[0]);
+        $this->assertFalse($flowData->get(Constants::DATA_KEY)->sealedResultSent());
+        $this->assertSame(['Medium', self::NOTHING_REDEEMS], self::read($flowData));
+        $this->assertSame(
+            self::transactionOf($page),
+            HumanConfidenceTransactionsTests::take($this->transactions, $page->pageId())
+        );
+    }
+
+    /**
      * A real sealed result is sent with the page's transaction, which is
      * then no longer kept, and gives the redeemed Value and source.
      */

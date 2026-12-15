@@ -368,7 +368,7 @@ class ServerRoutePassThroughTests extends TestCase
                         '{"Name": "IsMobile", "Type": "Boolean"}]}}}';
                 }
                 if (strpos($lower, 'evidencekeys') !== false) {
-                    return '["query.User-Agent","header.user-agent"]';
+                    return '["query.User-Agent","header.user-agent","query.humanconfidence"]';
                 }
 
                 return '{"device":{"ismobile":true}}';

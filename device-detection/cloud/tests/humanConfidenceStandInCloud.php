@@ -93,7 +93,7 @@ if (($_POST['license'] ?? null) === STAND_IN_REFUSED_LICENSE) {
 }
 
 if ($path === '/api/v4/evidencekeys') {
-    echo json_encode(['header.user-agent', 'query.client-ip']);
+    echo json_encode(['header.user-agent', 'query.client-ip', 'query.humanconfidence']);
 
     return;
 }

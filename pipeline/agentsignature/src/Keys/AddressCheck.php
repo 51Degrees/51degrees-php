@@ -105,7 +105,27 @@ final class AddressCheck
             return !self::isPrivateAddress($host);
         }
 
-        return true;
+        return !self::isOtherAddressForm($host);
+    }
+
+    /**
+     * Whether a host that is not an IP address in its usual form could still
+     * be read as one when the connection is made, so cannot be checked. An
+     * IPv4 address can be written with fewer than four parts, as one number,
+     * or with parts in hexadecimal or octal, as 127.1, 2130706433 or
+     * 0x7f.0.0.1, and a name never ends in a label of digits alone. A zone
+     * after a percent sign, as in fe80::1%eth0, names an interface, and a
+     * percent sign has no place in a host name.
+     */
+    private static function isOtherAddressForm(string $host): bool
+    {
+        if (strpos($host, '%') !== false) {
+            return true;
+        }
+        $labels = explode('.', rtrim($host, '.'));
+        $last = strtolower((string) end($labels));
+
+        return ($last !== '' && ctype_digit($last)) || strncmp($last, '0x', 2) === 0;
     }
 
     private static function isPrivateAddress(string $address): bool

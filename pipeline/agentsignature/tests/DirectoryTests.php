@@ -281,7 +281,14 @@ class DirectoryTests extends TestCase
             'IPv6 loopback' => ['https://[::1]/keys', false],
             'IPv6 unique local' => ['https://[fd00::1]/keys', false],
             'IPv4 mapped' => ['https://[::ffff:10.0.0.1]/keys', false],
-            'a public address' => ['https://8.8.8.8/keys', true],
+            'a public address' => ['https://203.0.113.1/keys', true],
+            'IPv4 in two parts' => ['https://127.1/keys', false],
+            'IPv4 as one number' => ['https://2130706433/keys', false],
+            'IPv4 in hexadecimal' => ['https://0x7f.0.0.1/keys', false],
+            'an octet in hexadecimal' => ['https://10.0.0.0x1/keys', false],
+            'IPv6 with a zone' => ['https://[fe80::1%25eth0]/keys', false],
+            'a percent sign in a name' => ['https://agent%2Eexample/keys', false],
+            'a name ending in digits and letters' => ['https://agent.example1/keys', true],
         ];
     }
 

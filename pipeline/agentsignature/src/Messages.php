@@ -48,6 +48,7 @@ final class Messages
     public const LOG_IS_CRAWLER_POSITION = 'The agent signature element sets IsCrawler in the device detection data, so it has to come after device detection. In this Pipeline device detection comes after it, so a signed request keeps the IsCrawler value device detection gives it.';
     public const LOG_DIRECTORY_FETCH_FAILED = "The key directory at '%s' could not be read because %s. The request reports the Unverified status, which is not evidence against the agent.";
     public const LOG_DIRECTORY_PENDING = "The key directory at '%s' had not been fetched after %dms, so this request reports the Timeout status. The next request from this agent that uses this element carries the fetch on, and starts it again once its time limit has passed.";
+    public const LOG_FETCH_LIMIT = "The key directory at '%s' was not fetched, because this element already holds %d fetches unfinished, so this request reports the Timeout status.";
     public const LOG_CARD_FETCH_FAILED = "The agent card at '%s' could not be read because %s. The signature status is unaffected.";
     public const LOG_REGISTRY_FETCH_FAILED = "The agent card registry at '%s' could not be read because %s. The signature status is unaffected.";
     public const LOG_REGISTRY_IGNORED = "The agent card registry at '%s' is ignored. The element reads a registry only at an HTTPS address that carries no user information and is not written as a private address. The signature status is unaffected.";

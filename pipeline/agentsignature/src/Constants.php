@@ -138,9 +138,8 @@ final class Constants
     public const MAX_UNIX_SECONDS = 253402300799;
 
     // The most key directory fetches an element holds unfinished, each with
-    // its connection open, so requests naming many slow agents cannot use
-    // up a worker's connections. A request that would start one more
-    // reports Timeout.
+    // its connection open. A request that would start one more reports
+    // Timeout.
     public const MAX_UNFINISHED_FETCHES = 20;
 
     // A key time above this is in milliseconds, not seconds.

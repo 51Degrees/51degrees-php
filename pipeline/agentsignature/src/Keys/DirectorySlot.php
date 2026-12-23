@@ -45,17 +45,16 @@ final class DirectorySlot
     private ?DirectoryEntry $lastSuccess = null;
     /** @var null|callable(): ?DirectoryEntry reads the shared cache */
     private $load;
-    /** @var null|callable(DirectoryEntry): void writes the shared cache */
-    private $save;
-    /** The fetch whose result was last written to the shared cache. */
-    private ?PendingFetch $saved = null;
+    /** The entry last read from the shared cache, used while it is fresh. */
+    private ?DirectoryEntry $held = null;
+    /** When the entry the shared cache holds for this address was fetched. */
+    public ?float $sharedFetchedAt = null;
 
     /**
      * @param callable(): ?PendingFetch $loader starts a fetch, or gives null
      *   where no more fetches may start
      * @param callable(): float $clock
      * @param null|callable(): ?DirectoryEntry $load reads the shared cache
-     * @param null|callable(DirectoryEntry): void $save writes it
      */
     public function __construct(
         callable $loader,
@@ -63,8 +62,7 @@ final class DirectorySlot
         float $lifetime,
         float $negativeLifetime,
         int $waitBudgetMs,
-        ?callable $load = null,
-        ?callable $save = null
+        ?callable $load = null
     ) {
         $this->loader = $loader;
         $this->clock = $clock;
@@ -72,23 +70,27 @@ final class DirectorySlot
         $this->negativeLifetime = $negativeLifetime;
         $this->waitBudgetMs = $waitBudgetMs;
         $this->load = $load;
-        $this->save = $save;
     }
 
     /**
-     * The directory, or null where the fetch had not finished in the wait
-     * budget.
+     * The directory, or null where no fetch had finished in the wait budget
+     * and no directory fetched earlier may answer.
      */
     public function resolve(): ?DirectoryEntry
     {
         if ($this->current === null) {
-            // Where this element has fetched nothing yet, a result another
-            // element kept in the shared cache answers while it is fresh.
+            // Where this element has fetched nothing yet, a directory kept
+            // in the shared cache answers while it is fresh.
+            if ($this->held !== null && $this->isFresh($this->held)) {
+                return $this->held;
+            }
             $stored = $this->load === null ? null : ($this->load)();
             if ($stored !== null) {
+                $this->sharedFetchedAt = $stored->fetchedAt;
                 $this->remember($stored);
+                $this->held = $stored;
                 if ($this->isFresh($stored)) {
-                    return $this->answer($stored);
+                    return $stored;
                 }
             }
             $this->current = ($this->loader)();
@@ -100,46 +102,48 @@ final class DirectorySlot
         }
         $current = $this->current;
         if ($current === null) {
-            return $this->stillUsable($this->lastSuccess) ? $this->lastSuccess : null;
+            return $this->fallBack();
         }
-        // A fetch left running by an earlier request is carried on without
-        // waiting, so its result is seen as soon as it has arrived.
-        if (!$current->isFinished() && !$current->wait(0)) {
+        if (!$current->isFinished()) {
             return $this->wait($current);
         }
         $entry = self::resultOf($current);
         $this->remember($entry);
-        $this->share($current, $entry);
         if ($this->isFresh($entry)) {
             return $this->answer($entry);
         }
 
-        // Older than its lifetime, so a fresh fetch starts, and the copy
-        // held answers while it runs.
-        $this->current = ($this->loader)() ?? $current;
-        if ($entry->success) {
-            return $entry;
+        // Older than its lifetime, so a fresh fetch starts. A fetch runs
+        // only while it is waited on, so it is waited on for the wait
+        // budget, and the copy held answers only where it has not finished.
+        $fresh = ($this->loader)();
+        if ($fresh === null) {
+            return $this->answer($entry);
         }
-        if ($this->stillUsable($this->lastSuccess)) {
-            return $this->lastSuccess;
-        }
+        $this->current = $fresh;
 
-        return $this->current === $current ? $this->answer($entry) : $this->wait($this->current);
+        return $this->wait($fresh);
     }
 
+    /**
+     * Waits on a fetch for the wait budget, and gives its result, or where
+     * it has not finished, the directory fetched earlier while it may still
+     * answer.
+     */
     private function wait(PendingFetch $fetch): ?DirectoryEntry
     {
-        if ($this->stillUsable($this->lastSuccess)) {
-            return $this->lastSuccess;
-        }
         if (!$fetch->wait($this->waitBudgetMs)) {
-            return null;
+            return $this->fallBack();
         }
         $entry = self::resultOf($fetch);
         $this->remember($entry);
-        $this->share($fetch, $entry);
 
         return $this->answer($entry);
+    }
+
+    private function fallBack(): ?DirectoryEntry
+    {
+        return $this->stillUsable($this->lastSuccess) ? $this->lastSuccess : null;
     }
 
     /**
@@ -154,17 +158,6 @@ final class DirectorySlot
             : $this->negativeLifetime;
 
         return ($this->clock)() - $entry->fetchedAt < $limit;
-    }
-
-    /**
-     * Writes the result of a fetch to the shared cache, once.
-     */
-    private function share(PendingFetch $fetch, DirectoryEntry $entry): void
-    {
-        if ($this->save !== null && $this->saved !== $fetch) {
-            $this->saved = $fetch;
-            ($this->save)($entry);
-        }
     }
 
     private static function resultOf(PendingFetch $fetch): DirectoryEntry

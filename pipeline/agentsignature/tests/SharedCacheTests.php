@@ -33,6 +33,7 @@ use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
 use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
 use fiftyone\pipeline\core\FlowData;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -81,20 +82,96 @@ class SharedCacheTests extends TestCase
         $this->assertCount(1, $secondClient->started);
     }
 
-    public function testAFailureIsSharedForTheNegativeLifetime(): void
+    public function testAFailureIsNotShared(): void
     {
         $cache = new ArrayCache();
         $failing = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 500);
-        self::processed($this->element($failing, $cache));
+        $first = self::processed($this->element($failing, $cache));
         $answering = Harness::answering();
 
-        $within = self::processed($this->element($answering, $cache));
-        $this->now += 301;
-        $after = self::processed($this->element($answering, $cache));
+        $second = self::processed($this->element($answering, $cache));
 
-        $this->assertSame('DirectoryUnavailable', Harness::reason($within));
-        $this->assertSame('Verified', Harness::status($after));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($first));
+        $this->assertSame('Verified', Harness::status($second));
         $this->assertCount(1, $answering->started);
+        $this->assertSame(1, $cache->writes);
+    }
+
+    /**
+     * @return array<string, array{0: FakeHttpClient, 1: array<string, mixed>, 2: string}>
+     */
+    public static function notVerified(): array
+    {
+        return [
+            'a key the directory lacks' => [
+                (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey()),
+                [],
+                'UnknownKey',
+            ],
+            'a signature that does not check out' => [Harness::answering(), ['host' => 'other.example'], 'SignatureMismatch'],
+            'an address that may not be fetched' => [Harness::answering(), ['signatureAgent' => 'https://127.1'], 'DirectoryUnavailable'],
+        ];
+    }
+
+    /**
+     * @dataProvider notVerified
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('notVerified')]
+    public function testADirectoryNoSignatureVerifiedWithIsNotShared(FakeHttpClient $client, array $options, string $reason): void
+    {
+        $cache = new ArrayCache();
+
+        $flowData = Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, $cache)]),
+            Harness::signed(['created' => (string) RequestSigner::CREATED] + $options)
+        );
+
+        $this->assertSame($reason, Harness::reason($flowData));
+        $this->assertSame([], $cache->values);
+        $this->assertSame(0, $cache->writes);
+    }
+
+    public function testAVerifiedDirectoryIsWrittenOnceForEachFetch(): void
+    {
+        $cache = new ArrayCache();
+        $element = $this->element(Harness::answering(), $cache);
+
+        self::processed($element);
+        self::processed($element);
+        self::processed($this->element(new FakeHttpClient(), $cache));
+
+        $this->assertSame(1, $cache->writes);
+    }
+
+    public function testAStaleSharedDirectoryIsReplacedByARefreshThatFinishesInTheWaitBudget(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $this->now += 24 * 60 * 60 + 1;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 50;
+
+        $flowData = self::processed($this->element($client, $cache));
+
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testAStaleSharedDirectoryAnswersWhereTheRefreshDoesNotFinish(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $this->now += 24 * 60 * 60 + 1;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 1000;
+
+        $flowData = Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), (new AgentSignatureElementBuilder())
+                ->setHttpClient($client)->setClock(fn (): float => $this->now)->setCache($cache)->setWaitBudget(50)->build()]),
+            Harness::signed(['created' => (string) RequestSigner::CREATED])
+        );
+
+        $this->assertSame('Verified', Harness::status($flowData));
     }
 
     public function testASharedDirectoryOlderThanItsLifetimeIsFetchedAgain(): void
@@ -120,6 +197,7 @@ class SharedCacheTests extends TestCase
         $key = (string) array_key_first($cache->values);
         $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
         $this->assertSame(2 * 24 * 60 * 60, $cache->ttls[$key]);
+        $this->assertTrue($cache->values[$key]['success']);
         $this->assertIsArray($cache->values[$key]);
     }
 

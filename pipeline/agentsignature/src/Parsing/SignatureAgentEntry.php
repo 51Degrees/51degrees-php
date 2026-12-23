@@ -160,7 +160,9 @@ final class SignatureAgentEntry
             return null;
         }
         if ($isBase64) {
-            // Padded, as .NET requires.
+            // Padded, with spaces, tabs and line breaks left out, as .NET
+            // reads base64.
+            $payload = str_replace([' ', "\t", "\r", "\n"], '', $payload);
             if (strlen($payload) % 4 !== 0) {
                 return null;
             }

@@ -441,7 +441,11 @@ class AgentSignatureElement extends FlowElement
 
         $entry = $this->cache->lookup($agent);
         if ($entry === null) {
-            $this->logPending((string) $agent->keyUrl);
+            if ($this->cache->lastLookupRefused()) {
+                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, (string) $agent->keyUrl, Constants::MAX_UNFINISHED_FETCHES));
+            } else {
+                $this->logPending((string) $agent->keyUrl);
+            }
 
             return $outcome->fail(Constants::STATUS_TIMEOUT, Constants::REASON_DIRECTORY_PENDING, Messages::NO_VALUE_NOT_SENT);
         }
@@ -471,6 +475,9 @@ class AgentSignatureElement extends FlowElement
         }
         $outcome->status = Constants::STATUS_VERIFIED;
         $outcome->reason = Constants::REASON_VERIFIED;
+        // Only a directory a signature has verified with is kept in the
+        // shared cache.
+        $this->cache->confirm($agent, $entry);
 
         return $outcome;
     }
@@ -644,7 +651,7 @@ class AgentSignatureElement extends FlowElement
         if ($this->registries === [] || $keyUrl === null) {
             return null;
         }
-        if ($this->cards === null || $this->cards->isExpired()) {
+        if ($this->cards === null) {
             $this->cards = $this->cache->start(
                 $this->fetcher->fetchCards($this->registries),
                 fn (string $reason): array => $this->registriesFailed($reason)

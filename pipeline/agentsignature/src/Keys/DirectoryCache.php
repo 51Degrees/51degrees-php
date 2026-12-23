@@ -36,9 +36,11 @@ use Psr\SimpleCache\CacheInterface;
  * a fetch only for the wait budget, and a fetch it leaves is carried on by
  * the next request that looks the address up. The cache lives as long as
  * the element, so it is shared by the requests of one PHP process that
- * use the same element. Where the application supplies a PSR-16 cache,
- * each result is also kept there, as plain values, so an element built
- * for a later request finds it.
+ * use the same element. Where the application supplies a PSR-16 cache, a
+ * directory is also kept there, as plain values, once a signature has
+ * verified with it, so an element built for a later request finds it. A
+ * failure, or a directory no signature has verified with, is not kept
+ * there.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
@@ -56,6 +58,8 @@ final class DirectoryCache
     private int $maxResponseBytes;
     private string $userAgent;
     private int $fetchCount = 0;
+    /** Whether the last lookup wanted a fetch that the limit on unfinished fetches did not start. */
+    private bool $refused = false;
     private ?CacheInterface $shared;
 
     /** @var array<string, DirectorySlot> Least recently used first */
@@ -121,8 +125,37 @@ final class DirectoryCache
             return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
         }
         $this->sweep();
+        $this->refused = false;
 
         return $this->slot((string) $agent->keyUrl, $agent->type)->resolve();
+    }
+
+    /**
+     * Whether the last lookup gave no directory because the limit on
+     * unfinished fetches did not let its fetch start.
+     */
+    public function lastLookupRefused(): bool
+    {
+        return $this->refused;
+    }
+
+    /**
+     * Keeps a directory in the shared cache, once a signature has verified
+     * with it, where the application supplied one. Each directory is
+     * written once for each time it is fetched.
+     */
+    public function confirm(SignatureAgentEntry $agent, DirectoryEntry $entry): void
+    {
+        if ($this->shared === null || !$entry->success || $agent->inlineDirectory !== null) {
+            return;
+        }
+        $key = $agent->type . ' ' . (string) $agent->keyUrl;
+        $slot = $this->slots[$key] ?? null;
+        if ($slot === null || $slot->sharedFetchedAt === $entry->fetchedAt) {
+            return;
+        }
+        $slot->sharedFetchedAt = $entry->fetchedAt;
+        $this->save($key, $entry);
     }
 
     /**
@@ -159,6 +192,8 @@ final class DirectoryCache
         $slot = new DirectorySlot(
             function () use ($url, $type): ?PendingFetch {
                 if (count($this->unfinished) >= Constants::MAX_UNFINISHED_FETCHES) {
+                    $this->refused = true;
+
                     return null;
                 }
                 ++$this->fetchCount;
@@ -176,8 +211,7 @@ final class DirectoryCache
             $this->lifetime,
             $this->negativeLifetime,
             $this->waitBudgetMs,
-            $this->shared === null ? null : fn (): ?DirectoryEntry => $this->load($key),
-            $this->shared === null ? null : fn (DirectoryEntry $entry) => $this->save($key, $entry)
+            $this->shared === null ? null : fn (): ?DirectoryEntry => $this->load($key)
         );
         $this->slots[$key] = $slot;
         while (count($this->slots) > $this->size) {
@@ -227,15 +261,13 @@ final class DirectoryCache
     }
 
     /**
-     * Keeps an entry in the shared cache, a success for two lifetimes, as
-     * keys held answer for one more lifetime while refreshes fail, and a
-     * failure for the negative lifetime.
+     * Keeps a directory in the shared cache for two lifetimes, as keys held
+     * answer for one more lifetime while refreshes fail.
      */
     private function save(string $key, DirectoryEntry $entry): void
     {
-        $seconds = $entry->success ? 2 * $this->lifetime : $this->negativeLifetime;
         try {
-            $this->shared->set(self::sharedKey($key), $entry->toArray(), max(1, (int) ceil($seconds)));
+            $this->shared->set(self::sharedKey($key), $entry->toArray(), max(1, (int) ceil(2 * $this->lifetime)));
         } catch (\Throwable $e) {
             return;
         }

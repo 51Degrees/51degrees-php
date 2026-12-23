@@ -93,11 +93,28 @@ class DirectoryTests extends TestCase
         $this->assertSame(2, $element->fetchCount());
     }
 
+    public function testAStaleDirectoryIsReplacedByARefreshThatFinishesInTheWaitBudget(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, ['CacheLifetime' => 1000]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 50;
+        $this->now += 1.5;
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('Verified', Harness::status($first));
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertSame(2, $element->fetchCount());
+    }
+
     public function testNoMoreThanTheMostUnfinishedFetchesAreHeld(): void
     {
         $client = new FakeHttpClient();
         $client->held = true;
-        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 200]);
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 1000]);
         $pipeline = self::pipeline($element);
         $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
 
@@ -110,7 +127,7 @@ class DirectoryTests extends TestCase
 
         // Once their time limit has passed, they are dropped on the next
         // lookup, so a new agent's fetch starts.
-        usleep(250000);
+        usleep(1100000);
         Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://late.example']));
 
         $this->assertCount($limit + 1, $client->started);
@@ -286,6 +303,17 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
+    public function testSpacesInAnInlineDirectoryInBase64AreLeftOut(): void
+    {
+        $encoded = base64_encode(RequestSigner::directory());
+        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
+            substr($encoded, 0, 10) . ' ' . substr($encoded, 10)]);
+
+        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
     public function testAnInlineDirectoryInUnpaddedBase64CannotBeRead(): void
     {
         $encoded = rtrim(base64_encode(RequestSigner::directory() . ' '), '=');
@@ -370,6 +398,8 @@ class DirectoryTests extends TestCase
             'an octet in hexadecimal' => ['https://10.0.0.0x1/keys', false],
             'IPv6 with a zone' => ['https://[fe80::1%25eth0]/keys', false],
             'a percent sign in a name' => ['https://agent%2Eexample/keys', false],
+            'a byte outside ASCII' => ["https://\u{ff11}27.0.0.1/keys", false],
+            'a name outside ASCII' => ["https://b\u{fc}cher.example/keys", false],
             'a name ending in digits and letters' => ['https://agent.example1/keys', true],
         ];
     }

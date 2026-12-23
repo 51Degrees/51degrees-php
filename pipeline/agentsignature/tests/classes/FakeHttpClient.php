@@ -43,6 +43,13 @@ final class FakeHttpClient implements HttpClient
 
     public bool $held = false;
 
+    /**
+     * How long a request takes, in milliseconds spent waiting on it. As
+     * with curl, a request moves on only while it is waited on, so one
+     * waited on for less time than this gives no response yet.
+     */
+    public int $needsMs = 0;
+
     public function addDirectory(string $url, string $json, string $mediaType = 'application/http-message-signatures-directory+json', array $headers = []): self
     {
         return $this->add($url, new HttpResponse(200, array_merge(['content-type' => [$mediaType]], $headers), $json, $url));
@@ -70,6 +77,7 @@ final class FakeHttpClient implements HttpClient
             private string $url;
             private int $maxBytes;
             private int $deadline;
+            private int $waited = 0;
 
             public function __construct(FakeHttpClient $client, string $url, int $maxBytes, int $timeoutMs)
             {
@@ -85,6 +93,14 @@ final class FakeHttpClient implements HttpClient
                 // fails, however long it was left between waits.
                 if (hrtime(true) >= $this->deadline) {
                     return HttpResponse::failed($this->url, 'the time limit passed');
+                }
+                if ($this->waited < $this->client->needsMs) {
+                    $spend = min($milliseconds, $this->client->needsMs - $this->waited);
+                    usleep($spend * 1000);
+                    $this->waited += $spend;
+                    if ($this->waited < $this->client->needsMs) {
+                        return null;
+                    }
                 }
                 if ($this->client->held) {
                     usleep(min($milliseconds, 1000) * 1000);

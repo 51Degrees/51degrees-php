@@ -137,6 +137,19 @@ final class RequestSigner
     }
 
     /**
+     * A key directory holding another Ed25519 key, not the test key, as a
+     * directory reads once the test key is withdrawn.
+     */
+    public static function directoryWithoutTheKey(): string
+    {
+        return (string) json_encode(['keys' => [[
+            'kty' => 'OKP',
+            'crv' => 'Ed25519',
+            'x' => rtrim(strtr(base64_encode(str_repeat("\x42", 32)), '+/', '-_'), '='),
+        ]]]);
+    }
+
+    /**
      * @return array<string, string>
      */
     private static function key(): array

@@ -103,8 +103,7 @@ between requests, so where the Pipeline is built for each request, as on a
 site served by PHP-FPM, each request fetches the directory again.
 
 To keep the directories between requests, supply a PSR-16 cache, a
-`Psr\SimpleCache\CacheInterface`, such as an APCu or Redis cache the
-application already uses.
+`Psr\SimpleCache\CacheInterface`.
 
 ```php
 use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
@@ -114,15 +113,18 @@ $element = (new AgentSignatureElementBuilder())
     ->build();
 ```
 
-The element then keeps each directory it fetches in that cache too, as plain
-values, and an element built for a later request uses it while it is younger
-than the cache lifetime, without fetching it again. A failed fetch is kept
-for the negative cache lifetime. Each entry is written with a time to live
-of twice the cache lifetime, as keys already held answer for one more
-lifetime while refreshes fail. A cache that fails to read or write is left
-out, and the element's own cache answers. The package suggests
-`psr/simple-cache` rather than requiring it, so an application that
-supplies no cache installs nothing more.
+The element writes a directory to that cache, as plain values, once a
+signature has verified with it, and an element built for a later request
+uses it while it is younger than the cache lifetime, without fetching it
+again. A failed fetch, or a directory no signature has verified with, is
+not written. The cache receives one entry for each key address a signature
+has verified with, each up to the maximum response size, so give it a size
+limit of its own rather than sharing a store the application needs. Each
+entry is written with a time to live of twice the cache lifetime, as keys
+already held answer for one more lifetime while refreshes fail. A cache that
+fails to read or write is left out, and the element's own cache answers.
+The package suggests `psr/simple-cache` rather than requiring it, so an
+application that supplies no cache installs nothing more.
 
 A request waits for a fetch for the wait budget. A fetch that has not
 finished then is left as it is, and the next request from that agent that
@@ -130,7 +132,10 @@ uses the same element carries it on. So the first request from an agent can
 report Timeout, which is not a fault. A fetch runs only while a request
 waits on it, and the fetch timeout counts from when it started, so a fetch
 left for longer than the fetch timeout is started again by the next request
-rather than counted as a failure. An element holds at most 20 fetches
+rather than counted as a failure. Where a directory older than the cache
+lifetime is refreshed, the request waits on the refresh for the wait
+budget, and the directory already held answers only where the refresh has
+not finished by then. An element holds at most 20 fetches
 unfinished, each with its connection open. A request that would start one
 more reports Timeout, and a fetch past its fetch timeout is dropped on the
 next lookup. A fetch cannot outlive the PHP request that started it.

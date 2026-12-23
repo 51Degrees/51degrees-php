@@ -295,6 +295,33 @@ class IsCrawlerTests extends TestCase
         $this->assertTrue(Harness::isCrawler($signed));
     }
 
+    /**
+     * The element sets IsCrawler but does not supply it to Human
+     * Confidence's check of the Pipeline, which wants device detection to.
+     * So, as with the .NET Derived Property Element, a Pipeline whose
+     * device detection has no IsCrawler, as with the Lite file, cannot run
+     * Human Confidence, signed or not.
+     */
+    public function testHumanConfidenceIsNotBuiltWhereDeviceDetectionHasNoIsCrawler(): void
+    {
+        try {
+            Harness::withHumanConfidence(
+                Harness::element(Harness::answering()),
+                [SourceEngine::desktopChrome(false)]
+            );
+            $this->fail('The Pipeline was built.');
+        } catch (\fiftyone\pipeline\derivedproperty\PipelineConfigurationException $e) {
+            $this->assertStringContainsString(
+                "The script 'HumanConfidence' needs the property 'device.IsCrawler', and no element in the pipeline supplies it.",
+                $e->getMessage()
+            );
+        }
+        $this->assertSame('Low', Harness::humanConfidence(Harness::process(
+            Harness::withHumanConfidence(Harness::element(Harness::answering())),
+            Harness::signed()
+        )));
+    }
+
     public function testTheElementChangesNoOtherDeviceProperty(): void
     {
         $flowData = $this->processed(Harness::signed());

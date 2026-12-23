@@ -59,7 +59,7 @@ class ElementDataDictionary extends ElementData
      */
     public function asDictionary(): array
     {
-        return $this->contents;
+        return $this->withSetValues($this->contents);
     }
 
     /**

@@ -128,6 +128,19 @@ class FlowElement
     }
 
     /**
+     * The Data Keys of Element Data that other FlowElements add and that
+     * this one writes named Properties of, through FlowData::setValue,
+     * where its specification says so. None by default.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/thread-safety.md#element-data
+     * @return array<string>
+     */
+    public function getSharedDataKeys(): array
+    {
+        return [];
+    }
+
+    /**
      * Get properties
      * Usually overridden by specific FlowElements.
      *

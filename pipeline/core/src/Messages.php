@@ -71,6 +71,7 @@ class Messages
      * ElementData once the FlowElement that writes it has finished. The
      * value is still set. This takes the name, then the element's Data Key.
      */
+    public const ELEMENT_DATA_NOT_SHARED = "Element data under key '%s' cannot be written, because the element now processing neither provides nor shares it.";
     public const ELEMENT_DATA_FINISHED = "'%s' was set on the data for element '%s' after the FlowElement that writes it has finished processing. The value is kept, but finished data should not be changed. Set it while the FlowElement processes instead.";
 
     /**

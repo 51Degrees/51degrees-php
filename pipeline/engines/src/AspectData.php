@@ -60,6 +60,12 @@ class AspectData extends ElementData
      */
     public function get(string $key)
     {
+        // A value a FlowElement that shares the data set is read in place
+        // of the one the engine found, or the reason it found none.
+        if ($this->hasSetValue($key)) {
+            return $this->setValueOf($key);
+        }
+
         try {
             $result = $this->getInternal($key);
 

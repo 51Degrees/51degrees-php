@@ -57,6 +57,15 @@ class ElementData
      */
     private array $properties = [];
 
+    /**
+     * The values a FlowElement that shares the data set by Property name,
+     * through FlowData::setValue, by the name in lower case. Each is read
+     * in place of the value the data holds.
+     *
+     * @var array<string, array{0: string, 1: mixed}>
+     */
+    private array $setValues = [];
+
     public function __construct(FlowElement $flowElement)
     {
         $this->flowElement = $flowElement;
@@ -185,7 +194,74 @@ class ElementData
      */
     public function get(string $key)
     {
+        if ($this->hasSetValue($key)) {
+            return $this->setValueOf($key);
+        }
+
         return $this->getInternal($key);
+    }
+
+    /**
+     * Sets a named Property to a value, which every read of the Property
+     * gives from then on in place of the value the data held. A FlowElement
+     * that shares the data calls this through FlowData::setValue, which
+     * checks that it may.
+     *
+     * @param mixed $value
+     * @return bool true, as the data takes the value
+     */
+    public function setPropertyValue(string $name, $value): bool
+    {
+        $this->checkWritesNotFinished($name);
+        $this->setValues[strtolower($name)] = [$name, $value];
+
+        return true;
+    }
+
+    /**
+     * Whether a value was set for the Property, matched without regard to
+     * case.
+     */
+    protected function hasSetValue(string $name): bool
+    {
+        return $this->setValues !== [] &&
+            array_key_exists(strtolower($name), $this->setValues);
+    }
+
+    /**
+     * The value set for the Property, or null where none was.
+     *
+     * @return mixed
+     */
+    protected function setValueOf(string $name)
+    {
+        return $this->setValues[strtolower($name)][1] ?? null;
+    }
+
+    /**
+     * The contents with each value that was set in place of the one held
+     * under the same name, matched without regard to case, and each other
+     * value that was set added under its name in lower case.
+     *
+     * @param array<string, mixed> $contents
+     * @return array<string, mixed>
+     */
+    protected function withSetValues(array $contents): array
+    {
+        foreach ($this->setValues as $lower => [, $value]) {
+            $replaced = false;
+            foreach (array_keys($contents) as $name) {
+                if (strcasecmp((string) $name, $lower) === 0) {
+                    $contents[$name] = $value;
+                    $replaced = true;
+                }
+            }
+            if (!$replaced) {
+                $contents[$lower] = $value;
+            }
+        }
+
+        return $contents;
     }
 
     /**

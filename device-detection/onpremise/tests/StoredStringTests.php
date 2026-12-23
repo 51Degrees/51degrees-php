@@ -153,6 +153,37 @@ class StoredStringTests extends TestCase
     }
 
     /**
+     * A value a Flow Element that shares the data sets, as the agent
+     * signature element sets IsCrawler, is given in place of the one the
+     * data holds, by the typed accessor and as the text the data file would
+     * store, so a boolean set true reads as True either way.
+     */
+    public function testASetValueIsGivenByBothAccessors(): void
+    {
+        $data = self::data();
+
+        $data->setPropertyValue('IsMobile', new AspectPropertyValue(null, true));
+
+        $this->assertTrue($data->get('ismobile')->value);
+        $this->assertSame('True', $data->getValueAsString('IsMobile')->value);
+        $this->assertSame('Chrome', $data->get('browsername')->value);
+    }
+
+    /**
+     * A value set for a Property the data file does not have, as IsCrawler
+     * on the Lite file, is given too.
+     */
+    public function testASetValueIsGivenForAPropertyTheDataDoesNotHave(): void
+    {
+        $data = self::data();
+
+        $data->setPropertyValue('IsCrawler', new AspectPropertyValue(null, true));
+
+        $this->assertTrue($data->get('IsCrawler')->value);
+        $this->assertSame('True', $data->getValueAsString('iscrawler')->value);
+    }
+
+    /**
      * Closed results cannot be read for the stored string either.
      */
     public function testClosedResultsGiveNoStoredString(): void

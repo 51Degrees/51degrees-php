@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\agentsignature\Keys;
 
+use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use Psr\SimpleCache\CacheInterface;
@@ -59,6 +60,9 @@ final class DirectoryCache
 
     /** @var array<string, DirectorySlot> Least recently used first */
     private array $slots = [];
+
+    /** @var array<int, PendingFetch> The fetches started and not yet finished */
+    private array $unfinished = [];
 
     /**
      * @param callable(): float $clock the time in seconds
@@ -98,6 +102,16 @@ final class DirectoryCache
     }
 
     /**
+     * How many fetches are held unfinished.
+     */
+    public function unfinishedCount(): int
+    {
+        $this->sweep();
+
+        return count($this->unfinished);
+    }
+
+    /**
      * The directory for an agent, or null where its fetch had not finished
      * when the wait budget ran out.
      */
@@ -106,6 +120,7 @@ final class DirectoryCache
         if ($agent->inlineDirectory !== null) {
             return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
         }
+        $this->sweep();
 
         return $this->slot((string) $agent->keyUrl, $agent->type)->resolve();
     }
@@ -142,13 +157,20 @@ final class DirectoryCache
             return $slot;
         }
         $slot = new DirectorySlot(
-            function () use ($url, $type): PendingFetch {
+            function () use ($url, $type): ?PendingFetch {
+                if (count($this->unfinished) >= Constants::MAX_UNFINISHED_FETCHES) {
+                    return null;
+                }
                 ++$this->fetchCount;
-
-                return $this->start(
+                $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
                     fn (string $reason) => DirectoryEntry::failed(($this->clock)(), $reason)
                 );
+                if (!$fetch->isFinished()) {
+                    $this->unfinished[spl_object_id($fetch)] = $fetch;
+                }
+
+                return $fetch;
             },
             $this->clock,
             $this->lifetime,
@@ -163,6 +185,23 @@ final class DirectoryCache
         }
 
         return $slot;
+    }
+
+    /**
+     * Forgets the fetches that have finished, and drops the connection of
+     * each that has passed its time limit, which a later lookup of its
+     * address starts again.
+     */
+    private function sweep(): void
+    {
+        foreach ($this->unfinished as $id => $fetch) {
+            if ($fetch->isFinished()) {
+                unset($this->unfinished[$id]);
+            } elseif ($fetch->isExpired()) {
+                $fetch->abandon();
+                unset($this->unfinished[$id]);
+            }
+        }
     }
 
     /**

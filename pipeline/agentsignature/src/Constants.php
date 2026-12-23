@@ -137,6 +137,12 @@ final class Constants
     public const MIN_UNIX_SECONDS = -62135596800;
     public const MAX_UNIX_SECONDS = 253402300799;
 
+    // The most key directory fetches an element holds unfinished, each with
+    // its connection open, so requests naming many slow agents cannot use
+    // up a worker's connections. A request that would start one more
+    // reports Timeout.
+    public const MAX_UNFINISHED_FETCHES = 20;
+
     // A key time above this is in milliseconds, not seconds.
     public const MILLISECOND_THRESHOLD = 100000000000;
 }

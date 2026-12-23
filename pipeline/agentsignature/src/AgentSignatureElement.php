@@ -269,6 +269,14 @@ class AgentSignatureElement extends FlowElement
         return $this->cache->fetchCount();
     }
 
+    /**
+     * How many key directory fetches the element holds unfinished.
+     */
+    public function unfinishedFetchCount(): int
+    {
+        return $this->cache->unfinishedCount();
+    }
+
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
@@ -627,7 +635,7 @@ class AgentSignatureElement extends FlowElement
         if ($this->registries === [] || $keyUrl === null) {
             return null;
         }
-        if ($this->cards === null) {
+        if ($this->cards === null || $this->cards->isExpired()) {
             $this->cards = $this->cache->start(
                 $this->fetcher->fetchCards($this->registries),
                 fn (string $reason): array => $this->registriesFailed($reason)

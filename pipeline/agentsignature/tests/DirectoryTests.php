@@ -76,6 +76,47 @@ class DirectoryTests extends TestCase
         $this->assertSame(1, $element->fetchCount());
     }
 
+    public function testAFetchLeftPastItsTimeLimitIsStartedAgain(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 10, 'FetchTimeout' => 100]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        usleep(150000);
+        $client->held = false;
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('Timeout', Harness::status($first));
+        $this->assertSame('Verified', Harness::status($second));
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    public function testNoMoreThanTheMostUnfinishedFetchesAreHeld(): void
+    {
+        $client = new FakeHttpClient();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        for ($i = 0; $i < $limit + 5; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+            $this->assertSame('Timeout', Harness::status($flowData));
+        }
+        $this->assertCount($limit, $client->started);
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+
+        // Once their time limit has passed, they are dropped on the next
+        // lookup, so a new agent's fetch starts.
+        usleep(250000);
+        Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://late.example']));
+
+        $this->assertCount($limit + 1, $client->started);
+        $this->assertSame(1, $element->unfinishedFetchCount());
+    }
+
     public function testAFailureIsRememberedForTheNegativeLifetime(): void
     {
         $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);

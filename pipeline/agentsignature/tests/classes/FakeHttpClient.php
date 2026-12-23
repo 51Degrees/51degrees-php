@@ -65,20 +65,27 @@ final class FakeHttpClient implements HttpClient
         $this->started[] = $url;
         $client = $this;
 
-        return new class ($client, $url, $maxBytes) implements HttpTransfer {
+        return new class ($client, $url, $maxBytes, $timeoutMs) implements HttpTransfer {
             private FakeHttpClient $client;
             private string $url;
             private int $maxBytes;
+            private int $deadline;
 
-            public function __construct(FakeHttpClient $client, string $url, int $maxBytes)
+            public function __construct(FakeHttpClient $client, string $url, int $maxBytes, int $timeoutMs)
             {
                 $this->client = $client;
                 $this->url = $url;
                 $this->maxBytes = $maxBytes;
+                $this->deadline = hrtime(true) + $timeoutMs * 1000000;
             }
 
             public function wait(int $milliseconds): ?HttpResponse
             {
+                // As curl does, a transfer waited on after its time limit
+                // fails, however long it was left between waits.
+                if (hrtime(true) >= $this->deadline) {
+                    return HttpResponse::failed($this->url, 'the time limit passed');
+                }
                 if ($this->client->held) {
                     usleep(min($milliseconds, 1000) * 1000);
 

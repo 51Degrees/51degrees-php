@@ -34,7 +34,7 @@ namespace fiftyone\pipeline\agentsignature\Keys;
  */
 final class DirectorySlot
 {
-    /** @var callable(): PendingFetch */
+    /** @var callable(): ?PendingFetch gives null where no more fetches may start */
     private $loader;
     /** @var callable(): float */
     private $clock;
@@ -51,7 +51,8 @@ final class DirectorySlot
     private ?PendingFetch $saved = null;
 
     /**
-     * @param callable(): PendingFetch $loader starts a fetch
+     * @param callable(): ?PendingFetch $loader starts a fetch, or gives null
+     *   where no more fetches may start
      * @param callable(): float $clock
      * @param null|callable(): ?DirectoryEntry $load reads the shared cache
      * @param null|callable(DirectoryEntry): void $save writes it
@@ -92,7 +93,15 @@ final class DirectorySlot
             }
             $this->current = ($this->loader)();
         }
+        // A fetch left by an earlier request that has passed its time limit
+        // was not waited on for most of it, so it starts again.
+        if ($this->current !== null && $this->current->isExpired()) {
+            $this->current = ($this->loader)();
+        }
         $current = $this->current;
+        if ($current === null) {
+            return $this->stillUsable($this->lastSuccess) ? $this->lastSuccess : null;
+        }
         // A fetch left running by an earlier request is carried on without
         // waiting, so its result is seen as soon as it has arrived.
         if (!$current->isFinished() && !$current->wait(0)) {
@@ -107,7 +116,7 @@ final class DirectorySlot
 
         // Older than its lifetime, so a fresh fetch starts, and the copy
         // held answers while it runs.
-        $this->current = ($this->loader)();
+        $this->current = ($this->loader)() ?? $current;
         if ($entry->success) {
             return $entry;
         }
@@ -115,7 +124,7 @@ final class DirectorySlot
             return $this->lastSuccess;
         }
 
-        return $this->wait($this->current);
+        return $this->current === $current ? $this->answer($entry) : $this->wait($this->current);
     }
 
     private function wait(PendingFetch $fetch): ?DirectoryEntry

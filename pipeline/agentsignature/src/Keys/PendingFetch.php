@@ -82,6 +82,26 @@ final class PendingFetch
     }
 
     /**
+     * Whether the fetch is unfinished and past its time limit. PHP runs a
+     * fetch only while it is waited on, so one left between requests can
+     * pass its limit without being waited on at all, and is then started
+     * again rather than counted as a failure.
+     */
+    public function isExpired(): bool
+    {
+        return !$this->finished && hrtime(true) >= $this->deadline;
+    }
+
+    /**
+     * Drops the request in progress, closing its connection. The fetch
+     * stays unfinished.
+     */
+    public function abandon(): void
+    {
+        $this->transfer = null;
+    }
+
+    /**
      * The result, once the fetch has finished.
      *
      * @return mixed

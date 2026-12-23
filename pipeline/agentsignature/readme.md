@@ -83,7 +83,7 @@ letter case, as a Pipeline configuration file gives them under
 | CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
 | NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
 | WaitBudget | 350 | How long a request waits for a fetch before it reports Timeout. |
-| FetchTimeout | 5000 | The time limit on a fetch. |
+| FetchTimeout | 5000 | The time limit on a fetch, from when it started. A fetch left unfinished past it is started again. |
 | ClockSkew | 60000 | The tolerance on `created` and `expires`. |
 | MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
 | Registry | none | The address of a registry of agent cards, or a list of them. |
@@ -127,8 +127,13 @@ supplies no cache installs nothing more.
 A request waits for a fetch for the wait budget. A fetch that has not
 finished then is left as it is, and the next request from that agent that
 uses the same element carries it on. So the first request from an agent can
-report Timeout, which is not a fault. A fetch cannot outlive the PHP
-request that started it.
+report Timeout, which is not a fault. A fetch runs only while a request
+waits on it, and the fetch timeout counts from when it started, so a fetch
+left for longer than the fetch timeout is started again by the next request
+rather than counted as a failure. An element holds at most 20 fetches
+unfinished, each with its connection open. A request that would start one
+more reports Timeout, and a fetch past its fetch timeout is dropped on the
+next lookup. A fetch cannot outlive the PHP request that started it.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built

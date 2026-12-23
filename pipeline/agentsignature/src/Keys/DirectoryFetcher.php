@@ -210,7 +210,10 @@ final class DirectoryFetcher
             return $this->failed($url, $signatureFailure);
         }
 
-        return DirectoryEntry::succeeded($directory, $card, ($this->clock)(), $response->maxAge());
+        $entry = DirectoryEntry::succeeded($directory, $card, ($this->clock)(), $response->maxAge());
+        $entry->directoryJson = $body;
+
+        return $entry;
     }
 
     /**

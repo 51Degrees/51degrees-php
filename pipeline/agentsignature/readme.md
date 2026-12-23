@@ -72,9 +72,10 @@ Each is an `AspectPropertyValue`, which says why where it has no value.
 
 ## Settings
 
-The constructor takes the settings by name in any letter case, as a
-Pipeline configuration file gives them under `BuildParameters`. Periods are
-whole milliseconds, from 0 to one year.
+`AgentSignatureElementBuilder` has a setter for each setting, such as
+`setWaitBudget`, and the constructor takes the settings by name in any
+letter case, as a Pipeline configuration file gives them under
+`BuildParameters`. Periods are whole milliseconds, from 0 to one year.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -92,22 +93,55 @@ whole milliseconds, from 0 to one year.
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
 | Clock | the system clock | A callable giving the time in seconds, in code only. |
+| Cache | none | A PSR-16 cache that keeps key directories between requests, in code only. See below. |
 
 ## Keys and caching in PHP
 
-Key directories are held for as long as the element is in use. PHP keeps
-nothing between requests, so where the Pipeline is built for each request,
-each request fetches the directory again. Build the Pipeline once in a
-process that serves many requests to keep the directories between them.
+Each element keeps the key directories it fetched for as long as it is in
+use. That is the default, and it needs nothing set. PHP keeps nothing
+between requests, so where the Pipeline is built for each request, as on a
+site served by PHP-FPM, each request fetches the directory again.
+
+To keep the directories between requests, supply a PSR-16 cache, a
+`Psr\SimpleCache\CacheInterface`, such as an APCu or Redis cache the
+application already uses.
+
+```php
+use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
+
+$element = (new AgentSignatureElementBuilder())
+    ->setCache($cache)
+    ->build();
+```
+
+The element then keeps each directory it fetches in that cache too, as plain
+values, and an element built for a later request uses it while it is younger
+than the cache lifetime, without fetching it again. A failed fetch is kept
+for the negative cache lifetime. Each entry is written with a time to live
+of twice the cache lifetime, as keys already held answer for one more
+lifetime while refreshes fail. A cache that fails to read or write is left
+out, and the element's own cache answers. The package suggests
+`psr/simple-cache` rather than requiring it, so an application that
+supplies no cache installs nothing more.
 
 A request waits for a fetch for the wait budget. A fetch that has not
 finished then is left as it is, and the next request from that agent that
 uses the same element carries it on. So the first request from an agent can
-report Timeout, which is not a fault.
+report Timeout, which is not a fault. A fetch cannot outlive the PHP
+request that started it.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built
 again, and only the card properties are affected.
+
+## Human Confidence on a data file without IsCrawler
+
+The element sets `IsCrawler` where device detection gave none, as with the
+free Lite data file. Human Confidence checks when the Pipeline is built that
+device detection supplies every property it reads, and the element does not
+count. So a Pipeline whose device detection has no `IsCrawler` cannot run
+Human Confidence, as with the .NET derived property element. The Lite file
+also lacks the other device properties Human Confidence reads.
 
 ## Requirements
 

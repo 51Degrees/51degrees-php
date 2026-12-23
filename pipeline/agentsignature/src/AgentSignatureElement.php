@@ -63,11 +63,13 @@ use fiftyone\pipeline\core\Pipeline;
  * WaitBudget, FetchTimeout, ClockSkew, MaxLifetime, Registry (an address
  * or a list of them), AllowLegacySignatureAgent, AllowInlineDirectory,
  * TrustForwardedEvidence and MaxResponseBytes, and in code HttpClient (an
- * HttpClient) and Clock (a callable giving the time in seconds).
+ * HttpClient), Clock (a callable giving the time in seconds) and Cache (a
+ * PSR-16 cache). AgentSignatureElementBuilder sets each of them.
  *
  * Key directories are cached for as long as the element is in use. PHP
  * keeps nothing between requests, so where the Pipeline is built on every
- * request, every request fetches the directory again. A request waits for
+ * request, every request fetches the directory again, unless a PSR-16
+ * cache is supplied, which keeps them between requests. A request waits for
  * a fetch for the wait budget, and a fetch that has not finished then is
  * carried on by the next request that uses the same element. The
  * registries are read once for the life of the element, so a registry or
@@ -83,6 +85,7 @@ class AgentSignatureElement extends FlowElement
         'fetchtimeout', 'clockskew', 'maxlifetime', 'registry',
         'allowlegacysignatureagent', 'allowinlinedirectory',
         'trustforwardedevidence', 'maxresponsebytes', 'httpclient', 'clock',
+        'cache',
     ];
 
     private const ACCEPTED_HEADERS = [
@@ -140,7 +143,7 @@ class AgentSignatureElement extends FlowElement
                     'CacheSize, CacheLifetime, NegativeCacheLifetime, WaitBudget, FetchTimeout, ' .
                         'ClockSkew, MaxLifetime, Registry, AllowLegacySignatureAgent, ' .
                         'AllowInlineDirectory, TrustForwardedEvidence, MaxResponseBytes, ' .
-                        'HttpClient and Clock'
+                        'HttpClient, Clock and Cache'
                 ));
             }
             $values[$lower] = $value;
@@ -167,6 +170,10 @@ class AgentSignatureElement extends FlowElement
             throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Clock', 'a callable that gives the time in seconds'));
         }
         $this->clock = static fn (): float => (float) $clock();
+        $shared = $values['cache'] ?? null;
+        if ($shared !== null && !$shared instanceof \Psr\SimpleCache\CacheInterface) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Cache', 'a PSR-16 cache, a Psr\\SimpleCache\\CacheInterface'));
+        }
 
         $registries = $values['registry'] ?? [];
         if (is_string($registries)) {
@@ -195,7 +202,8 @@ class AgentSignatureElement extends FlowElement
             $this->waitBudgetMs,
             $fetchTimeout,
             $maxResponseBytes,
-            '51Degrees-Pipeline-AgentSignature/4'
+            '51Degrees-Pipeline-AgentSignature/4',
+            $shared
         );
 
         $keys = [];

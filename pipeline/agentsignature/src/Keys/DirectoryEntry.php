@@ -41,6 +41,8 @@ final class DirectoryEntry
     public ?string $failureReason;
     /** The response's max-age in seconds, or null. */
     public ?int $maxAge;
+    /** The directory document as fetched, or null where the card held the keys. */
+    public ?string $directoryJson = null;
 
     private function __construct(bool $success, ?KeyDirectory $directory, ?AgentCard $card, float $fetchedAt, ?string $failureReason, ?int $maxAge)
     {
@@ -60,5 +62,59 @@ final class DirectoryEntry
     public static function failed(float $fetchedAt, string $reason): self
     {
         return new self(false, null, null, $fetchedAt, $reason, null);
+    }
+
+    /**
+     * The entry as plain values, for a shared cache, holding the documents
+     * as they were fetched and no objects.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'success' => $this->success,
+            'fetchedAt' => $this->fetchedAt,
+            'reason' => $this->failureReason,
+            'maxAge' => $this->maxAge,
+            'directory' => $this->directoryJson,
+            'card' => $this->card === null ? null : $this->card->json,
+            'cardUrl' => $this->card === null ? null : $this->card->clientId,
+        ];
+    }
+
+    /**
+     * The entry toArray gave, read again, or null where the values cannot
+     * be read as one.
+     *
+     * @param mixed $values
+     */
+    public static function fromArray($values): ?self
+    {
+        if (!is_array($values) || !is_bool($values['success'] ?? null) ||
+            (!is_int($values['fetchedAt'] ?? null) && !is_float($values['fetchedAt'] ?? null))) {
+            return null;
+        }
+        $fetchedAt = (float) $values['fetchedAt'];
+        if (!$values['success']) {
+            return self::failed($fetchedAt, is_string($values['reason'] ?? null) ? $values['reason'] : 'the fetch failed');
+        }
+        $card = null;
+        if (is_string($values['card'] ?? null) && is_string($values['cardUrl'] ?? null)) {
+            $card = AgentCard::parse($values['card'], $values['cardUrl']);
+            if ($card === null) {
+                return null;
+            }
+        }
+        $json = is_string($values['directory'] ?? null) ? $values['directory'] : null;
+        $directory = $json === null ? ($card === null ? null : $card->jwks) : KeyDirectory::fromJson($json);
+        if ($directory === null) {
+            return null;
+        }
+        $maxAge = $values['maxAge'] ?? null;
+        $entry = self::succeeded($directory, $card, $fetchedAt, is_int($maxAge) ? $maxAge : null);
+        $entry->directoryJson = $json;
+
+        return $entry;
     }
 }

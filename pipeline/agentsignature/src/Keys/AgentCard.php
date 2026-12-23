@@ -43,6 +43,8 @@ final class AgentCard
     public ?string $purpose = null;
     public ?string $trigger = null;
     public ?string $expectedUserAgent = null;
+    /** The card document as fetched. */
+    public string $json = '';
 
     private function __construct(string $clientId)
     {
@@ -76,6 +78,7 @@ final class AgentCard
             }
         }
         $card = new self($clientId);
+        $card->json = $json;
         $card->clientName = Json::string($root, 'client_name');
         $card->clientUri = Json::string($root, 'client_uri');
         $card->jwksUri = $jwksUri;

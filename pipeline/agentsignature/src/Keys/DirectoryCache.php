@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+use Psr\SimpleCache\CacheInterface;
 
 /**
  * The key directories the element has fetched, a least recently used
@@ -34,7 +35,9 @@ use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
  * a fetch only for the wait budget, and a fetch it leaves is carried on by
  * the next request that looks the address up. The cache lives as long as
  * the element, so it is shared by the requests of one PHP process that
- * use the same element.
+ * use the same element. Where the application supplies a PSR-16 cache,
+ * each result is also kept there, as plain values, so an element built
+ * for a later request finds it.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
@@ -52,6 +55,7 @@ final class DirectoryCache
     private int $maxResponseBytes;
     private string $userAgent;
     private int $fetchCount = 0;
+    private ?CacheInterface $shared;
 
     /** @var array<string, DirectorySlot> Least recently used first */
     private array $slots = [];
@@ -69,7 +73,8 @@ final class DirectoryCache
         int $waitBudgetMs,
         int $fetchTimeoutMs,
         int $maxResponseBytes,
-        string $userAgent
+        string $userAgent,
+        ?CacheInterface $shared = null
     ) {
         $this->fetcher = $fetcher;
         $this->client = $client;
@@ -81,6 +86,7 @@ final class DirectoryCache
         $this->fetchTimeoutMs = $fetchTimeoutMs;
         $this->maxResponseBytes = $maxResponseBytes;
         $this->userAgent = $userAgent;
+        $this->shared = $shared;
     }
 
     /**
@@ -147,7 +153,9 @@ final class DirectoryCache
             $this->clock,
             $this->lifetime,
             $this->negativeLifetime,
-            $this->waitBudgetMs
+            $this->waitBudgetMs,
+            $this->shared === null ? null : fn (): ?DirectoryEntry => $this->load($key),
+            $this->shared === null ? null : fn (DirectoryEntry $entry) => $this->save($key, $entry)
         );
         $this->slots[$key] = $slot;
         while (count($this->slots) > $this->size) {
@@ -155,5 +163,42 @@ final class DirectoryCache
         }
 
         return $slot;
+    }
+
+    /**
+     * The key in the shared cache, made only of the characters every PSR-16
+     * cache takes, and no longer than 64 of them.
+     */
+    private static function sharedKey(string $key): string
+    {
+        return 'agentsignature.' . substr(hash('sha256', $key), 0, 40);
+    }
+
+    /**
+     * The entry the shared cache holds, or null. A cache that fails is
+     * left out, as the element's own cache still answers.
+     */
+    private function load(string $key): ?DirectoryEntry
+    {
+        try {
+            return DirectoryEntry::fromArray($this->shared->get(self::sharedKey($key)));
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Keeps an entry in the shared cache, a success for two lifetimes, as
+     * keys held answer for one more lifetime while refreshes fail, and a
+     * failure for the negative lifetime.
+     */
+    private function save(string $key, DirectoryEntry $entry): void
+    {
+        $seconds = $entry->success ? 2 * $this->lifetime : $this->negativeLifetime;
+        try {
+            $this->shared->set(self::sharedKey($key), $entry->toArray(), max(1, (int) ceil($seconds)));
+        } catch (\Throwable $e) {
+            return;
+        }
     }
 }

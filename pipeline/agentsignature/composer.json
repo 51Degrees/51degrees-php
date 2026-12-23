@@ -34,10 +34,12 @@
     },
     "suggest":
     {
-        "ext-curl": "Fetches key directories. Without it, supply an HttpClient in the HttpClient setting."
+        "ext-curl": "Fetches key directories. Without it, supply an HttpClient in the HttpClient setting.",
+        "psr/simple-cache": "Keeps key directories between requests, where a PSR-16 cache is supplied in the Cache setting."
     },
     "require-dev":
     {
+        "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
         "phpunit/phpunit": "*",
         "phpstan/phpstan": "^1.10"
     },

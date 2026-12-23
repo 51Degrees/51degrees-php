@@ -28,6 +28,7 @@
       <file>tests/StructuredFieldTests.php</file>
       <file>tests/ElementTests.php</file>
       <file>tests/DirectoryTests.php</file>
+      <file>tests/SharedCacheTests.php</file>
     </testsuite>
   </testsuites>
 </phpunit>

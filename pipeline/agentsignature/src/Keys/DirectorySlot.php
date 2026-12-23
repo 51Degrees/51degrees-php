@@ -43,18 +43,35 @@ final class DirectorySlot
     private int $waitBudgetMs;
     private ?PendingFetch $current = null;
     private ?DirectoryEntry $lastSuccess = null;
+    /** @var null|callable(): ?DirectoryEntry reads the shared cache */
+    private $load;
+    /** @var null|callable(DirectoryEntry): void writes the shared cache */
+    private $save;
+    /** The fetch whose result was last written to the shared cache. */
+    private ?PendingFetch $saved = null;
 
     /**
      * @param callable(): PendingFetch $loader starts a fetch
      * @param callable(): float $clock
+     * @param null|callable(): ?DirectoryEntry $load reads the shared cache
+     * @param null|callable(DirectoryEntry): void $save writes it
      */
-    public function __construct(callable $loader, callable $clock, float $lifetime, float $negativeLifetime, int $waitBudgetMs)
-    {
+    public function __construct(
+        callable $loader,
+        callable $clock,
+        float $lifetime,
+        float $negativeLifetime,
+        int $waitBudgetMs,
+        ?callable $load = null,
+        ?callable $save = null
+    ) {
         $this->loader = $loader;
         $this->clock = $clock;
         $this->lifetime = $lifetime;
         $this->negativeLifetime = $negativeLifetime;
         $this->waitBudgetMs = $waitBudgetMs;
+        $this->load = $load;
+        $this->save = $save;
     }
 
     /**
@@ -64,6 +81,15 @@ final class DirectorySlot
     public function resolve(): ?DirectoryEntry
     {
         if ($this->current === null) {
+            // Where this element has fetched nothing yet, a result another
+            // element kept in the shared cache answers while it is fresh.
+            $stored = $this->load === null ? null : ($this->load)();
+            if ($stored !== null) {
+                $this->remember($stored);
+                if ($this->isFresh($stored)) {
+                    return $this->answer($stored);
+                }
+            }
             $this->current = ($this->loader)();
         }
         $current = $this->current;
@@ -74,10 +100,8 @@ final class DirectorySlot
         }
         $entry = self::resultOf($current);
         $this->remember($entry);
-        $limit = $entry->success
-            ? ($entry->maxAge !== null && $entry->maxAge < $this->lifetime ? (float) $entry->maxAge : $this->lifetime)
-            : $this->negativeLifetime;
-        if (($this->clock)() - $entry->fetchedAt < $limit) {
+        $this->share($current, $entry);
+        if ($this->isFresh($entry)) {
             return $this->answer($entry);
         }
 
@@ -104,8 +128,34 @@ final class DirectorySlot
         }
         $entry = self::resultOf($fetch);
         $this->remember($entry);
+        $this->share($fetch, $entry);
 
         return $this->answer($entry);
+    }
+
+    /**
+     * Whether an entry is younger than its lifetime, being the shorter of
+     * the configured lifetime and the response's max-age for a success, and
+     * the negative lifetime for a failure.
+     */
+    private function isFresh(DirectoryEntry $entry): bool
+    {
+        $limit = $entry->success
+            ? ($entry->maxAge !== null && $entry->maxAge < $this->lifetime ? (float) $entry->maxAge : $this->lifetime)
+            : $this->negativeLifetime;
+
+        return ($this->clock)() - $entry->fetchedAt < $limit;
+    }
+
+    /**
+     * Writes the result of a fetch to the shared cache, once.
+     */
+    private function share(PendingFetch $fetch, DirectoryEntry $entry): void
+    {
+        if ($this->save !== null && $this->saved !== $fetch) {
+            $this->saved = $fetch;
+            ($this->save)($entry);
+        }
     }
 
     private static function resultOf(PendingFetch $fetch): DirectoryEntry

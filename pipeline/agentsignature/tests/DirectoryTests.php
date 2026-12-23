@@ -227,7 +227,7 @@ class DirectoryTests extends TestCase
         $body = RequestSigner::directory();
         $params = '("@authority";req);created=' . RequestSigner::CREATED . ';keyid="' .
             RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
-        $base = '"@authority";req: signature-agent.test' . "\n" . '"@signature-params": ' . $params;
+        $base = '"@authority";req: signature-agent.example' . "\n" . '"@signature-params": ' . $params;
         $good = base64_encode(RequestSigner::signBytes($base));
         $type = ['content-type' => ['application/http-message-signatures-directory+json']];
         $signed = static fn (string $signature, string $tag) => new HttpResponse(200, $type + [
@@ -254,6 +254,47 @@ class DirectoryTests extends TestCase
         $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
 
         $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    /**
+     * @return array<string, array{0: mixed}>
+     */
+    public static function keyTimesAsDotNetReadsThem(): array
+    {
+        $past = RequestSigner::CREATED - 10;
+
+        return [
+            'a number' => [$past],
+            'a number as text' => [(string) $past],
+            'a number with a fraction' => [$past + 0.5],
+        ];
+    }
+
+    /**
+     * @dataProvider keyTimesAsDotNetReadsThem
+     * @param mixed $exp
+     */
+    #[DataProvider('keyTimesAsDotNetReadsThem')]
+    public function testAKeyTimeIsReadAsDotNetReadsIt($exp): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        $key['exp'] = $exp;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [$key]]));
+
+        $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+        $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testAnInlineDirectoryInUnpaddedBase64CannotBeRead(): void
+    {
+        $encoded = rtrim(base64_encode(RequestSigner::directory() . ' '), '=');
+        $this->assertNotSame(0, strlen($encoded) % 4);
+        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' . $encoded]);
+
+        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+        $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
     public function testAJwksUriAcceptsPlainJson(): void

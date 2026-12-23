@@ -120,6 +120,8 @@ class AgentSignatureElement extends FlowElement
     private array $sharedSecretKeysLogged = [];
     /** @var array<string, bool> */
     private array $pendingLogged = [];
+    /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
+    private array $dictionaries = [];
     /** @var null|array<string, AspectPropertyValue> */
     private static ?array $absent = null;
 
@@ -296,6 +298,7 @@ class AgentSignatureElement extends FlowElement
 
     public function processInternal(FlowData $flowData): void
     {
+        $this->dictionaries = [];
         // Nearly every request has no signature, so that is tested before
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
@@ -552,7 +555,13 @@ class AgentSignatureElement extends FlowElement
         }
         $label = $component->stringParameter('key');
         if ($label !== null) {
-            $dictionary = StructuredFieldParser::parseDictionary($header);
+            // Each header is read as a dictionary once for the request, as
+            // a signature can cover many members of it.
+            $key = $prefix . strtolower($name);
+            if (!array_key_exists($key, $this->dictionaries)) {
+                $this->dictionaries[$key] = StructuredFieldParser::parseDictionary($header);
+            }
+            $dictionary = $this->dictionaries[$key];
             if ($dictionary === null || !isset($dictionary[$label])) {
                 return null;
             }

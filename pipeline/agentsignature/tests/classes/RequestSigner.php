@@ -32,7 +32,7 @@ namespace fiftyone\pipeline\agentsignature\tests\classes;
  */
 final class RequestSigner
 {
-    public const AGENT_ORIGIN = 'https://signature-agent.test';
+    public const AGENT_ORIGIN = 'https://signature-agent.example';
     public const DIRECTORY_URL = self::AGENT_ORIGIN . '/.well-known/http-message-signatures-directory';
     public const ED25519_THUMBPRINT = 'poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U';
     public const CREATED = 1735689600;
@@ -55,7 +55,7 @@ final class RequestSigner
     {
         $o = array_merge([
             'label' => 'sig1',
-            'host' => 'example.com',
+            'host' => 'site.example',
             'signatureAgent' => self::AGENT_ORIGIN,
             'signatureAgentLabel' => 'agent1',
             'created' => (string) self::CREATED,

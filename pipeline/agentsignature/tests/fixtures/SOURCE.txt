@@ -1,6 +1,7 @@
 ed25519.json and rsapss.json are the RFC 9421 test keys of Appendix B.1.4 and
 B.1.2, as published in https://github.com/cloudflare/web-bot-auth (Apache
-2.0), examples/rfc9421-keys. They sign nothing outside the tests.
+2.0), examples/rfc9421-keys. They sign nothing outside the tests. The
+Apache 2.0 licence is in LICENSE-Apache-2.0.txt beside them.
 
 rfc9421_appendix_b.json holds the six worked examples of Appendix B.2 of RFC
 9421, HTTP Message Signatures, from https://www.rfc-editor.org/rfc/rfc9421.txt.
@@ -16,7 +17,8 @@ the rule this package follows gives another answer, the case says so in
 rule, ruleAgentSignature, ruleAgentSignatureReason and ruleIsCrawler.
 
 jwk_thumbprint_vectors.json is from https://github.com/cloudflare/web-bot-auth
-(Apache 2.0), packages/jsonwebkey-thumbprint/test/fixtures/vectors.json.
+(Apache 2.0, LICENSE-Apache-2.0.txt),
+packages/jsonwebkey-thumbprint/test/fixtures/vectors.json.
 
 rsapss-limit.json holds the public parts of two RSA test keys, of 8192 and
 8256 bits, made for these tests with the Python cryptography package's

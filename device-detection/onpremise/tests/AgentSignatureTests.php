@@ -50,7 +50,7 @@ class AgentSignatureTests extends TestCase
 {
     private const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' .
         '(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
-    private const DIRECTORY = 'https://signature-agent.test/.well-known/http-message-signatures-directory';
+    private const DIRECTORY = 'https://signature-agent.example/.well-known/http-message-signatures-directory';
     private const KEY_ID = 'poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U';
     private const SEED = 'n4Ni-HpISpVObnQMW0wOhCKROaIKqKtW_2ZYb2p9KcU';
     public const PUBLIC_KEY = 'JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs';
@@ -130,7 +130,7 @@ class AgentSignatureTests extends TestCase
     {
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', self::CHROME);
-        $flowData->evidence->set('header.host', 'example.com');
+        $flowData->evidence->set('header.host', 'site.example');
         $flowData->evidence->set('header.protocol', 'https');
         foreach ($evidence as $key => $value) {
             $flowData->evidence->set($key, $value);
@@ -204,10 +204,10 @@ class AgentSignatureTests extends TestCase
      */
     private static function signed(int $expires): array
     {
-        $agent = '"https://signature-agent.test"';
+        $agent = '"https://signature-agent.example"';
         $params = '("@authority" "signature-agent";key="agent1");created=' . self::CREATED .
             ';expires=' . $expires . ';keyid="' . self::KEY_ID . '";alg="ed25519";tag="web-bot-auth"';
-        $base = '"@authority": example.com' . "\n" .
+        $base = '"@authority": site.example' . "\n" .
             '"signature-agent";key="agent1": ' . $agent . "\n" .
             '"@signature-params": ' . $params;
         $seed = (string) base64_decode(strtr(self::SEED, '-_', '+/') . '=', true);

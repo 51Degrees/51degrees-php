@@ -63,7 +63,7 @@ class ElementTests extends TestCase
         $data = self::processed(Harness::signed(['nonce' => 'n1']))->get('agent-signature');
 
         $this->assertSame('Verified', $data->get('agentsignature')->value);
-        $this->assertSame('https://signature-agent.test', $data->get('AgentSignatureAgent')->value);
+        $this->assertSame('https://signature-agent.example', $data->get('AgentSignatureAgent')->value);
         $this->assertSame(RequestSigner::ED25519_THUMBPRINT, $data->get('AgentSignatureKeyId')->value);
         $this->assertSame('ed25519', $data->get('AgentSignatureAlgorithm')->value);
         $this->assertSame(RequestSigner::CREATED, $data->get('AgentSignatureCreated')->value->getTimestamp());

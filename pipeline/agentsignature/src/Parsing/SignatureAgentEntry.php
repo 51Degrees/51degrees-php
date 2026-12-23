@@ -160,6 +160,10 @@ final class SignatureAgentEntry
             return null;
         }
         if ($isBase64) {
+            // Padded, as .NET requires.
+            if (strlen($payload) % 4 !== 0) {
+                return null;
+            }
             $decoded = base64_decode($payload, true);
 
             return $decoded === false ? null : $decoded;

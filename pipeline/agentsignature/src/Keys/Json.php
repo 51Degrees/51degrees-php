@@ -68,8 +68,12 @@ final class Json
         if (is_int($value)) {
             return $value;
         }
-        if (is_float($value) && floor($value) === $value &&
-            abs($value) < 9.2e18) {
+        // As .NET reads a key time, a number written as text is read, and
+        // a fraction of a second is dropped.
+        if (is_string($value) && preg_match('~^\s*[+-]?\d{1,18}\s*$~', $value) === 1) {
+            return (int) trim($value);
+        }
+        if (is_float($value) && is_finite($value) && abs($value) < 9.2e18) {
             return (int) $value;
         }
 

@@ -141,6 +141,7 @@ class ParityTests extends TestCase
             ));
         }
 
-        return Harness::process($pipeline, $headers);
+        // The corpus was signed by .NET over the host example.com.
+        return Harness::process($pipeline, $headers, [], 'example.com');
     }
 }

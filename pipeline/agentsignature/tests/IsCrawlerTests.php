@@ -196,7 +196,7 @@ class IsCrawlerTests extends TestCase
 
     public function testARepeatedComponentIsMalformedAndStillCounts(): void
     {
-        $flowData = $this->processed(Harness::signed(['extra' => [['"@authority"', 'example.com']]]));
+        $flowData = $this->processed(Harness::signed(['extra' => [['"@authority"', 'site.example']]]));
 
         $this->assertSame('Invalid', Harness::status($flowData));
         $this->assertSame('Malformed', Harness::reason($flowData));
@@ -212,7 +212,7 @@ class IsCrawlerTests extends TestCase
         $extra = static function (int $count): array {
             $components = [];
             for ($i = 1; $i <= $count; ++$i) {
-                $components[] = ['"host";x=' . $i, 'example.com'];
+                $components[] = ['"host";x=' . $i, 'site.example'];
             }
 
             return ['extra' => $components];
@@ -256,7 +256,7 @@ class IsCrawlerTests extends TestCase
         foreach (Harness::signed() as $name => $value) {
             $evidence['query.' . strtolower($name)] = $value;
         }
-        $evidence['query.host'] = 'example.com';
+        $evidence['query.host'] = 'site.example';
         $evidence['query.protocol'] = 'https';
 
         $flowData = Harness::process($pipeline, [], $evidence);

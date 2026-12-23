@@ -241,6 +241,13 @@ This repo has tests for the examples. To run the tests, make sure PHPUnit 9.6 is
 phpunit --fail-on-warning --log-junit test-results.xml
 ```
 
+`tests/AgentSignatureTests.php` runs the agent signature element of
+`pipeline/agentsignature` after this engine. That package is not on
+Packagist, so `composer.json` does not require it. `ci/build-project.ps1`
+installs it from this repository through a copy of `composer.json`,
+`composer.ci.json`, with path repositories. To run these tests yourself,
+install the same way, or leave that file out.
+
 ### Performance
 
 Performance tests for the engine can be found in the `performance-tests` directory. 

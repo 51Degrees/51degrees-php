@@ -97,11 +97,11 @@ final class Harness
      * @param array<string, string> $headers by name
      * @param array<string, string> $evidence more Evidence by key
      */
-    public static function process(Pipeline $pipeline, array $headers, array $evidence = []): FlowData
+    public static function process(Pipeline $pipeline, array $headers, array $evidence = [], string $host = 'site.example'): FlowData
     {
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->set('header.user-agent', RequestSigner::CHROME);
-        $flowData->evidence->set('header.host', 'example.com');
+        $flowData->evidence->set('header.host', $host);
         $flowData->evidence->set('header.protocol', 'https');
         foreach ($headers as $name => $value) {
             $flowData->evidence->set('header.' . strtolower($name), $value);

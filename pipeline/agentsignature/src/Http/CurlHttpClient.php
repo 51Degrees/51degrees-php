@@ -34,8 +34,19 @@ namespace fiftyone\pipeline\agentsignature\Http;
  */
 final class CurlHttpClient implements HttpClient
 {
+    private ?string $caFile;
+
+    /**
+     * @param null|string $caFile a file of the certificate authorities to
+     *   trust in place of the system's, or null for the system's
+     */
+    public function __construct(?string $caFile = null)
+    {
+        $this->caFile = $caFile;
+    }
+
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
     {
-        return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs);
+        return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile);
     }
 }

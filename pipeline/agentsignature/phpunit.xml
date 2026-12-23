@@ -29,6 +29,7 @@
       <file>tests/ElementTests.php</file>
       <file>tests/DirectoryTests.php</file>
       <file>tests/SharedCacheTests.php</file>
+      <file>tests/CurlTransferTests.php</file>
     </testsuite>
   </testsuites>
 </phpunit>

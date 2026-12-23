@@ -54,8 +54,10 @@ final class CurlTransfer implements HttpTransfer
 
     /**
      * @param array<string, string> $headers
+     * @param null|string $caFile the certificate authorities to trust in
+     *   place of the system's, or null
      */
-    public function __construct(string $url, array $headers, int $maxBytes, int $timeoutMs)
+    public function __construct(string $url, array $headers, int $maxBytes, int $timeoutMs, ?string $caFile = null)
     {
         $this->url = $url;
         $this->maxBytes = $maxBytes;
@@ -81,6 +83,9 @@ final class CurlTransfer implements HttpTransfer
             CURLOPT_HEADERFUNCTION => [$this, 'onHeader'],
             CURLOPT_WRITEFUNCTION => [$this, 'onBody'],
         ]);
+        if ($caFile !== null) {
+            curl_setopt($handle, CURLOPT_CAINFO, $caFile);
+        }
         $this->handle = $handle;
         $this->multi = curl_multi_init();
         curl_multi_add_handle($this->multi, $handle);

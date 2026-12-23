@@ -1,0 +1,102 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\tests\classes;
+
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
+
+/**
+ * An HttpClient that answers from responses set by address, and can hold
+ * every request unanswered until it is released.
+ */
+final class FakeHttpClient implements HttpClient
+{
+    /** @var array<string, HttpResponse> */
+    private array $responses = [];
+
+    /** @var array<string> The address of each request started */
+    public array $started = [];
+
+    public bool $held = false;
+
+    public function addDirectory(string $url, string $json, string $mediaType = 'application/http-message-signatures-directory+json', array $headers = []): self
+    {
+        return $this->add($url, new HttpResponse(200, array_merge(['content-type' => [$mediaType]], $headers), $json, $url));
+    }
+
+    public function addStatus(string $url, int $status): self
+    {
+        return $this->add($url, new HttpResponse($status, [], '', $url));
+    }
+
+    public function add(string $url, HttpResponse $response): self
+    {
+        $this->responses[$url] = $response;
+
+        return $this;
+    }
+
+    public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
+    {
+        $this->started[] = $url;
+        $client = $this;
+
+        return new class ($client, $url, $maxBytes) implements HttpTransfer {
+            private FakeHttpClient $client;
+            private string $url;
+            private int $maxBytes;
+
+            public function __construct(FakeHttpClient $client, string $url, int $maxBytes)
+            {
+                $this->client = $client;
+                $this->url = $url;
+                $this->maxBytes = $maxBytes;
+            }
+
+            public function wait(int $milliseconds): ?HttpResponse
+            {
+                if ($this->client->held) {
+                    usleep(min($milliseconds, 1000) * 1000);
+
+                    return null;
+                }
+
+                return $this->client->answer($this->url, $this->maxBytes);
+            }
+        };
+    }
+
+    public function answer(string $url, int $maxBytes): HttpResponse
+    {
+        $response = $this->responses[$url] ?? new HttpResponse(404, [], '', $url);
+        if ($response->body !== null && strlen($response->body) > $maxBytes) {
+            return new HttpResponse($response->status, $response->headers, null, $response->url);
+        }
+
+        return $response;
+    }
+}

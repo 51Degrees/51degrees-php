@@ -1,0 +1,129 @@
+# 51Degrees Pipeline Agent Signature (PHP)
+
+`AgentSignatureElement` for the 51Degrees Pipeline API reads the three HTTP
+request headers an automated agent sends when it signs a request under the
+IETF Web Bot Auth protocol, `Signature`, `Signature-Input` and
+`Signature-Agent`. It checks the signature against a key the agent
+publishes, and reports what the signature proves under the element data key
+`agent-signature`. The
+[agent signature element specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md)
+describes every step.
+
+A request that carries a Web Bot Auth signature says it was sent by an
+automated agent, whether or not the signature checks out. So the element
+also sets `IsCrawler` true in the device detection data, whatever device
+detection read from the User-Agent. Human Confidence, which runs after it,
+then gives Low.
+
+## When a request carries a Web Bot Auth signature
+
+A request carries one when it has both `Signature` and `Signature-Input`,
+and a member of `Signature-Input` has a value that is an Inner List with
+`tag="web-bot-auth"` among its parameters, and the member of `Signature`
+with the same label holds a Byte Sequence. Whether the signature checks out
+does not matter, so every Invalid, Unverified, Timeout and Verified outcome
+with such a signature sets `IsCrawler`. `Signature-Agent` does not matter
+either. A request with neither header, with one of them alone, with a
+header that cannot be read, or whose signatures carry another tag or none,
+leaves `IsCrawler` as device detection set it.
+
+## Using it
+
+Add the element after device detection. Where device detection comes after
+it, the element writes a warning when the Pipeline is built, and a signed
+request keeps the `IsCrawler` that device detection gives.
+
+```php
+use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise;
+
+$pipeline = (new PipelineBuilder())
+    ->add(new DeviceDetectionOnPremise())
+    ->add(new AgentSignatureElement())
+    ->build();
+
+$flowData = $pipeline->createFlowData();
+$flowData->evidence->setFromWebRequest();
+$flowData->process();
+
+echo $flowData->get('agent-signature')->get('AgentSignature')->value;
+echo $flowData->get('device')->get('IsCrawler')->value ? 'crawler' : 'not a crawler';
+```
+
+Where the Pipeline has no device detection, the element writes nothing
+there, adds no error, and still gives its own properties.
+
+## Properties
+
+| Name | Description |
+|---|---|
+| AgentSignature | The outcome, one of Absent, Invalid, Unverified, Timeout and Verified. Always has a value. |
+| AgentSignatureReason | Why the outcome is what it is, one of the reason codes in the specification. Always has a value. |
+| AgentSignatureAgent | The `Signature-Agent` member value as the agent sent it. |
+| AgentSignatureKeyId | The `keyid` signature parameter. |
+| AgentSignatureAlgorithm | The algorithm settled on, such as `ed25519`. |
+| AgentSignatureCreated, AgentSignatureExpires | The `created` and `expires` parameters, as `DateTimeImmutable`. |
+| AgentSignatureNonce | The `nonce` parameter. Checking that a nonce is not reused is for the caller. |
+| AgentSignaturePurpose | What the agent says it uses fetched pages for. |
+| AgentSignatureName, AgentSignatureProductToken, AgentSignatureCardUrl | From the agent card, where there is one. |
+
+Each is an `AspectPropertyValue`, which says why where it has no value.
+
+## Settings
+
+The constructor takes the settings by name in any letter case, as a
+Pipeline configuration file gives them under `BuildParameters`. Periods are
+whole milliseconds, from 0 to one year.
+
+| Setting | Default | Notes |
+|---|---|---|
+| CacheSize | 1000 | The number of key directories held. |
+| CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
+| NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
+| WaitBudget | 350 | How long a request waits for a fetch before it reports Timeout. |
+| FetchTimeout | 5000 | The time limit on a fetch. |
+| ClockSkew | 60000 | The tolerance on `created` and `expires`. |
+| MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
+| Registry | none | The address of a registry of agent cards, or a list of them. |
+| AllowLegacySignatureAgent | true | Whether `Signature-Agent` may be a bare quoted string. |
+| AllowInlineDirectory | false | Whether a key set carried in a `data:` URI is used. Turn it on only where every caller is trusted, such as a test harness. |
+| TrustForwardedEvidence | false | Whether a signature forwarded under the `query.` prefix is checked. Turn it on only in a service that receives forwarded Evidence and that no browser can reach. |
+| MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
+| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
+| Clock | the system clock | A callable giving the time in seconds, in code only. |
+
+## Keys and caching in PHP
+
+Key directories are held for as long as the element is in use. PHP keeps
+nothing between requests, so where the Pipeline is built for each request,
+each request fetches the directory again. Build the Pipeline once in a
+process that serves many requests to keep the directories between them.
+
+A request waits for a fetch for the wait budget. A fetch that has not
+finished then is left as it is, and the next request from that agent that
+uses the same element carries it on. So the first request from an agent can
+report Timeout, which is not a fault.
+
+The registries are read once for the life of the element. A registry or card
+that cannot be fetched then is not fetched again until the element is built
+again, and only the card properties are affected.
+
+## Requirements
+
+PHP 8.0 or later with the sodium, OpenSSL and JSON extensions, and curl for
+the client the element makes for itself. The package requires
+`51degrees/fiftyone.pipeline.core`.
+
+## Tests
+
+```bash
+cd pipeline/agentsignature
+phpunit --testsuite Unit
+```
+
+`tests/ParityTests.php` runs `tests/fixtures/web-bot-auth-corpus.json`, the
+requests the .NET Agent Signature Element was given and what it answered,
+and checks this element gives the same status, reason and `IsCrawler`.
+`device-detection/onpremise/tests/AgentSignatureTests.php` runs the element
+after on-premise device detection from a data file.

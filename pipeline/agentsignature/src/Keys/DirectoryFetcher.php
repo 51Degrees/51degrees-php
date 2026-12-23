@@ -1,0 +1,371 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\Keys;
+
+use fiftyone\pipeline\agentsignature\Constants;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Messages;
+use fiftyone\pipeline\agentsignature\Parsing\SfItem;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
+use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
+use fiftyone\pipeline\agentsignature\Verification\SignatureBase;
+use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
+
+/**
+ * Fetches key directories, agent cards and registries, and checks what
+ * comes back. Each fetch is a generator that a PendingFetch runs, which
+ * yields a FetchRequest for each request and is sent its HttpResponse.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+ */
+final class DirectoryFetcher
+{
+    /** @var callable(): float */
+    private $clock;
+
+    /** @var callable(string, string): void */
+    private $log;
+
+    /**
+     * @param callable(): float $clock the time in seconds
+     * @param callable(string, string): void $log logs a message at a level
+     */
+    public function __construct(callable $clock, callable $log)
+    {
+        $this->clock = $clock;
+        $this->log = $log;
+    }
+
+    /**
+     * Fetches the keys for an address of a type.
+     *
+     * @return \Generator<int, FetchRequest, HttpResponse, DirectoryEntry>
+     */
+    public function fetch(string $url, string $type): \Generator
+    {
+        if (!AddressCheck::isSafe($url)) {
+            return $this->failed($url, 'the address may not be fetched');
+        }
+        if ($type === Constants::AGENT_TYPE_CIMD) {
+            $card = yield from $this->fetchCard($url);
+            if ($card === null) {
+                return $this->failed($url, 'the agent card could not be read');
+            }
+            if ($card->jwks !== null) {
+                return DirectoryEntry::succeeded($card->jwks, $card, ($this->clock)(), null);
+            }
+            if ($card->jwksUri === null || $card->jwksUri === '') {
+                return $this->failed($url, 'the agent card names no keys');
+            }
+            if (!AddressCheck::isSafe($card->jwksUri)) {
+                return $this->failed($url, 'the agent card names an address that may not be fetched');
+            }
+
+            return yield from $this->fetchDirectory($card->jwksUri, Constants::AGENT_TYPE_JWKS_URI, $card);
+        }
+
+        return yield from $this->fetchDirectory($url, $type, null);
+    }
+
+    /**
+     * Reads a key set carried inline.
+     */
+    public function readInline(string $url, string $content): DirectoryEntry
+    {
+        $directory = KeyDirectory::fromJson($content);
+        if ($directory === null) {
+            return $this->failed($url, 'the directory could not be read');
+        }
+        $this->reportMillisecondTimes($url, $directory);
+
+        return DirectoryEntry::succeeded($directory, null, ($this->clock)(), null);
+    }
+
+    /**
+     * Fetches an agent card, giving null where it cannot be read.
+     *
+     * @return \Generator<int, FetchRequest, HttpResponse, ?AgentCard>
+     */
+    public function fetchCard(string $url): \Generator
+    {
+        if (!AddressCheck::isSafe($url)) {
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, 'the address may not be fetched');
+
+            return null;
+        }
+        $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE);
+        $failure = self::responseFailure($response, $url, 'the card');
+        if ($failure !== null) {
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure);
+
+            return null;
+        }
+        $card = AgentCard::parse((string) $response->body, $url);
+        if ($card === null) {
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, 'the card could not be read');
+        }
+
+        return $card;
+    }
+
+    /**
+     * Fetches a registry and every card it lists, as the cards by the
+     * address of their keys.
+     *
+     * @param array<string> $registries
+     * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
+     */
+    public function fetchCards(array $registries): \Generator
+    {
+        $cards = [];
+        foreach ($registries as $registry) {
+            $response = yield new FetchRequest($registry, 'text/plain');
+            $failure = self::responseFailure($response, $registry, 'the registry', false);
+            if ($failure !== null) {
+                $this->logFailure(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure);
+                continue;
+            }
+            foreach (self::parseRegistry((string) $response->body) as $cardUrl) {
+                $card = yield from $this->fetchCard($cardUrl);
+                if ($card !== null && $card->jwksUri !== null && $card->jwksUri !== '') {
+                    $cards[$card->jwksUri] = $card;
+                }
+            }
+        }
+
+        return $cards;
+    }
+
+    /**
+     * The card addresses a registry lists, one to a line, where a # starts
+     * a comment. A line whose address may not be fetched is dropped.
+     *
+     * @return array<string>
+     */
+    public static function parseRegistry(string $text): array
+    {
+        $result = [];
+        foreach (explode("\n", $text) as $line) {
+            $comment = strpos($line, '#');
+            if ($comment !== false) {
+                $line = substr($line, 0, $comment);
+            }
+            $line = trim($line);
+            if ($line !== '' && AddressCheck::isSafe($line)) {
+                $result[] = $line;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return \Generator<int, FetchRequest, HttpResponse, DirectoryEntry>
+     */
+    private function fetchDirectory(string $url, string $type, ?AgentCard $card): \Generator
+    {
+        $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE);
+        $failure = self::responseFailure($response, $url, 'the document', false);
+        if ($failure !== null) {
+            return $this->failed($url, $failure);
+        }
+        if (self::wasRedirected($response, $url)) {
+            return $this->failed($url, 'the request was redirected');
+        }
+        $mediaType = $response->mediaType();
+        if (!self::isAcceptableMediaType($mediaType, $type)) {
+            return $this->failed($url, sprintf("the media type was '%s'", $mediaType ?? 'absent'));
+        }
+        $body = (string) $response->body;
+        $directory = KeyDirectory::fromJson($body);
+        if ($directory === null) {
+            return $this->failed($url, 'the directory could not be read');
+        }
+        $this->reportMillisecondTimes($url, $directory);
+        $signatureFailure = self::responseSignatureFailure($url, $response, $body, $directory);
+        if ($signatureFailure !== null) {
+            return $this->failed($url, $signatureFailure);
+        }
+
+        return DirectoryEntry::succeeded($directory, $card, ($this->clock)(), $response->maxAge());
+    }
+
+    /**
+     * Why a response cannot be used, or null where it can.
+     */
+    private static function responseFailure(HttpResponse $response, string $url, string $what, bool $checkRedirect = true): ?string
+    {
+        if ($response->error !== null) {
+            return $response->error;
+        }
+        if ($response->status !== 200) {
+            return sprintf('the response status was %d', $response->status);
+        }
+        if ($checkRedirect && self::wasRedirected($response, $url)) {
+            return 'the request was redirected';
+        }
+        if ($response->body === null) {
+            return $what . ' was too long to read';
+        }
+
+        return null;
+    }
+
+    private static function wasRedirected(HttpResponse $response, string $url): bool
+    {
+        return $response->url !== '' && self::normalize($response->url) !== self::normalize($url);
+    }
+
+    private static function normalize(string $url): string
+    {
+        $parts = AddressCheck::parse($url);
+        if ($parts === null) {
+            return $url;
+        }
+        $path = (string) ($parts['path'] ?? '');
+
+        return AddressCheck::origin($parts) . ($path === '' ? '/' : $path) .
+            (isset($parts['query']) ? '?' . $parts['query'] : '');
+    }
+
+    private static function isAcceptableMediaType(?string $mediaType, string $type): bool
+    {
+        return $mediaType === Constants::DIRECTORY_MEDIA_TYPE ||
+            ($type === Constants::AGENT_TYPE_JWKS_URI && $mediaType === Constants::JSON_MEDIA_TYPE);
+    }
+
+    /**
+     * Checks the signature a directory response carries under the
+     * directory tag, with the key in the body it names, after its content
+     * digest. Gives why it fails, or null.
+     */
+    private static function responseSignatureFailure(string $url, HttpResponse $response, string $body, KeyDirectory $directory): ?string
+    {
+        $signatureHeader = $response->header('signature');
+        $inputHeader = $response->header('signature-input');
+        if ($signatureHeader === null && $inputHeader === null) {
+            return null;
+        }
+        if ($signatureHeader === null || $inputHeader === null) {
+            return 'the response signature headers were incomplete';
+        }
+        $input = StructuredFieldParser::parseDictionary($inputHeader);
+        $signature = StructuredFieldParser::parseDictionary($signatureHeader);
+        $candidates = $input === null || $signature === null
+            ? null
+            : SignatureCandidate::build($input, $signature);
+        if ($candidates === null) {
+            return 'the response signature headers could not be read';
+        }
+        $candidate = null;
+        foreach ($candidates as $possible) {
+            if ($possible->tag === Constants::TAG_DIRECTORY) {
+                $candidate = $possible;
+                break;
+            }
+        }
+        if ($candidate === null) {
+            return null;
+        }
+        $digest = $response->header('content-digest');
+        if ($digest !== null && !self::digestMatches($digest, $body)) {
+            return 'the content digest did not match the body';
+        }
+        $parts = AddressCheck::parse($url);
+        $authority = $parts === null
+            ? null
+            : SignatureBase::authority(
+                (string) $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : ''),
+                strtolower((string) $parts['scheme'])
+            );
+        $resolve = static function (string $name, SfItem $component) use ($authority, $response): ?string {
+            if ($name === '@authority') {
+                return $component->hasParameter('req') ? $authority : null;
+            }
+            if ($name !== '' && $name[0] === '@') {
+                return null;
+            }
+            if ($component->hasParameter('req')) {
+                return null;
+            }
+            $value = $response->header($name);
+
+            return $value === null ? null : trim($value);
+        };
+        $base = null;
+        if (SignatureBase::build($candidate->coveredComponents, $candidate->signatureParams, $resolve, $base) !== SignatureBase::BUILT) {
+            return 'a covered component of the response signature could not be rebuilt';
+        }
+        $key = $directory->findKey($candidate->keyId);
+        if ($key === null) {
+            return 'the response signature named a key the directory does not hold';
+        }
+        [$algorithm, $supported] = SignatureVerifier::resolveAlgorithm($key, $candidate->algorithm);
+        if (!$supported || !SignatureVerifier::verify($algorithm, $key, (string) $base, $candidate->signature)) {
+            return 'the response signature did not check out';
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether the sha-256 member of a Content-Digest header matches the
+     * body. A digest that cannot be read is not evidence against it.
+     */
+    private static function digestMatches(string $header, string $body): bool
+    {
+        $dictionary = StructuredFieldParser::parseDictionary($header);
+        if ($dictionary === null) {
+            return false;
+        }
+        $member = $dictionary['sha-256'] ?? null;
+        $expected = $member === null ? null : $member->bytes();
+        if ($expected === null) {
+            return true;
+        }
+
+        return hash_equals($expected, hash('sha256', $body, true));
+    }
+
+    private function failed(string $url, string $reason): DirectoryEntry
+    {
+        ($this->log)('warning', sprintf(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason));
+
+        return DirectoryEntry::failed(($this->clock)(), $reason);
+    }
+
+    private function logFailure(string $message, string $url, string $reason): void
+    {
+        ($this->log)('warning', sprintf($message, $url, $reason));
+    }
+
+    private function reportMillisecondTimes(string $url, KeyDirectory $directory): void
+    {
+        if ($directory->timesWereInMilliseconds) {
+            ($this->log)('debug', sprintf(Messages::LOG_MILLISECOND_KEY_TIMES, $url));
+        }
+    }
+}

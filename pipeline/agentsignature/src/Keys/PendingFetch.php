@@ -1,0 +1,167 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\Keys;
+
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
+
+/**
+ * A fetch that has started, which runs while it is waited on. A fetch is
+ * a generator that yields each FetchRequest it needs, is sent each
+ * HttpResponse, and returns its result. A fetch not finished when a wait
+ * ends is left as it is, so a later wait carries on with it.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+ */
+final class PendingFetch
+{
+    private \Generator $fetch;
+    private HttpClient $client;
+    private string $userAgent;
+    private int $maxBytes;
+    /** The time the fetch must end by, from hrtime in nanoseconds. */
+    private int $deadline;
+    private int $timeoutMs;
+    private ?HttpTransfer $transfer = null;
+    private ?FetchRequest $request = null;
+    private bool $finished = false;
+    /** @var mixed */
+    private $result = null;
+    /** @var callable(string): mixed gives the result of a fetch that failed */
+    private $onFailure;
+
+    /**
+     * @param callable(string): mixed $onFailure gives the result of a
+     *   fetch that threw or ran out of time, from the reason
+     */
+    public function __construct(
+        \Generator $fetch,
+        HttpClient $client,
+        string $userAgent,
+        int $maxBytes,
+        int $timeoutMs,
+        callable $onFailure
+    ) {
+        $this->fetch = $fetch;
+        $this->client = $client;
+        $this->userAgent = $userAgent;
+        $this->maxBytes = $maxBytes;
+        $this->timeoutMs = $timeoutMs;
+        $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+        $this->onFailure = $onFailure;
+        $this->step(null);
+    }
+
+    public function isFinished(): bool
+    {
+        return $this->finished;
+    }
+
+    /**
+     * The result, once the fetch has finished.
+     *
+     * @return mixed
+     */
+    public function result()
+    {
+        return $this->result;
+    }
+
+    /**
+     * Runs the fetch for at most the time given.
+     *
+     * @return bool whether it has finished
+     */
+    public function wait(int $milliseconds): bool
+    {
+        $end = hrtime(true) + max(0, $milliseconds) * 1000000;
+        while (!$this->finished && $this->transfer !== null && $this->request !== null) {
+            $now = hrtime(true);
+            $left = intdiv(max(0, min($end, $this->deadline) - $now), 1000000);
+            try {
+                $response = $this->transfer->wait($left);
+            } catch (\Throwable $e) {
+                $response = HttpResponse::failed($this->request->url, $e->getMessage());
+            }
+            if ($response === null) {
+                if (hrtime(true) >= $this->deadline) {
+                    $this->fail(sprintf('the fetch took longer than %dms', $this->timeoutMs));
+
+                    break;
+                }
+                if (hrtime(true) >= $end) {
+                    break;
+                }
+
+                continue;
+            }
+            $this->transfer = null;
+            $this->step($response);
+        }
+
+        return $this->finished;
+    }
+
+    /**
+     * Sends the fetch a response, or starts it, and starts the next
+     * request it asks for.
+     */
+    private function step(?HttpResponse $response): void
+    {
+        try {
+            $request = $response === null ? $this->fetch->current() : $this->fetch->send($response);
+            if (!$this->fetch->valid()) {
+                $this->finished = true;
+                $this->result = $this->fetch->getReturn();
+
+                return;
+            }
+            if (!$request instanceof FetchRequest) {
+                $this->fail('the fetch asked for something other than a request');
+
+                return;
+            }
+            $this->request = $request;
+            $remaining = intdiv(max(1, $this->deadline - hrtime(true)), 1000000);
+            $this->transfer = $this->client->start(
+                $request->url,
+                ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
+                $this->maxBytes,
+                max(1, $remaining)
+            );
+        } catch (\Throwable $e) {
+            $this->fail($e->getMessage());
+        }
+    }
+
+    private function fail(string $reason): void
+    {
+        $this->finished = true;
+        $this->transfer = null;
+        $this->result = ($this->onFailure)($reason);
+    }
+}

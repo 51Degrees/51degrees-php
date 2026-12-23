@@ -1,0 +1,159 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\Keys;
+
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+
+/**
+ * The key directories the element has fetched, a least recently used
+ * cache keyed on the key address and the member type. A request waits for
+ * a fetch only for the wait budget, and a fetch it leaves is carried on by
+ * the next request that looks the address up. The cache lives as long as
+ * the element, so it is shared by the requests of one PHP process that
+ * use the same element.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+ */
+final class DirectoryCache
+{
+    private DirectoryFetcher $fetcher;
+    private HttpClient $client;
+    /** @var callable(): float */
+    private $clock;
+    private int $size;
+    private float $lifetime;
+    private float $negativeLifetime;
+    private int $waitBudgetMs;
+    private int $fetchTimeoutMs;
+    private int $maxResponseBytes;
+    private string $userAgent;
+    private int $fetchCount = 0;
+
+    /** @var array<string, DirectorySlot> Least recently used first */
+    private array $slots = [];
+
+    /**
+     * @param callable(): float $clock the time in seconds
+     */
+    public function __construct(
+        DirectoryFetcher $fetcher,
+        HttpClient $client,
+        callable $clock,
+        int $size,
+        int $lifetimeMs,
+        int $negativeLifetimeMs,
+        int $waitBudgetMs,
+        int $fetchTimeoutMs,
+        int $maxResponseBytes,
+        string $userAgent
+    ) {
+        $this->fetcher = $fetcher;
+        $this->client = $client;
+        $this->clock = $clock;
+        $this->size = max(1, $size);
+        $this->lifetime = $lifetimeMs / 1000;
+        $this->negativeLifetime = $negativeLifetimeMs / 1000;
+        $this->waitBudgetMs = $waitBudgetMs;
+        $this->fetchTimeoutMs = $fetchTimeoutMs;
+        $this->maxResponseBytes = $maxResponseBytes;
+        $this->userAgent = $userAgent;
+    }
+
+    /**
+     * How many fetches the cache has started.
+     */
+    public function fetchCount(): int
+    {
+        return $this->fetchCount;
+    }
+
+    /**
+     * The directory for an agent, or null where its fetch had not finished
+     * when the wait budget ran out.
+     */
+    public function lookup(SignatureAgentEntry $agent): ?DirectoryEntry
+    {
+        if ($agent->inlineDirectory !== null) {
+            return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
+        }
+
+        return $this->slot((string) $agent->keyUrl, $agent->type)->resolve();
+    }
+
+    /**
+     * Starts a fetch made of the generator given, with the cache's client
+     * and limits.
+     */
+    public function start(\Generator $fetch, callable $onFailure): PendingFetch
+    {
+        return new PendingFetch(
+            $fetch,
+            $this->client,
+            $this->userAgent,
+            $this->maxResponseBytes,
+            $this->fetchTimeoutMs,
+            $onFailure
+        );
+    }
+
+    public function waitBudgetMs(): int
+    {
+        return $this->waitBudgetMs;
+    }
+
+    private function slot(string $url, string $type): DirectorySlot
+    {
+        $key = $type . ' ' . $url;
+        if (isset($this->slots[$key])) {
+            $slot = $this->slots[$key];
+            unset($this->slots[$key]);
+            $this->slots[$key] = $slot;
+
+            return $slot;
+        }
+        $slot = new DirectorySlot(
+            function () use ($url, $type): PendingFetch {
+                ++$this->fetchCount;
+
+                return $this->start(
+                    $this->fetcher->fetch($url, $type),
+                    fn (string $reason) => DirectoryEntry::failed(($this->clock)(), $reason)
+                );
+            },
+            $this->clock,
+            $this->lifetime,
+            $this->negativeLifetime,
+            $this->waitBudgetMs
+        );
+        $this->slots[$key] = $slot;
+        while (count($this->slots) > $this->size) {
+            unset($this->slots[array_key_first($this->slots)]);
+        }
+
+        return $slot;
+    }
+}

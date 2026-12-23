@@ -1,0 +1,316 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\tests;
+
+use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
+use fiftyone\pipeline\agentsignature\tests\classes\Harness;
+use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
+use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
+use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Logger;
+use fiftyone\pipeline\core\PipelineBuilder;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The steps of the process, the element's properties and settings, and
+ * where it goes in the Pipeline.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#process
+ */
+class ElementTests extends TestCase
+{
+    public function testARequestWithNoSignatureIsAbsentWithAReasonForEveryProperty(): void
+    {
+        $flowData = self::processed([]);
+        $data = $flowData->get('agent-signature');
+
+        $this->assertSame('Absent', $data->get('AgentSignature')->value);
+        $this->assertSame('NoSignature', $data->get('AgentSignatureReason')->value);
+        foreach (['AgentSignatureAgent', 'AgentSignatureKeyId', 'AgentSignatureCreated', 'AgentSignatureNonce'] as $name) {
+            $this->assertFalse($data->get($name)->hasValue);
+            $this->assertSame('No signature headers were present in the request', $data->get($name)->noValueMessage);
+        }
+        $this->assertSame('No agent card available', $data->get('AgentSignatureName')->noValueMessage);
+    }
+
+    public function testAVerifiedSignatureReportsWhatItCarried(): void
+    {
+        $data = self::processed(Harness::signed(['nonce' => 'n1']))->get('agent-signature');
+
+        $this->assertSame('Verified', $data->get('agentsignature')->value);
+        $this->assertSame('https://signature-agent.test', $data->get('AgentSignatureAgent')->value);
+        $this->assertSame(RequestSigner::ED25519_THUMBPRINT, $data->get('AgentSignatureKeyId')->value);
+        $this->assertSame('ed25519', $data->get('AgentSignatureAlgorithm')->value);
+        $this->assertSame(RequestSigner::CREATED, $data->get('AgentSignatureCreated')->value->getTimestamp());
+        $this->assertSame(RequestSigner::EXPIRES, $data->get('AgentSignatureExpires')->value->getTimestamp());
+        $this->assertSame('n1', $data->get('AgentSignatureNonce')->value);
+        $this->assertSame('The agent does not say what its keys are for', $data->get('AgentSignaturePurpose')->noValueMessage);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: string, 2: string}>
+     */
+    public static function steps(): array
+    {
+        return [
+            'created out of range' => [['created' => '999999999999999'], 'Invalid', 'Malformed'],
+            'no keyid' => [['omitKeyId' => true], 'Invalid', 'MissingParameter'],
+            'created in the future' => [['created' => (string) (Harness::NOW + 120)], 'Invalid', 'NotYetValid'],
+            'expired' => [['expires' => (string) (Harness::NOW - 120)], 'Invalid', 'Expired'],
+            'not bound to the request' => [['coverAuthority' => false], 'Invalid', 'UnboundSignature'],
+            'a header outside the accepted Evidence' => [['extra' => [['"content-type"', 'text/html']]], 'Unverified', 'ComponentUnavailable'],
+            'a request line the Evidence lacks' => [['extra' => [['"@method"', 'GET']]], 'Unverified', 'ComponentUnavailable'],
+            'a key the directory lacks' => [['keyId' => 'unknown'], 'Invalid', 'UnknownKey'],
+            'an algorithm the key does not have' => [['algorithm' => 'rsa-pss-sha512'], 'Unverified', 'UnsupportedAlgorithm'],
+            'no agent' => [['signatureAgent' => null], 'Unverified', 'NoAgent'],
+        ];
+    }
+
+    /**
+     * @dataProvider steps
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('steps')]
+    public function testEachStepGivesItsStatusAndReason(array $options, string $status, string $reason): void
+    {
+        $flowData = self::processed(Harness::signed($options));
+
+        $this->assertSame([$status, $reason], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testTheRequestLineIsReadFromTheServerEvidence(): void
+    {
+        $headers = Harness::signed(['extra' => [['"@method"', 'GET'], ['"@path"', '/a'], ['"@query"', '?b=1']]]);
+
+        $flowData = Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]),
+            $headers,
+            ['server.request-method' => 'GET', 'server.request-path' => '/a', 'server.request-query' => 'b=1']
+        );
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testAMaximumLifetimeMakesALongSignatureExpired(): void
+    {
+        $flowData = self::processed(Harness::signed(), ['MaxLifetime' => 1000]);
+
+        $this->assertSame(['Invalid', 'Expired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testAnInlineDirectoryIsRefusedUnlessAllowed(): void
+    {
+        $inline = 'data:application/http-message-signatures-directory+json;base64,' .
+            base64_encode(RequestSigner::directory());
+        $headers = Harness::signed(['signatureAgent' => $inline]);
+
+        $refused = self::processed($headers);
+        $allowed = self::processed($headers, ['AllowInlineDirectory' => true]);
+
+        $this->assertSame(['Unverified', 'InlineDirectory'], [Harness::status($refused), Harness::reason($refused)]);
+        $this->assertSame('Verified', Harness::status($allowed));
+    }
+
+    public function testTheLegacySignatureAgentFormIsReadUnlessTurnedOff(): void
+    {
+        $headers = Harness::signed(['signatureAgentLabel' => null]);
+
+        $this->assertSame('Verified', Harness::status(self::processed($headers)));
+        $off = self::processed($headers, ['AllowLegacySignatureAgent' => false]);
+        $this->assertSame(['Invalid', 'Malformed'], [Harness::status($off), Harness::reason($off)]);
+    }
+
+    public function testTheFirstOfSeveralTaggedSignaturesThatVerifiesAnswers(): void
+    {
+        $bad = Harness::signed(['label' => 'sig0', 'keyId' => 'unknown']);
+        $good = Harness::signed();
+
+        $flowData = self::processed([
+            'Signature' => $bad['Signature'] . ', ' . $good['Signature'],
+            'Signature-Input' => $bad['Signature-Input'] . ', ' . $good['Signature-Input'],
+            'Signature-Agent' => $good['Signature-Agent'],
+        ]);
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testNoMoreThanThreeTaggedSignaturesAreChecked(): void
+    {
+        $signatures = [];
+        $inputs = [];
+        foreach (['sig0', 'sig2', 'sig3'] as $label) {
+            $bad = Harness::signed(['label' => $label, 'keyId' => 'unknown']);
+            $signatures[] = $bad['Signature'];
+            $inputs[] = $bad['Signature-Input'];
+        }
+        $good = Harness::signed();
+
+        $flowData = self::processed([
+            'Signature' => implode(', ', $signatures) . ', ' . $good['Signature'],
+            'Signature-Input' => implode(', ', $inputs) . ', ' . $good['Signature-Input'],
+            'Signature-Agent' => $good['Signature-Agent'],
+        ]);
+
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testASharedSecretIsLoggedOnceForEachKey(): void
+    {
+        $logger = self::keepingLogger();
+        $client = (new FakeHttpClient())->addDirectory(
+            RequestSigner::DIRECTORY_URL,
+            '{"keys":[{"kty":"oct","kid":"secret"}]}'
+        );
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element($client)], $logger);
+        $headers = Harness::signed(['keyId' => 'secret', 'algorithm' => 'hmac-sha256']);
+
+        $first = Harness::process($pipeline, $headers);
+        Harness::process($pipeline, $headers);
+
+        $this->assertSame(['Unverified', 'UnsupportedAlgorithm'], [Harness::status($first), Harness::reason($first)]);
+        $this->assertCount(1, array_filter($logger->messages, fn (string $m) => strpos($m, 'shared secret') !== false));
+    }
+
+    public function testDeviceDetectionAfterTheElementWritesOneWarning(): void
+    {
+        $after = self::keepingLogger();
+        $before = self::keepingLogger();
+
+        Harness::pipeline([Harness::element(Harness::answering()), SourceEngine::desktopChrome()], $after);
+        Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())], $before);
+
+        $this->assertCount(1, $after->messages);
+        $this->assertStringContainsString('after device detection', $after->messages[0]);
+        $this->assertSame([], $before->messages);
+    }
+
+    public function testTheElementAcceptsOnlyItsEvidence(): void
+    {
+        $plain = new AgentSignatureElement();
+        $trusting = new AgentSignatureElement(['TrustForwardedEvidence' => true]);
+
+        foreach (['header.signature', 'header.Signature-Input', 'header.signature-agent', 'header.host',
+            'header.protocol', 'server.request-method', 'server.request-path', 'server.request-query'] as $key) {
+            $this->assertTrue($plain->filterEvidenceKey($key), $key);
+            $this->assertTrue($trusting->filterEvidenceKey($key), $key);
+        }
+        foreach (['query.signature', 'query.host', 'query.request-path'] as $key) {
+            $this->assertFalse($plain->filterEvidenceKey($key), $key);
+            $this->assertTrue($trusting->filterEvidenceKey($key), $key);
+        }
+        $this->assertFalse($plain->filterEvidenceKey('header.user-agent'));
+        $this->assertFalse($plain->filterEvidenceKey('header.content-type'));
+        $this->assertFalse($trusting->filterEvidenceKey('query.content-type'));
+    }
+
+    public function testTheElementListsItsProperties(): void
+    {
+        $element = new AgentSignatureElement();
+
+        $this->assertSame('agent-signature', $element->dataKey);
+        $this->assertSame(['device'], $element->getSharedDataKeys());
+        $this->assertCount(12, $element->getProperties());
+        $this->assertSame('AgentSignature', $element->getProperties()['agentsignature']['name']);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function badSettings(): array
+    {
+        return [
+            'an unknown name' => [['WaitBudgetMs' => 1]],
+            'a negative period' => [['WaitBudget' => -1]],
+            'a period over a year' => [['CacheLifetime' => 365 * 24 * 60 * 60 * 1000 + 1]],
+            'a cache of no directories' => [['CacheSize' => 0]],
+            'no bytes to read' => [['MaxResponseBytes' => 0]],
+            'a flag that is not one' => [['AllowInlineDirectory' => 'yes']],
+            'a client that is not one' => [['HttpClient' => new \stdClass()]],
+        ];
+    }
+
+    /**
+     * @dataProvider badSettings
+     * @param array<string, mixed> $settings
+     */
+    #[DataProvider('badSettings')]
+    public function testABadSettingIsRefusedWhenTheElementIsBuilt(array $settings): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new AgentSignatureElement($settings);
+    }
+
+    public function testTheElementIsBuiltFromAConfigurationFile(): void
+    {
+        $pipeline = (new PipelineBuilder())->buildFromConfig([
+            'PipelineOptions' => ['Elements' => [[
+                'BuilderName' => AgentSignatureElement::class,
+                'BuildParameters' => ['waitBudget' => 100, 'TrustForwardedEvidence' => 'true', 'Registry' => 'https://registry.example/list'],
+            ]]],
+        ]);
+
+        $this->assertTrue($pipeline->getElement('agent-signature')->filterEvidenceKey('query.signature'));
+    }
+
+    public function testARegistryAtAnAddressThatMayNotBeFetchedIsIgnoredWithAWarning(): void
+    {
+        $logger = self::keepingLogger();
+
+        Harness::pipeline([new AgentSignatureElement(['Registry' => ['http://registry.example/list', 'https://10.0.0.1/list']])], $logger);
+
+        $this->assertCount(2, $logger->messages);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $settings
+     */
+    private static function processed(array $headers, array $settings = []): FlowData
+    {
+        return Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering(), $settings)]),
+            $headers
+        );
+    }
+
+    private static function keepingLogger(): Logger
+    {
+        return new class ('debug') extends Logger {
+            /** @var array<string> */
+            public array $messages = [];
+
+            public function logInternal(array $log): void
+            {
+                if ($log['level'] === 'warning') {
+                    $this->messages[] = $log['message'];
+                }
+            }
+        };
+    }
+}

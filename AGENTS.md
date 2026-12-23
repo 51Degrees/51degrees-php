@@ -411,6 +411,10 @@ in the pull request that removes it, never in the code.
   submodule's case files, so never edit a script there. Change the script in
   derived-properties, then run `pipeline/derivedproperty/ci/update-packages.ps1`,
   which also rewrites the compiled scripts in its `compiled` folder.
+- `pipeline/agentsignature`: `51degrees/fiftyone.pipeline.agentsignature`.
+  It sets IsCrawler in the device data, through `FlowData::setValue` and
+  the `device` key it lists in `getSharedDataKeys`, so it goes after device
+  detection.
 - `device-detection/cloud`: `51degrees/fiftyone.devicedetection`
 - `device-detection/onpremise`: `51degrees/fiftyone.devicedetection` (same name, path repository only)
 - `location`: `51degrees/fiftyone.geolocation`
@@ -428,6 +432,7 @@ ip-intelligence also requires translation.
 translation and device-detection/onpremise require core and engines.
 did requires no other 51Degrees package.
 derivedproperty requires core.
+agentsignature requires core.
 The `require` section of each package `composer.json` is the source of truth.
 `DependsOn` in `ci/packages.json` must name the same packages, which the
 publish checks before it tags anything.

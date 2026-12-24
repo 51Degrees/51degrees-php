@@ -51,7 +51,7 @@ final class Messages
     public const LOG_FETCH_LIMIT = "The key directory at '%s' was not fetched, because this element already holds %d fetches unfinished, so this request reports the Timeout status.";
     public const LOG_CARD_FETCH_FAILED = "The agent card at '%s' could not be read because %s. The signature status is unaffected.";
     public const LOG_REGISTRY_FETCH_FAILED = "The agent card registry at '%s' could not be read because %s. The signature status is unaffected.";
-    public const LOG_REGISTRY_IGNORED = "The agent card registry at '%s' is ignored. The element reads a registry only at an HTTPS address that carries no user information and is not written as a private address. The signature status is unaffected.";
+    public const LOG_REGISTRY_IGNORED = "The agent card registry at '%s' is ignored. The element reads a registry only at an HTTPS address that carries no user information and is not written as an address that is not globally reachable. The signature status is unaffected.";
     public const LOG_MILLISECOND_KEY_TIMES = "The key directory at '%s' carried key times in milliseconds where the standard uses seconds, so the times were divided by 1,000.";
     public const LOG_SHARED_SECRET = "A request was signed with the shared secret algorithm '%s' using key id '%s'. The Web Bot Auth protocol forbids shared secrets, so the signature was not verified. This points at a misconfigured agent and is worth an operator's attention.";
 

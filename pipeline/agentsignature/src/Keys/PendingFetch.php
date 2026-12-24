@@ -48,6 +48,13 @@ final class PendingFetch
     private int $timeoutMs;
     private ?HttpTransfer $transfer = null;
     private ?FetchRequest $request = null;
+
+    /**
+     * The time starting the fetch took before it was first waited on, in
+     * nanoseconds, such as a name lookup, which the first wait counts
+     * against its time.
+     */
+    private int $startedNs = 0;
     private bool $finished = false;
     /** @var mixed */
     private $result = null;
@@ -73,7 +80,9 @@ final class PendingFetch
         $this->timeoutMs = $timeoutMs;
         $this->deadline = hrtime(true) + $timeoutMs * 1000000;
         $this->onFailure = $onFailure;
+        $started = hrtime(true);
         $this->step(null);
+        $this->startedNs = hrtime(true) - $started;
     }
 
     public function isFinished(): bool
@@ -112,13 +121,16 @@ final class PendingFetch
     }
 
     /**
-     * Runs the fetch for at most the time given.
+     * Runs the fetch for at most the time given. The first wait counts the
+     * time starting the fetch took, so a request waits no longer in all
+     * than the time given.
      *
      * @return bool whether it has finished
      */
     public function wait(int $milliseconds): bool
     {
-        $end = hrtime(true) + max(0, $milliseconds) * 1000000;
+        $end = hrtime(true) + max(0, $milliseconds) * 1000000 - $this->startedNs;
+        $this->startedNs = 0;
         while (!$this->finished && $this->transfer !== null && $this->request !== null) {
             $now = hrtime(true);
             $left = intdiv(max(0, min($end, $this->deadline) - $now), 1000000);

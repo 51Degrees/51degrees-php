@@ -76,6 +76,22 @@ class DirectoryTests extends TestCase
         $this->assertSame(1, $element->fetchCount());
     }
 
+    public function testTheTimeStartingAFetchTakesCountsAgainstTheWaitBudget(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+        $client->startMs = 400;
+        $element = $this->element($client, ['WaitBudget' => 300, 'FetchTimeout' => 5000]);
+        $pipeline = self::pipeline($element);
+
+        $started = hrtime(true);
+        $flowData = Harness::process($pipeline, Harness::signed());
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertLessThan(0.6, $seconds);
+    }
+
     public function testAFetchLeftPastItsTimeLimitIsStartedAgain(): void
     {
         $client = Harness::answering();

@@ -140,6 +140,15 @@ unfinished, each with its connection open. A request that would start one
 more reports Timeout, and a fetch past its fetch timeout is dropped on the
 next lookup. A fetch cannot outlive the PHP request that started it.
 
+The element's own client looks up each key address's host name itself,
+once, checks each address it gets, and connects only to one that passed,
+with no proxy. The address rule is the IANA Special-Purpose Address
+Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
+RFC 8190 section 2.1 defines it), and a multicast address is refused too.
+The lookup counts against the fetch timeout and the wait budget. PHP's name
+lookup runs to its end once it starts, so a request whose lookup takes
+longer than the wait budget waits for the lookup and then reports Timeout.
+
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built
 again, and only the card properties are affected.

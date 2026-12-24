@@ -46,6 +46,9 @@ final class CurlHttpClient implements HttpClient
     /** The reason a fetch fails where no address passes. */
     public const REFUSED_ADDRESS = 'the address may not be fetched';
 
+    /** The reason a fetch fails where the name lookup used its time limit. */
+    public const LOOKUP_TOO_LONG = 'the name lookup took longer than the time limit';
+
     private ?string $caFile;
 
     /** @var \Closure(string): array<string> */
@@ -79,8 +82,15 @@ final class CurlHttpClient implements HttpClient
         }
         $host = trim((string) $parts['host'], '[]');
         $port = (int) ($parts['port'] ?? 443);
+        $started = hrtime(true);
         $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false ?
             [$host] : ($this->lookup)($host);
+        // The lookup counts against the fetch's time limit, so curl gets
+        // only the time left.
+        $timeoutMs -= intdiv(hrtime(true) - $started, 1000000);
+        if ($timeoutMs <= 0) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_TOO_LONG);
+        }
         foreach ($addresses as $address) {
             if (AddressCheck::isGloballyReachable($address)) {
                 return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile,

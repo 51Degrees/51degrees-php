@@ -50,6 +50,12 @@ final class FakeHttpClient implements HttpClient
      */
     public int $needsMs = 0;
 
+    /**
+     * How long starting a request takes, in milliseconds, as a name lookup
+     * does before curl starts.
+     */
+    public int $startMs = 0;
+
     public function addDirectory(string $url, string $json, string $mediaType = 'application/http-message-signatures-directory+json', array $headers = []): self
     {
         return $this->add($url, new HttpResponse(200, array_merge(['content-type' => [$mediaType]], $headers), $json, $url));
@@ -70,6 +76,9 @@ final class FakeHttpClient implements HttpClient
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
     {
         $this->started[] = $url;
+        if ($this->startMs > 0) {
+            usleep($this->startMs * 1000);
+        }
         $client = $this;
 
         return new class ($client, $url, $maxBytes, $timeoutMs) implements HttpTransfer {

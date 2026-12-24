@@ -204,6 +204,50 @@ class CurlTransferTests extends TestCase
         $this->assertLessThan(1.4, $seconds);
     }
 
+    public function testTheNameLookupCountsAgainstTheTimeLimit(): void
+    {
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static function (string $host): array {
+                usleep(300000);
+
+                return ['8.8.8.8'];
+            },
+            static fn (string $address): string => '127.0.0.1'
+        );
+
+        $started = hrtime(true);
+        $response = self::wait($client->start('https://localhost:' . self::$port . '/slow', [], 1000, 600));
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(0, $response->status);
+        $this->assertNotNull($response->error);
+        $this->assertLessThan(0.8, $seconds);
+    }
+
+    public function testALookupLongerThanTheTimeLimitMakesNoRequest(): void
+    {
+        $connects = 0;
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static function (string $host): array {
+                usleep(200000);
+
+                return ['8.8.8.8'];
+            },
+            static function (string $address) use (&$connects): string {
+                $connects++;
+
+                return '127.0.0.1';
+            }
+        );
+
+        $response = self::wait($client->start('https://localhost:' . self::$port . '/ok', [], 1000, 100));
+
+        $this->assertSame(CurlHttpClient::LOOKUP_TOO_LONG, $response->error);
+        $this->assertSame(0, $connects);
+    }
+
     private static function fetch(string $path, int $maxBytes = 1000): HttpResponse
     {
         return self::wait(self::client(self::$folder . '/ca.pem')

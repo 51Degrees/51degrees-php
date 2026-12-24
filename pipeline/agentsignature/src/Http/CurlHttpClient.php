@@ -35,6 +35,11 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  * The client resolves the host name itself, once, checks each address it
  * gets with AddressCheck::isGloballyReachable, and has curl connect to the
  * first address that passed, then to the next where curl can't connect.
+ * The lookup runs in a PHP process of its own, read without waiting on it,
+ * so a request waits for it only for the time it can spare, and the process
+ * is stopped where the fetch's time limit ends first. Where this PHP can't
+ * start a process, or no PHP command-line binary is found, the lookup runs
+ * on the request, and it then runs to its end once started.
  * A name under localhost is loopback (RFC 6761 section 6.3), so it is
  * refused with no lookup. Where no address passes, the fetch fails with
  * the reason 'the address may not be fetched', and where the name has no
@@ -63,6 +68,16 @@ final class CurlHttpClient implements HttpClient
     /** @var \Closure(string): array<string> */
     private \Closure $lookup;
 
+    /**
+     * The command that looks a host name up in a process of its own, with
+     * the name added as its last argument, or null for none.
+     *
+     * @var null|array<string>
+     */
+    private ?array $lookupCommand;
+
+    private bool $canStartProcess;
+
     /** @var \Closure(string): string */
     private \Closure $connect;
 
@@ -74,12 +89,51 @@ final class CurlHttpClient implements HttpClient
      * @param null|\Closure(string): string $connect gives the address curl
      *   connects to for an address that passed, or null for that address.
      *   The tests use it to reach a local server.
+     * @param array<string>|false|null $lookupCommand the command that looks
+     *   a host name up in a process of its own, as lookupCommand gives it,
+     *   false to look names up on the request, or null for lookupCommand's
+     *   own where no lookup is given
+     * @param null|bool $canStartProcess whether this PHP can start a
+     *   process, or null to find out. The tests use it.
      */
-    public function __construct(?string $caFile = null, ?\Closure $lookup = null, ?\Closure $connect = null)
-    {
+    public function __construct(
+        ?string $caFile = null,
+        ?\Closure $lookup = null,
+        ?\Closure $connect = null,
+        array|false|null $lookupCommand = null,
+        ?bool $canStartProcess = null
+    ) {
         $this->caFile = $caFile;
+        if ($lookupCommand === null) {
+            $lookupCommand = $lookup === null ? self::lookupCommand(null) : false;
+        }
+        $this->lookupCommand = $lookupCommand === false ? null : $lookupCommand;
+        $this->canStartProcess = $canStartProcess ?? ChildLookup::canStart();
         $this->lookup = $lookup ?? \Closure::fromCallable([self::class, 'lookup']);
         $this->connect = $connect ?? static fn (string $address): string => $address;
+    }
+
+    /**
+     * The command that looks a host name up in a PHP process of its own,
+     * with the PHP command-line binary given, or false where there is none.
+     * With no binary given, it is this PHP where it runs from the command
+     * line, and otherwise php in PHP's own bin folder, as under FPM the
+     * running binary is not the command-line one.
+     *
+     * @return array<string>|false
+     */
+    public static function lookupCommand(?string $phpPath): array|false
+    {
+        if ($phpPath === null) {
+            $phpPath = PHP_SAPI === 'cli' ?
+                PHP_BINARY :
+                PHP_BINDIR . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
+        }
+        if ($phpPath === '' || !is_file($phpPath) || !is_executable($phpPath)) {
+            return false;
+        }
+
+        return [$phpPath, '-d', 'display_errors=0', '-r', ChildLookup::CODE, '--'];
     }
 
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
@@ -98,13 +152,38 @@ final class CurlHttpClient implements HttpClient
         if ($name === 'localhost' || str_ends_with($name, '.localhost')) {
             return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::REFUSED_ADDRESS);
         }
+        $after = fn (?array $addresses, int $timeLeftMs): HttpTransfer =>
+            $this->afterLookup($url, $headers, $maxBytes, $port, $addresses, $timeLeftMs);
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return $after([$host], $timeoutMs);
+        }
+        if ($this->lookupCommand !== null && $this->canStartProcess) {
+            return new LookupTransfer(
+                new ChildLookup(array_merge($this->lookupCommand, [$host])),
+                $after,
+                $timeoutMs
+            );
+        }
         $started = hrtime(true);
-        $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false ?
-            [$host] : ($this->lookup)($host);
+        $addresses = ($this->lookup)($host);
         // The lookup counts against the fetch's time limit, so curl gets
         // only the time left.
         $timeoutMs -= intdiv(hrtime(true) - $started, 1000000);
-        if ($timeoutMs <= 0) {
+
+        return $after($timeoutMs > 0 ? $addresses : null, $timeoutMs);
+    }
+
+    /**
+     * Starts the request to the first of the addresses that passed, or
+     * gives the failure where none did, where the name has none, or where
+     * the addresses are null because the time limit ran out.
+     *
+     * @param array<string, string> $headers
+     * @param null|array<string> $addresses
+     */
+    private function afterLookup(string $url, array $headers, int $maxBytes, int $port, ?array $addresses, int $timeoutMs): HttpTransfer
+    {
+        if ($addresses === null || $timeoutMs <= 0) {
             return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_TOO_LONG);
         }
         if ($addresses === []) {

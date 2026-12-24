@@ -126,6 +126,17 @@ class AgentSignatureElementBuilder
     }
 
     /**
+     * The PHP command-line binary the element's own client runs its host
+     * name lookups with, in a process of its own. Without it, the client
+     * uses this PHP where it runs from the command line, and otherwise php
+     * in PHP's own bin folder.
+     */
+    public function setLookupPhpPath(string $path): self
+    {
+        return $this->with('LookupPhpPath', $path);
+    }
+
+    /**
      * @throws \InvalidArgumentException a setting is out of range
      */
     public function build(): AgentSignatureElement

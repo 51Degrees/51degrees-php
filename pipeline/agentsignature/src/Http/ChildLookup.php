@@ -1,0 +1,188 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\Http;
+
+/**
+ * A host name lookup run in a PHP process of its own, which the request
+ * reads without waiting on it, so a slow lookup holds no request past the
+ * time it can spare. The process prints the addresses as a JSON list and
+ * is stopped when the lookup is no longer wanted.
+ */
+final class ChildLookup
+{
+    /**
+     * The code the process runs with the host name as its one argument. It
+     * prints the IPv4 and IPv6 addresses, IPv4 first, as a JSON list.
+     */
+    public const CODE = '$h = $argv[1]; set_error_handler(static fn (): bool => true); ' .
+        '$a = gethostbynamel($h); $a = is_array($a) ? $a : []; ' .
+        '$r = dns_get_record($h, DNS_AAAA); if (is_array($r)) { foreach ($r as $x) { ' .
+        'if (isset($x[\'ipv6\'])) { $a[] = (string) $x[\'ipv6\']; } } } echo json_encode($a);';
+
+    /** @var null|resource */
+    private $process = null;
+
+    /** @var null|resource */
+    private $output = null;
+
+    private string $read = '';
+
+    /** @var null|array<string> */
+    private ?array $addresses = null;
+
+    /**
+     * Whether this PHP can start and stop a process, which a host can turn
+     * off with disable_functions.
+     */
+    public static function canStart(): bool
+    {
+        foreach (['proc_open', 'proc_terminate', 'proc_close', 'stream_select'] as $function) {
+            if (!function_exists($function)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Starts the process. Where it cannot start, the lookup gives no
+     * address.
+     *
+     * @param array<string> $command the command, with the host name as its
+     *   last argument
+     */
+    public function __construct(array $command)
+    {
+        $pipes = [];
+        set_error_handler(static fn (): bool => true);
+        try {
+            $process = proc_open(
+                $command,
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', DIRECTORY_SEPARATOR === '\\' ? 'NUL' : '/dev/null', 'w']],
+                $pipes
+            );
+        } finally {
+            restore_error_handler();
+        }
+        if (!is_resource($process)) {
+            $this->addresses = [];
+
+            return;
+        }
+        fclose($pipes[0]);
+        stream_set_blocking($pipes[1], false);
+        $this->process = $process;
+        $this->output = $pipes[1];
+    }
+
+    /**
+     * Reads the process's output for at most the time given, which may be
+     * 0.
+     *
+     * @return null|array<string> the addresses, or null while the lookup
+     *   is still running
+     */
+    public function poll(int $milliseconds): ?array
+    {
+        $end = hrtime(true) + max(0, $milliseconds) * 1000000;
+        while ($this->addresses === null && $this->output !== null) {
+            $left = max(0, $end - hrtime(true));
+            $read = [$this->output];
+            $write = null;
+            $except = null;
+            set_error_handler(static fn (): bool => true);
+            try {
+                $ready = stream_select($read, $write, $except, intdiv($left, 1000000000), intdiv($left % 1000000000, 1000));
+            } finally {
+                restore_error_handler();
+            }
+            if ($ready > 0) {
+                $chunk = fread($this->output, 8192);
+                if (is_string($chunk)) {
+                    $this->read .= $chunk;
+                }
+                if (feof($this->output)) {
+                    $this->finish();
+                }
+
+                continue;
+            }
+            if (hrtime(true) >= $end) {
+                break;
+            }
+        }
+
+        return $this->addresses;
+    }
+
+    /**
+     * Stops the process where it is still running. The lookup then gives
+     * no address.
+     */
+    public function stop(): void
+    {
+        if ($this->process !== null) {
+            proc_terminate($this->process, 9);
+        }
+        $this->close();
+        if ($this->addresses === null) {
+            $this->addresses = [];
+        }
+    }
+
+    public function __destruct()
+    {
+        $this->stop();
+    }
+
+    private function finish(): void
+    {
+        $this->close();
+        $decoded = json_decode($this->read, true);
+        $this->addresses = [];
+        if (is_array($decoded)) {
+            foreach ($decoded as $address) {
+                if (is_string($address)) {
+                    $this->addresses[] = $address;
+                }
+            }
+        }
+    }
+
+    private function close(): void
+    {
+        if ($this->output !== null) {
+            fclose($this->output);
+            $this->output = null;
+        }
+        if ($this->process !== null) {
+            proc_close($this->process);
+            $this->process = null;
+        }
+    }
+}

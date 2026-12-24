@@ -91,6 +91,7 @@ letter case, as a Pipeline configuration file gives them under
 | AllowInlineDirectory | false | Whether a key set carried in a `data:` URI is used. Turn it on only where every caller is trusted, such as a test harness. |
 | TrustForwardedEvidence | false | Whether a signature forwarded under the `query.` prefix is checked. Turn it on only in a service that receives forwarded Evidence and that no browser can reach. |
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
+| LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
 | Clock | the system clock | A callable giving the time in seconds, in code only. |
 | Cache | none | A PSR-16 cache that keeps key directories between requests, in code only. See below. |
@@ -145,9 +146,20 @@ once, checks each address it gets, and connects only to one that passed,
 with no proxy. The address rule is the IANA Special-Purpose Address
 Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
 RFC 8190 section 2.1 defines it), and a multicast address is refused too.
-The lookup counts against the fetch timeout and the wait budget. PHP's name
-lookup runs to its end once it starts, so a request whose lookup takes
-longer than the wait budget waits for the lookup and then reports Timeout.
+The lookup runs in a PHP process of its own, which the client starts with
+`proc_open` and reads without waiting on it, so a request waits for the
+lookup only for the wait budget and then reports Timeout. The process is
+stopped where the fetch timeout ends first, or where the request no longer
+needs it. The client runs it with the PHP command-line binary that the
+`LookupPhpPath` setting names. Without that setting, it uses PHP itself
+where PHP runs from the command line, and otherwise `php` in PHP's own bin
+folder, as under FPM the running binary is not the command-line one.
+
+Where `proc_open` is disabled, or no command-line binary is found, the
+client looks the name up on the request. PHP's lookup then runs to its end
+once it starts, so on such a host a slow DNS server can hold a request past
+the wait budget. Setting `LookupPhpPath` to the command-line binary, with
+`proc_open` allowed, keeps the lookup off the request.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built

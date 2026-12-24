@@ -62,7 +62,9 @@ use fiftyone\pipeline\core\Pipeline;
  * milliseconds: CacheSize, CacheLifetime, NegativeCacheLifetime,
  * WaitBudget, FetchTimeout, ClockSkew, MaxLifetime, Registry (an address
  * or a list of them), AllowLegacySignatureAgent, AllowInlineDirectory,
- * TrustForwardedEvidence and MaxResponseBytes, and in code HttpClient (an
+ * TrustForwardedEvidence, MaxResponseBytes and LookupPhpPath (the PHP
+ * command-line binary the element's own client looks names up with), and
+ * in code HttpClient (an
  * HttpClient), Clock (a callable giving the time in seconds) and Cache (a
  * PSR-16 cache). AgentSignatureElementBuilder sets each of them.
  *
@@ -84,8 +86,8 @@ class AgentSignatureElement extends FlowElement
         'cachesize', 'cachelifetime', 'negativecachelifetime', 'waitbudget',
         'fetchtimeout', 'clockskew', 'maxlifetime', 'registry',
         'allowlegacysignatureagent', 'allowinlinedirectory',
-        'trustforwardedevidence', 'maxresponsebytes', 'httpclient', 'clock',
-        'cache',
+        'trustforwardedevidence', 'maxresponsebytes', 'lookupphppath',
+        'httpclient', 'clock', 'cache',
     ];
 
     private const ACCEPTED_HEADERS = [
@@ -144,7 +146,7 @@ class AgentSignatureElement extends FlowElement
                     $name,
                     'CacheSize, CacheLifetime, NegativeCacheLifetime, WaitBudget, FetchTimeout, ' .
                         'ClockSkew, MaxLifetime, Registry, AllowLegacySignatureAgent, ' .
-                        'AllowInlineDirectory, TrustForwardedEvidence, MaxResponseBytes, ' .
+                        'AllowInlineDirectory, TrustForwardedEvidence, MaxResponseBytes, LookupPhpPath, ' .
                         'HttpClient, Clock and Cache'
                 ));
             }
@@ -163,7 +165,11 @@ class AgentSignatureElement extends FlowElement
         $this->allowInlineDirectory = self::flag($values, 'allowinlinedirectory', 'AllowInlineDirectory', Constants::DEFAULT_ALLOW_INLINE_DIRECTORY);
         $this->trustForwardedEvidence = self::flag($values, 'trustforwardedevidence', 'TrustForwardedEvidence', Constants::DEFAULT_TRUST_FORWARDED_EVIDENCE);
 
-        $client = $values['httpclient'] ?? new CurlHttpClient();
+        $lookupPhpPath = $values['lookupphppath'] ?? null;
+        if ($lookupPhpPath !== null && !is_string($lookupPhpPath)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'LookupPhpPath', 'the path of a PHP command-line binary'));
+        }
+        $client = $values['httpclient'] ?? new CurlHttpClient(null, null, null, CurlHttpClient::lookupCommand($lookupPhpPath));
         if (!$client instanceof HttpClient) {
             throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'HttpClient', 'an ' . HttpClient::class));
         }

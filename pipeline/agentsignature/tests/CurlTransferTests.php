@@ -456,6 +456,143 @@ class CurlTransferTests extends TestCase
         );
     }
 
+    public function testASlowLookupHoldsTheRequestOnlyForTheTimeItWaits(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('This test asks whether the lookup process is running with kill, which Windows does not have.');
+        }
+        $pidFile = self::$folder . '/lookup-' . bin2hex(random_bytes(4)) . '.pid';
+        putenv('_51DEGREES_TEST_LOOKUP_PID=' . $pidFile);
+        try {
+            $client = new CurlHttpClient(self::$folder . '/ca.pem', null, null, [PHP_BINARY, __DIR__ . '/scripts/slow-lookup.php'], true);
+            $started = hrtime(true);
+            $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500);
+
+            $this->assertNull($transfer->wait(300));
+            $this->assertLessThan(0.8, (hrtime(true) - $started) / 1e9, 'The request waited past the time it gave.');
+            $pid = self::pidIn($pidFile);
+            $this->assertTrue(self::isRunning($pid), 'The lookup process did not start.');
+
+            $response = $transfer->wait(5000);
+        } finally {
+            putenv('_51DEGREES_TEST_LOOKUP_PID');
+            if (is_file($pidFile)) {
+                unlink($pidFile);
+            }
+        }
+
+        $this->assertNotNull($response);
+        $this->assertSame(CurlHttpClient::LOOKUP_TOO_LONG, $response->error);
+        $this->assertLessThan(2.5, (hrtime(true) - $started) / 1e9);
+        $this->assertFalse(self::isRunning($pid), 'The lookup process is still running past the time limit.');
+    }
+
+    public function testALookupNoLongerWaitedOnIsStopped(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('This test asks whether the lookup process is running with kill, which Windows does not have.');
+        }
+        $pidFile = self::$folder . '/lookup-' . bin2hex(random_bytes(4)) . '.pid';
+        putenv('_51DEGREES_TEST_LOOKUP_PID=' . $pidFile);
+        try {
+            $client = new CurlHttpClient(self::$folder . '/ca.pem', null, null, [PHP_BINARY, __DIR__ . '/scripts/slow-lookup.php'], true);
+            $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000);
+            $this->assertNull($transfer->wait(100));
+            $pid = self::pidIn($pidFile);
+            $this->assertTrue(self::isRunning($pid), 'The lookup process did not start.');
+        } finally {
+            putenv('_51DEGREES_TEST_LOOKUP_PID');
+            if (is_file($pidFile)) {
+                unlink($pidFile);
+            }
+        }
+
+        unset($transfer);
+
+        $this->assertFalse(self::isRunning($pid), 'The lookup process is still running after the request dropped it.');
+    }
+
+    public function testWhereNoProcessCanStartTheNameIsLookedUpOnTheRequest(): void
+    {
+        $pidFile = self::$folder . '/lookup-' . bin2hex(random_bytes(4)) . '.pid';
+        putenv('_51DEGREES_TEST_LOOKUP_PID=' . $pidFile);
+        $lookups = 0;
+        try {
+            $client = new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                static function () use (&$lookups): array {
+                    $lookups++;
+
+                    return ['8.8.8.8'];
+                },
+                static fn (string $address): string => '127.0.0.1',
+                [PHP_BINARY, __DIR__ . '/scripts/slow-lookup.php'],
+                false
+            );
+
+            $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 2000));
+            $processStarted = is_file($pidFile);
+        } finally {
+            putenv('_51DEGREES_TEST_LOOKUP_PID');
+            if (is_file($pidFile)) {
+                unlink($pidFile);
+            }
+        }
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(1, $lookups);
+        $this->assertFalse($processStarted, 'A lookup process was started.');
+    }
+
+    public function testALookupProcessLeadsOnlyToACheckedAddress(): void
+    {
+        $connects = [];
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            null,
+            static function (string $address) use (&$connects): string {
+                $connects[] = $address;
+
+                return '127.0.0.1';
+            },
+            [PHP_BINARY, __DIR__ . '/scripts/fixed-lookup.php'],
+            true
+        );
+
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8'], $connects);
+    }
+
+    /**
+     * The process id the stand-in lookup writes, waiting up to 3 s for it.
+     */
+    private static function pidIn(string $file): int
+    {
+        $end = microtime(true) + 3;
+        while (microtime(true) < $end) {
+            clearstatcache();
+            if (is_file($file) && (string) file_get_contents($file) !== '') {
+                return (int) file_get_contents($file);
+            }
+            usleep(20000);
+        }
+        self::fail('The lookup process wrote no process id.');
+    }
+
+    /**
+     * Whether a process with the id is running, as kill -0 tells.
+     */
+    private static function isRunning(int $pid): bool
+    {
+        $output = [];
+        $code = 1;
+        exec('kill -0 ' . $pid . ' 2>/dev/null', $output, $code);
+
+        return $code === 0;
+    }
+
     private static function wait(\fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer): HttpResponse
     {
         $response = $transfer->wait(10000);

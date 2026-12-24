@@ -65,6 +65,14 @@ class Engine extends FlowElement
     /**
      * Add a cache to an engine.
      *
+     * The cache gives each FlowData its own copy of a result. Where a
+     * result comes back as it is rather than a copy and another
+     * FlowElement writes the engine's ElementData, the engine refuses the
+     * cache each time it would use it. Whether a result is copied depends
+     * on its class, which is known only once a result is made, so PHP makes
+     * that check when the cache is used, rather than when the Pipeline is
+     * built or the cache is set.
+     *
      * @param \fiftyone\pipeline\engines\DataKeyedCache $cache Cache implementation with get and set methods
      */
     public function setCache(DataKeyedCache $cache): void

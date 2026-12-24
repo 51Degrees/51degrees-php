@@ -72,6 +72,14 @@ class ElementTests extends TestCase
         $this->assertSame('The agent does not say what its keys are for', $data->get('AgentSignaturePurpose')->noValueMessage);
     }
 
+    public function testANonceWrittenAsATokenIsNotReported(): void
+    {
+        $data = self::processed(Harness::signed(['nonce' => 'n1', 'asToken' => ['nonce']]))->get('agent-signature');
+
+        $this->assertSame('Verified', $data->get('agentsignature')->value);
+        $this->assertFalse($data->get('AgentSignatureNonce')->hasValue);
+    }
+
     /**
      * @return array<string, array{0: array<string, mixed>, 1: string, 2: string}>
      */
@@ -88,6 +96,9 @@ class ElementTests extends TestCase
             'a key the directory lacks' => [['keyId' => 'unknown'], 'Invalid', 'UnknownKey'],
             'an algorithm the key does not have' => [['algorithm' => 'rsa-pss-sha512'], 'Unverified', 'UnsupportedAlgorithm'],
             'no agent' => [['signatureAgent' => null], 'Unverified', 'NoAgent'],
+            'the keyid as a Token' => [['asToken' => ['keyid']], 'Invalid', 'MissingParameter'],
+            'an algorithm the key does not have, as a Token' => [['algorithm' => 'rsa-pss-sha512', 'asToken' => ['alg']], 'Verified', 'Verified'],
+            'the agent key as a Token' => [['agentKeyAsToken' => true], 'Unverified', 'NoAgent'],
         ];
     }
 

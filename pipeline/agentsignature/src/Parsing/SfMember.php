@@ -70,15 +70,15 @@ final class SfMember
     }
 
     /**
-     * The parameter where it is a String or a Token, as text, and null
-     * otherwise.
+     * The parameter where it is a String, and null otherwise. RFC 9421
+     * section 2.3 makes keyid, alg, nonce and tag String values, so a Token
+     * there is not read.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9421#section-2.3
      */
     public function stringParameter(string $name): ?string
     {
         $value = $this->parameters[$name] ?? null;
-        if ($value instanceof SfToken) {
-            return $value->value;
-        }
 
         return is_string($value) ? $value : null;
     }

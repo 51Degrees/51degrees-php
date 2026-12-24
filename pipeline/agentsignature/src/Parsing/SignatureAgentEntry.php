@@ -100,7 +100,7 @@ final class SignatureAgentEntry
             return null;
         }
         $value = $item->value;
-        $type = $item->stringParameter('type') ?? Constants::AGENT_TYPE_DIRECTORY;
+        $type = $item->stringOrTokenParameter('type') ?? Constants::AGENT_TYPE_DIRECTORY;
         if ($type !== Constants::AGENT_TYPE_DIRECTORY &&
             $type !== Constants::AGENT_TYPE_JWKS_URI &&
             $type !== Constants::AGENT_TYPE_CIMD) {

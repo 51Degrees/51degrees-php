@@ -55,10 +55,25 @@ final class SfItem
     }
 
     /**
-     * The parameter where it is a String or a Token, as text, and null
-     * otherwise.
+     * The parameter where it is a String, and null otherwise. RFC 9421
+     * section 2.1.2 has a component's key name the member as a String
+     * value, so a Token there is not read.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9421#section-2.1.2
      */
     public function stringParameter(string $name): ?string
+    {
+        $value = $this->parameters[$name] ?? null;
+
+        return is_string($value) ? $value : null;
+    }
+
+    /**
+     * The parameter where it is a String or a Token, as text, and null
+     * otherwise. The Signature-Agent member's type is read this way, as the
+     * Web Bot Auth examples write it as a Token.
+     */
+    public function stringOrTokenParameter(string $name): ?string
     {
         $value = $this->parameters[$name] ?? null;
         if ($value instanceof SfToken) {

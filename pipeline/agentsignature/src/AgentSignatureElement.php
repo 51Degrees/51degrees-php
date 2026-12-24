@@ -525,6 +525,10 @@ class AgentSignatureElement extends FlowElement
                 continue;
             }
             $label = $component->stringParameter('key');
+            if ($label === null && array_key_exists('key', $component->parameters)) {
+                // A key that is not a String names no member.
+                return null;
+            }
             if ($label === null) {
                 return count($agents) === 1 ? $agents[0] : null;
             }
@@ -561,6 +565,10 @@ class AgentSignatureElement extends FlowElement
             return null;
         }
         $label = $component->stringParameter('key');
+        if ($label === null && array_key_exists('key', $component->parameters)) {
+            // A key that is not a String names no member to rebuild.
+            return null;
+        }
         if ($label !== null) {
             // Each header is read as a dictionary once for the request, as
             // a signature can cover many members of it.

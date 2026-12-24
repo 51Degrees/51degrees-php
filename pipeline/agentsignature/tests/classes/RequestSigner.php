@@ -47,8 +47,9 @@ final class RequestSigner
      * @param array<string, mixed> $options label, host, signatureAgent,
      *   signatureAgentLabel, created, expires, keyId, algorithm, tag,
      *   nonce, omitKeyId, coverAuthority, agentParameters, the parameters
-     *   of the Signature-Agent member, and extra, a list of
-     *   [identifier, value] pairs
+     *   of the Signature-Agent member, extra, a list of
+     *   [identifier, value] pairs, asToken, the names among keyid, alg and
+     *   nonce written as a Token, and agentKeyAsToken
      * @return array{signature: string, input: string, agent: ?string, base: string}
      */
     public static function sign(array $options = []): array
@@ -68,7 +69,12 @@ final class RequestSigner
             'coverAuthority' => true,
             'extra' => [],
             'agentParameters' => '',
+            'asToken' => [],
+            'agentKeyAsToken' => false,
         ], $options);
+        $quote = static function (string $name, string $value) use ($o): string {
+            return in_array($name, $o['asToken'], true) ? $value : '"' . $value . '"';
+        };
 
         $components = [];
         if ($o['coverAuthority']) {
@@ -82,7 +88,8 @@ final class RequestSigner
                 $components[] = ['"signature-agent"', $quoted];
             } else {
                 $agentHeader = $o['signatureAgentLabel'] . '=' . $quoted;
-                $components[] = ['"signature-agent";key="' . $o['signatureAgentLabel'] . '"', $quoted];
+                $key = $o['agentKeyAsToken'] ? $o['signatureAgentLabel'] : '"' . $o['signatureAgentLabel'] . '"';
+                $components[] = ['"signature-agent";key=' . $key, $quoted];
             }
         }
         foreach ($o['extra'] as $extra) {
@@ -91,13 +98,13 @@ final class RequestSigner
         $params = '(' . implode(' ', array_column($components, 0)) . ')' .
             ';created=' . $o['created'] . ';expires=' . $o['expires'];
         if (!$o['omitKeyId']) {
-            $params .= ';keyid="' . $o['keyId'] . '"';
+            $params .= ';keyid=' . $quote('keyid', $o['keyId']);
         }
         if ($o['algorithm'] !== null) {
-            $params .= ';alg="' . $o['algorithm'] . '"';
+            $params .= ';alg=' . $quote('alg', $o['algorithm']);
         }
         if ($o['nonce'] !== null) {
-            $params .= ';nonce="' . $o['nonce'] . '"';
+            $params .= ';nonce=' . $quote('nonce', $o['nonce']);
         }
         if ($o['tag'] !== null) {
             $params .= ';tag="' . $o['tag'] . '"';

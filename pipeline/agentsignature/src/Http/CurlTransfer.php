@@ -56,11 +56,20 @@ final class CurlTransfer implements HttpTransfer
      * @param array<string, string> $headers
      * @param null|string $caFile the certificate authorities to trust in
      *   place of the system's, or null
+     * @param null|string $connectTo the address and port to connect to,
+     *   joined by '|', in place of resolving the host, or null
+     * @param null|string $failure the reason the fetch fails with no
+     *   request made, or null to make the request
      */
-    public function __construct(string $url, array $headers, int $maxBytes, int $timeoutMs, ?string $caFile = null)
+    public function __construct(string $url, array $headers, int $maxBytes, int $timeoutMs, ?string $caFile = null, ?string $connectTo = null, ?string $failure = null)
     {
         $this->url = $url;
         $this->maxBytes = $maxBytes;
+        if ($failure !== null) {
+            $this->response = HttpResponse::failed($url, $failure);
+
+            return;
+        }
         if (!function_exists('curl_init')) {
             $this->response = HttpResponse::failed($url, 'the curl extension is not loaded');
 
@@ -85,6 +94,17 @@ final class CurlTransfer implements HttpTransfer
         ]);
         if ($caFile !== null) {
             curl_setopt($handle, CURLOPT_CAINFO, $caFile);
+        }
+        if ($connectTo !== null) {
+            // curl connects to this address whatever the host, and keeps
+            // the host for the certificate check, SNI and the Host header.
+            // An empty proxy turns off any proxy the environment names.
+            [$address, $port] = explode('|', $connectTo);
+            $address = strpos($address, ':') !== false ? '[' . $address . ']' : $address;
+            curl_setopt_array($handle, [
+                CURLOPT_CONNECT_TO => ['::' . $address . ':' . $port],
+                CURLOPT_PROXY => '',
+            ]);
         }
         $this->handle = $handle;
         $this->multi = curl_multi_init();

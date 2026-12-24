@@ -25,28 +25,99 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\agentsignature\Http;
 
+use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+
 /**
  * The HttpClient the element makes for itself, which uses curl and never
  * follows a redirect, since the address fetched is chosen by whoever sent
  * the request.
  *
+ * The client resolves the host name itself, once, checks each address it
+ * gets with AddressCheck::isGloballyReachable, and has curl connect to the
+ * first address that passed, so the address connected to is always one
+ * that was checked. Where none passes, the fetch fails with the reason
+ * 'the address may not be fetched'. curl reads no proxy from the
+ * environment, so the connection goes to that address.
+ *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#start-up-activity
  */
 final class CurlHttpClient implements HttpClient
 {
+    /** The reason a fetch fails where no address passes. */
+    public const REFUSED_ADDRESS = 'the address may not be fetched';
+
     private ?string $caFile;
+
+    /** @var \Closure(string): array<string> */
+    private \Closure $lookup;
+
+    /** @var \Closure(string): string */
+    private \Closure $connect;
 
     /**
      * @param null|string $caFile a file of the certificate authorities to
      *   trust in place of the system's, or null for the system's
+     * @param null|\Closure(string): array<string> $lookup gives the
+     *   addresses of a host name, or null for the system's resolver
+     * @param null|\Closure(string): string $connect gives the address curl
+     *   connects to for an address that passed, or null for that address.
+     *   The tests use it to reach a local server.
      */
-    public function __construct(?string $caFile = null)
+    public function __construct(?string $caFile = null, ?\Closure $lookup = null, ?\Closure $connect = null)
     {
         $this->caFile = $caFile;
+        $this->lookup = $lookup ?? \Closure::fromCallable([self::class, 'lookup']);
+        $this->connect = $connect ?? static fn (string $address): string => $address;
     }
 
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
     {
-        return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile);
+        $parts = AddressCheck::parse($url);
+        if ($parts === null || strtolower((string) $parts['scheme']) !== 'https') {
+            // curl refuses any scheme but HTTPS before it connects.
+            return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile);
+        }
+        $host = trim((string) $parts['host'], '[]');
+        $port = (int) ($parts['port'] ?? 443);
+        $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false ?
+            [$host] : ($this->lookup)($host);
+        foreach ($addresses as $address) {
+            if (AddressCheck::isGloballyReachable($address)) {
+                return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile,
+                    ($this->connect)($address) . '|' . $port);
+            }
+        }
+
+        return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, null, null, self::REFUSED_ADDRESS);
+    }
+
+    /**
+     * The IPv4 and IPv6 addresses of a host name, IPv4 first, each looked
+     * up once. A name that does not resolve gives none.
+     *
+     * @return array<string>
+     */
+    private static function lookup(string $host): array
+    {
+        $addresses = [];
+        set_error_handler(static fn (): bool => true);
+        try {
+            $ipv4 = gethostbynamel($host);
+            if (is_array($ipv4)) {
+                $addresses = $ipv4;
+            }
+            $records = dns_get_record($host, DNS_AAAA);
+            if (is_array($records)) {
+                foreach ($records as $record) {
+                    if (isset($record['ipv6'])) {
+                        $addresses[] = (string) $record['ipv6'];
+                    }
+                }
+            }
+        } finally {
+            restore_error_handler();
+        }
+
+        return $addresses;
     }
 }

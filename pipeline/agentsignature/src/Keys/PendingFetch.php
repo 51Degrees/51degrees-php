@@ -130,7 +130,18 @@ final class PendingFetch
      */
     public function wait(int $milliseconds): bool
     {
-        $end = hrtime(true) + max(0, $milliseconds) * 1000000 - $this->startedNs;
+        return $this->waitUntil(hrtime(true) + max(0, $milliseconds) * 1000000 - $this->startedNs);
+    }
+
+    /**
+     * Runs the fetch until the hrtime given, in nanoseconds, and no later.
+     * A request that set that end before it started the fetch has already
+     * counted the time the start took.
+     *
+     * @return bool whether it has finished
+     */
+    public function waitUntil(int $end): bool
+    {
         $this->startedNs = 0;
         while (!$this->finished && $this->transfer !== null && $this->request !== null) {
             $now = hrtime(true);

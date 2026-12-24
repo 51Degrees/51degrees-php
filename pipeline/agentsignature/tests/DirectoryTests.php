@@ -95,6 +95,43 @@ class DirectoryTests extends TestCase
         $this->assertLessThan(1.1, $seconds);
     }
 
+    public function testARequestWaitsOneBudgetAcrossItsSignatures(): void
+    {
+        // The first of three signatures names an agent whose directory is
+        // read and whose card waits on a registry that doesn't answer. The
+        // other two name agents whose directories don't answer. The request
+        // waits for the one 0.5 s budget in all.
+        $registry = 'https://registry.example/list';
+        $client = (new FakeHttpClient())
+            ->addDirectory('https://agent1.example/.well-known/http-message-signatures-directory', RequestSigner::directory())
+            ->add($registry, new HttpResponse(200, ['content-type' => ['text/plain']], "https://agent1.example/card.json\n", $registry));
+        $client->heldUrls = [
+            $registry,
+            'https://agent2.example/.well-known/http-message-signatures-directory',
+            'https://agent3.example/.well-known/http-message-signatures-directory',
+        ];
+        $element = $this->element($client, ['WaitBudget' => 500, 'FetchTimeout' => 5000, 'Registry' => $registry]);
+        $headers = [];
+        foreach ([1, 2, 3] as $i) {
+            $signed = RequestSigner::sign([
+                'label' => 'sig' . $i,
+                'signatureAgent' => 'https://agent' . $i . '.example',
+                'signatureAgentLabel' => 'agent' . $i,
+                'keyId' => $i === 1 ? 'a-key-the-directory-lacks' : RequestSigner::ED25519_THUMBPRINT,
+            ]);
+            foreach (['Signature' => 'signature', 'Signature-Input' => 'input', 'Signature-Agent' => 'agent'] as $name => $part) {
+                $headers[$name] = isset($headers[$name]) ? $headers[$name] . ', ' . $signed[$part] : (string) $signed[$part];
+            }
+        }
+
+        $started = hrtime(true);
+        $flowData = Harness::process(self::pipeline($element), $headers);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertLessThan(0.8, $seconds);
+    }
+
     public function testAStartLongerThanTheTimeLimitIsMadeOnce(): void
     {
         $client = Harness::answering();

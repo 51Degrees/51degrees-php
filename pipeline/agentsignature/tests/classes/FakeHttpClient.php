@@ -43,6 +43,9 @@ final class FakeHttpClient implements HttpClient
 
     public bool $held = false;
 
+    /** @var array<string> The addresses held as every address is where $held is set */
+    public array $heldUrls = [];
+
     /**
      * How long a request takes, in milliseconds spent waiting on it. As
      * with curl, a request moves on only while it is waited on, so one
@@ -121,7 +124,7 @@ final class FakeHttpClient implements HttpClient
                         return null;
                     }
                 }
-                if ($this->client->held) {
+                if ($this->client->held || in_array($this->url, $this->client->heldUrls, true)) {
                     usleep(min($milliseconds, 1000) * 1000);
 
                     return null;

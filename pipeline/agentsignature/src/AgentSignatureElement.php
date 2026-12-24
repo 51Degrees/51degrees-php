@@ -108,6 +108,12 @@ class AgentSignatureElement extends FlowElement
     private int $clockSkewMs;
     private int $maxLifetimeMs;
     private int $waitBudgetMs;
+
+    /**
+     * The hrtime, in nanoseconds, at which the wait budget of the request
+     * being processed ends, which its directory and card waits share.
+     */
+    private ?int $waitEnd = null;
     /** @var array<string> */
     private array $registries;
     /** @var callable(): float */
@@ -369,6 +375,9 @@ class AgentSignatureElement extends FlowElement
         // Each signature tagged web-bot-auth is checked on its own, up to a
         // bound. The first that verifies answers, and otherwise the first
         // tagged signature's outcome is reported.
+        // The request waits for one wait budget in all, across every
+        // signature, directory and card, counted from here.
+        $this->waitEnd = hrtime(true) + $this->waitBudgetMs * 1000000;
         $first = null;
         $checked = 0;
         foreach ($candidates as $candidate) {
@@ -445,7 +454,7 @@ class AgentSignatureElement extends FlowElement
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_COMPONENT_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);
         }
 
-        $entry = $this->cache->lookup($agent);
+        $entry = $this->cache->lookup($agent, $this->waitEnd);
         if ($entry === null) {
             if ($this->cache->lastLookupRefused()) {
                 $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, (string) $agent->keyUrl, Constants::MAX_UNFINISHED_FETCHES));
@@ -657,8 +666,8 @@ class AgentSignatureElement extends FlowElement
 
     /**
      * The card a configured registry lists for a key address. The
-     * registries are read on first use, waiting for no longer than the
-     * wait budget, and once for the life of the element.
+     * registries are read on first use, waiting no longer than the end
+     * of the request's wait budget, and once for the life of the element.
      */
     private function findCardInRegistries(?string $keyUrl): ?AgentCard
     {
@@ -671,7 +680,8 @@ class AgentSignatureElement extends FlowElement
                 fn (string $reason): array => $this->registriesFailed($reason)
             );
         }
-        if (!$this->cards->wait($this->waitBudgetMs)) {
+        $finished = $this->waitEnd === null ? $this->cards->wait($this->waitBudgetMs) : $this->cards->waitUntil($this->waitEnd);
+        if (!$finished) {
             return null;
         }
         $cards = $this->cards->result();

@@ -117,9 +117,10 @@ final class DirectoryCache
 
     /**
      * The directory for an agent, or null where its fetch had not finished
-     * when the wait budget ran out.
+     * when the wait budget ran out. Where $waitEnd is given, the wait ends
+     * then, at that hrtime in nanoseconds.
      */
-    public function lookup(SignatureAgentEntry $agent): ?DirectoryEntry
+    public function lookup(SignatureAgentEntry $agent, ?int $waitEnd = null): ?DirectoryEntry
     {
         if ($agent->inlineDirectory !== null) {
             return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
@@ -127,7 +128,7 @@ final class DirectoryCache
         $this->sweep();
         $this->refused = false;
 
-        return $this->slot((string) $agent->keyUrl, $agent->type)->resolve();
+        return $this->slot((string) $agent->keyUrl, $agent->type)->resolve($waitEnd);
     }
 
     /**

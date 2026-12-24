@@ -74,9 +74,11 @@ final class DirectorySlot
 
     /**
      * The directory, or null where no fetch had finished in the wait budget
-     * and no directory fetched earlier may answer.
+     * and no directory fetched earlier may answer. A request that gives
+     * $waitEnd, the hrtime in nanoseconds its wait budget ends, waits until
+     * then, so every wait it makes shares the one budget.
      */
-    public function resolve(): ?DirectoryEntry
+    public function resolve(?int $waitEnd = null): ?DirectoryEntry
     {
         $startedHere = false;
         if ($this->current === null) {
@@ -109,7 +111,7 @@ final class DirectorySlot
             return $this->fallBack();
         }
         if (!$current->isFinished()) {
-            return $this->wait($current);
+            return $this->wait($current, $waitEnd);
         }
         $entry = self::resultOf($current);
         $this->remember($entry);
@@ -131,7 +133,7 @@ final class DirectorySlot
         }
         $this->current = $fresh;
 
-        return $this->wait($fresh);
+        return $this->wait($fresh, $waitEnd);
     }
 
     /**
@@ -139,9 +141,10 @@ final class DirectorySlot
      * it has not finished, the directory fetched earlier while it may still
      * answer.
      */
-    private function wait(PendingFetch $fetch): ?DirectoryEntry
+    private function wait(PendingFetch $fetch, ?int $waitEnd): ?DirectoryEntry
     {
-        if (!$fetch->wait($this->waitBudgetMs)) {
+        $finished = $waitEnd === null ? $fetch->wait($this->waitBudgetMs) : $fetch->waitUntil($waitEnd);
+        if (!$finished) {
             return $this->fallBack();
         }
         $entry = self::resultOf($fetch);

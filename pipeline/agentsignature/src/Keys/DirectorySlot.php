@@ -123,8 +123,10 @@ final class DirectorySlot
         $fresh = ($this->loader)();
         if ($fresh === null) {
             // No fetch could start, so the directory held answers only
-            // while it may, for twice the lifetime.
-            return $entry->success && !$this->stillUsable($entry) ? null : $this->answer($entry);
+            // while it may, for twice the lifetime. A failure past its
+            // negative lifetime gives no answer, as for any request that
+            // would start one more fetch.
+            return $entry->success && $this->stillUsable($entry) ? $this->answer($entry) : null;
         }
         $this->current = $fresh;
 

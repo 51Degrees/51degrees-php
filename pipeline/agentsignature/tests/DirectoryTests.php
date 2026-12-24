@@ -206,6 +206,26 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($gone), Harness::reason($gone)]);
     }
 
+    public function testAFailurePastItsLifetimeGivesTimeoutWhileNoFetchCanStart(): void
+    {
+        $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);
+        $element = $this->element($client, ['NegativeCacheLifetime' => 1000, 'WaitBudget' => 1, 'FetchTimeout' => 5000]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->held = true;
+        for ($i = 0; $i < $limit; ++$i) {
+            Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+        }
+        $this->now += 1.5;
+        $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($first));
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+        $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($stale), Harness::reason($stale)]);
+    }
+
     public function testAFailureIsRememberedForTheNegativeLifetime(): void
     {
         $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);

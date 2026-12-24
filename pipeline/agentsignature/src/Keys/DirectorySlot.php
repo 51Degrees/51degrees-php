@@ -118,7 +118,9 @@ final class DirectorySlot
         // budget, and the copy held answers only where it has not finished.
         $fresh = ($this->loader)();
         if ($fresh === null) {
-            return $this->answer($entry);
+            // No fetch could start, so the directory held answers only
+            // while it may, for twice the lifetime.
+            return $entry->success && !$this->stillUsable($entry) ? null : $this->answer($entry);
         }
         $this->current = $fresh;
 

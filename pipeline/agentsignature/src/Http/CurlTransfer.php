@@ -52,6 +52,8 @@ final class CurlTransfer implements HttpTransfer
 
     private ?HttpResponse $response = null;
 
+    private bool $couldNotConnect = false;
+
     /**
      * @param array<string, string> $headers
      * @param null|string $caFile the certificate authorities to trust in
@@ -181,8 +183,17 @@ final class CurlTransfer implements HttpTransfer
         } while (true);
     }
 
+    /**
+     * Whether the request failed because curl could not connect.
+     */
+    public function couldNotConnect(): bool
+    {
+        return $this->couldNotConnect;
+    }
+
     private function finish(int $result): void
     {
+        $this->couldNotConnect = $result === CURLE_COULDNT_CONNECT;
         $status = (int) curl_getinfo($this->handle, CURLINFO_RESPONSE_CODE);
         $final = (string) curl_getinfo($this->handle, CURLINFO_EFFECTIVE_URL);
         $error = $result === CURLE_OK ? null : curl_strerror($result);

@@ -34,10 +34,16 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  *
  * The client resolves the host name itself, once, checks each address it
  * gets with AddressCheck::isGloballyReachable, and has curl connect to the
- * first address that passed, so the address connected to is always one
- * that was checked. Where none passes, the fetch fails with the reason
- * 'the address may not be fetched'. curl reads no proxy from the
- * environment, so the connection goes to that address.
+ * first address that passed, then to the next where curl can't connect.
+ * A name under localhost is loopback (RFC 6761 section 6.3), so it is
+ * refused with no lookup. Where no address passes, the fetch fails with
+ * the reason 'the address may not be fetched', and where the name has no
+ * address, with 'the name has no address'. curl reads no proxy from the
+ * environment, so the connection goes to the address checked, or to the
+ * one the connect function given to the constructor maps it to, which
+ * only the tests give.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc6761#section-6.3
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#start-up-activity
  */
@@ -45,6 +51,9 @@ final class CurlHttpClient implements HttpClient
 {
     /** The reason a fetch fails where no address passes. */
     public const REFUSED_ADDRESS = 'the address may not be fetched';
+
+    /** The reason a fetch fails where the host name has no address. */
+    public const NO_ADDRESS = 'the name has no address';
 
     /** The reason a fetch fails where the name lookup used its time limit. */
     public const LOOKUP_TOO_LONG = 'the name lookup took longer than the time limit';
@@ -76,12 +85,19 @@ final class CurlHttpClient implements HttpClient
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
     {
         $parts = AddressCheck::parse($url);
-        if ($parts === null || strtolower((string) $parts['scheme']) !== 'https') {
+        if ($parts === null) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::REFUSED_ADDRESS);
+        }
+        if (strtolower((string) $parts['scheme']) !== 'https') {
             // curl refuses any scheme but HTTPS before it connects.
             return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile);
         }
         $host = trim((string) $parts['host'], '[]');
         $port = (int) ($parts['port'] ?? 443);
+        $name = strtolower(rtrim($host, '.'));
+        if ($name === 'localhost' || str_ends_with($name, '.localhost')) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::REFUSED_ADDRESS);
+        }
         $started = hrtime(true);
         $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false ?
             [$host] : ($this->lookup)($host);
@@ -91,14 +107,21 @@ final class CurlHttpClient implements HttpClient
         if ($timeoutMs <= 0) {
             return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_TOO_LONG);
         }
-        foreach ($addresses as $address) {
-            if (AddressCheck::isGloballyReachable($address)) {
-                return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, $this->caFile,
-                    ($this->connect)($address) . '|' . $port);
-            }
+        if ($addresses === []) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::NO_ADDRESS);
+        }
+        $checked = array_values(array_filter($addresses, [AddressCheck::class, 'isGloballyReachable']));
+        if ($checked === []) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::REFUSED_ADDRESS);
         }
 
-        return new CurlTransfer($url, $headers, $maxBytes, $timeoutMs, null, null, self::REFUSED_ADDRESS);
+        return new CheckedAddressTransfer(
+            $checked,
+            fn (string $address, int $timeLeftMs): CurlTransfer => new CurlTransfer(
+                $url, $headers, $maxBytes, $timeLeftMs, $this->caFile, ($this->connect)($address) . '|' . $port
+            ),
+            $timeoutMs
+        );
     }
 
     /**

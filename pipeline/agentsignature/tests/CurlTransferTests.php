@@ -31,12 +31,13 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The client the element makes for itself, against an HTTPS server this
- * test starts on 127.0.0.1 with a certificate it makes for localhost: a
+ * test starts on 127.0.0.1 with a certificate it makes for localhost and
+ * directory.example: a
  * response read, a connection refused, plain HTTP refused, an untrusted
  * certificate refused, a redirect not followed, the size cap with and
  * without a Content-Length, the time limit, and the addresses it connects
  * to. Most tests reach the server through a client whose lookup gives
- * 8.8.8.8 for localhost and which connects to 127.0.0.1 for it.
+ * 8.8.8.8 for directory.example and which connects to 127.0.0.1 for it.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
@@ -61,7 +62,7 @@ class CurlTransferTests extends TestCase
         mkdir(self::$folder);
         $config = self::$folder . '/openssl.cnf';
         file_put_contents($config, "[req]\ndistinguished_name = name\n[name]\n" .
-            "[extensions]\nsubjectAltName = DNS:localhost, IP:127.0.0.1\n" .
+            "[extensions]\nsubjectAltName = DNS:localhost, DNS:directory.example, IP:127.0.0.1\n" .
             "basicConstraints = critical, CA:TRUE\nkeyUsage = digitalSignature, keyCertSign\n" .
             "extendedKeyUsage = serverAuth\n");
         $options = ['config' => $config, 'digest_alg' => 'sha256', 'x509_extensions' => 'extensions'];
@@ -128,7 +129,7 @@ class CurlTransferTests extends TestCase
         $closed = (int) substr($name, (int) strrpos($name, ':') + 1);
 
         $response = self::wait(self::client(self::$folder . '/ca.pem')
-            ->start('https://localhost:' . $closed . '/ok', [], 1000, 2000));
+            ->start('https://directory.example:' . $closed . '/ok', [], 1000, 2000));
 
         $this->assertSame(0, $response->status);
         $this->assertNotNull($response->error);
@@ -153,7 +154,7 @@ class CurlTransferTests extends TestCase
     public function testACertificateThatIsNotTrustedIsRefused(): void
     {
         $response = self::wait(self::client(null)
-            ->start('https://localhost:' . self::$port . '/ok', [], 1000, 2000));
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 2000));
 
         $this->assertSame(0, $response->status);
         $this->assertNotNull($response->error);
@@ -164,7 +165,7 @@ class CurlTransferTests extends TestCase
         $response = self::fetch('/redirect');
 
         $this->assertSame(302, $response->status);
-        $this->assertSame('https://localhost:' . self::$port . '/redirect', $response->url);
+        $this->assertSame('https://directory.example:' . self::$port . '/redirect', $response->url);
     }
 
     public function testABodyLongerThanTheLimitIsNotRead(): void
@@ -193,7 +194,7 @@ class CurlTransferTests extends TestCase
     {
         $started = hrtime(true);
         $transfer = self::client(self::$folder . '/ca.pem')
-            ->start('https://localhost:' . self::$port . '/slow', [], 1000, 300);
+            ->start('https://directory.example:' . self::$port . '/slow', [], 1000, 300);
 
         $this->assertNull($transfer->wait(50));
         $response = self::wait($transfer);
@@ -217,7 +218,7 @@ class CurlTransferTests extends TestCase
         );
 
         $started = hrtime(true);
-        $response = self::wait($client->start('https://localhost:' . self::$port . '/slow', [], 1000, 600));
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/slow', [], 1000, 600));
         $seconds = (hrtime(true) - $started) / 1e9;
 
         $this->assertSame(0, $response->status);
@@ -242,7 +243,7 @@ class CurlTransferTests extends TestCase
             }
         );
 
-        $response = self::wait($client->start('https://localhost:' . self::$port . '/ok', [], 1000, 100));
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 100));
 
         $this->assertSame(CurlHttpClient::LOOKUP_TOO_LONG, $response->error);
         $this->assertSame(0, $connects);
@@ -251,7 +252,7 @@ class CurlTransferTests extends TestCase
     private static function fetch(string $path, int $maxBytes = 1000): HttpResponse
     {
         return self::wait(self::client(self::$folder . '/ca.pem')
-            ->start('https://localhost:' . self::$port . $path, ['Accept' => 'application/json'], $maxBytes, 5000));
+            ->start('https://directory.example:' . self::$port . $path, ['Accept' => 'application/json'], $maxBytes, 5000));
     }
 
     public function testTheElementsClientDoesNotConnectToLocalhost(): void
@@ -261,6 +262,67 @@ class CurlTransferTests extends TestCase
 
         $this->assertSame(0, $response->status);
         $this->assertSame(CurlHttpClient::REFUSED_ADDRESS, $response->error);
+    }
+
+    public function testANameUnderLocalhostIsRefusedWithNoLookup(): void
+    {
+        $lookups = 0;
+        $client = new CurlHttpClient(self::$folder . '/ca.pem', static function () use (&$lookups): array {
+            $lookups++;
+
+            return ['8.8.8.8'];
+        });
+
+        foreach (['localhost', 'LOCALHOST', 'localhost.', 'keys.localhost'] as $host) {
+            $response = self::wait($client->start('https://' . $host . ':' . self::$port . '/ok', [], 1000, 2000));
+            $this->assertSame(CurlHttpClient::REFUSED_ADDRESS, $response->error, $host);
+        }
+        $this->assertSame(0, $lookups);
+    }
+
+    public function testANameWithNoAddressGivesItsOwnReason(): void
+    {
+        $client = new CurlHttpClient(self::$folder . '/ca.pem', static fn (string $host): array => []);
+
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 2000));
+
+        $this->assertSame(0, $response->status);
+        $this->assertSame(CurlHttpClient::NO_ADDRESS, $response->error);
+    }
+
+    public function testAnAddressThatCannotBeReadIsRefused(): void
+    {
+        $lookups = 0;
+        $client = new CurlHttpClient(self::$folder . '/ca.pem', static function () use (&$lookups): array {
+            $lookups++;
+
+            return ['8.8.8.8'];
+        });
+
+        $response = self::wait($client->start('https:/127.0.0.1:' . self::$port . '/ok', [], 1000, 2000));
+
+        $this->assertSame(CurlHttpClient::REFUSED_ADDRESS, $response->error);
+        $this->assertSame(0, $lookups);
+    }
+
+    public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
+    {
+        $connects = [];
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static fn (string $host): array => ['10.0.0.1', '8.8.8.8', '1.1.1.1'],
+            static function (string $address) use (&$connects): string {
+                $connects[] = $address;
+
+                // The server listens on 127.0.0.1 only, so ::1 refuses.
+                return $address === '8.8.8.8' ? '::1' : '127.0.0.1';
+            }
+        );
+
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);
     }
 
     public function testANameWithOnlyRefusedAddressesIsNotConnectedTo(): void
@@ -286,7 +348,7 @@ class CurlTransferTests extends TestCase
             }
         );
 
-        $response = self::wait($client->start('https://localhost:' . $port . '/ok', [], 1000, 2000));
+        $response = self::wait($client->start('https://directory.example:' . $port . '/ok', [], 1000, 2000));
         $read = [$listener];
         $write = null;
         $except = null;
@@ -295,7 +357,7 @@ class CurlTransferTests extends TestCase
 
         $this->assertSame(0, $response->status);
         $this->assertSame(CurlHttpClient::REFUSED_ADDRESS, $response->error);
-        $this->assertSame(['localhost'], $lookups);
+        $this->assertSame(['directory.example'], $lookups);
         $this->assertSame([], $connects);
         $this->assertSame(0, $pending, 'A connection reached the listener.');
     }
@@ -318,7 +380,7 @@ class CurlTransferTests extends TestCase
             }
         );
 
-        $response = self::wait($client->start('https://localhost:' . self::$port . '/ok', [], 1000, 5000));
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
 
         $this->assertSame(200, $response->status);
         $this->assertSame(1, $lookups);
@@ -344,12 +406,21 @@ class CurlTransferTests extends TestCase
     {
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         $name = (string) stream_socket_get_name($listener, false);
-        $saved = getenv('https_proxy');
-        putenv('https_proxy=http://' . $name);
+        // Both spellings of the proxy name the listener, and no_proxy
+        // names nothing, so curl would use the proxy for any host.
+        $set = ['https_proxy' => 'http://' . $name, 'HTTPS_PROXY' => 'http://' . $name,
+            'no_proxy' => '', 'NO_PROXY' => ''];
+        $saved = [];
+        foreach ($set as $variable => $value) {
+            $saved[$variable] = getenv($variable);
+            putenv($variable . '=' . $value);
+        }
         try {
             $response = self::fetch('/ok');
         } finally {
-            putenv($saved === false ? 'https_proxy' : 'https_proxy=' . $saved);
+            foreach ($saved as $variable => $value) {
+                putenv($value === false ? $variable : $variable . '=' . $value);
+            }
             fclose($listener);
         }
 
@@ -358,7 +429,7 @@ class CurlTransferTests extends TestCase
 
     /**
      * A client whose lookup gives a globally reachable address for
-     * localhost, and which connects to the local server for it.
+     * directory.example, and which connects to the local server for it.
      */
     private static function client(?string $caFile): CurlHttpClient
     {

@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
@@ -453,6 +454,25 @@ class DirectoryTests extends TestCase
     public function testOnlyASafeAddressIsFetched(string $address, bool $safe): void
     {
         $this->assertSame($safe, AddressCheck::isSafe($address));
+    }
+
+    public function testANameWithOnlyRefusedAddressesIsUnverifiedWithTheDirectoryUnavailable(): void
+    {
+        if (!function_exists('curl_init')) {
+            $this->markTestSkipped('The curl extension is not loaded.');
+        }
+        $lookups = [];
+        $client = new CurlHttpClient(null, static function (string $host) use (&$lookups): array {
+            $lookups[] = $host;
+
+            return ['10.0.0.1', '::1', '192.0.2.1'];
+        });
+        $element = $this->element(new FakeHttpClient(), ['HttpClient' => $client]);
+
+        $flowData = Harness::process(self::pipeline($element), Harness::signed());
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertSame([(string) parse_url(RequestSigner::DIRECTORY_URL, PHP_URL_HOST)], $lookups);
     }
 
     public function testADirectoryMemberMustBeABareOrigin(): void

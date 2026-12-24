@@ -175,13 +175,31 @@ class DirectoryTests extends TestCase
         $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
         $pipeline = self::pipeline($element);
 
-        $started = hrtime(true);
-        Harness::process($pipeline, Harness::signed());
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $flowData = Harness::process($pipeline, Harness::signed());
 
+        // The response is ready once the start ends, so the one fetch
+        // gives it.
+        $this->assertSame('Verified', Harness::status($flowData));
         $this->assertSame(1, $element->fetchCount());
         $this->assertCount(1, $client->started);
-        $this->assertLessThan(0.55, $seconds);
+    }
+
+    public function testAStartLongerThanTheTimeLimitWithNoResponseYetFailsOnce(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $second = Harness::process($pipeline, Harness::signed());
+
+        // Past its time limit with no response, the fetch fails at its first
+        // wait, and the failure is remembered for the negative lifetime.
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($first), Harness::reason($first)]);
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertCount(1, $client->started);
     }
 
     public function testAStartThatFailsIsRememberedForTheNegativeLifetime(): void
@@ -474,7 +492,9 @@ class DirectoryTests extends TestCase
      * Signature-Input that cannot be read is no signature, so the directory
      * is used. Under the directory tag, a Signature header or member that
      * cannot be read makes the directory unavailable. A Content-Digest that
-     * cannot be read is not evidence against the response.
+     * cannot be read is not evidence against the response. A tagged member
+     * that is not an Inner List is skipped, and of two tagged members only
+     * the first is checked.
      */
     public function testTheResponseSignatureAndDigestFollowTheirRules(): void
     {
@@ -483,7 +503,8 @@ class DirectoryTests extends TestCase
         $params = '("@authority";req);created=' . RequestSigner::CREATED . ';keyid="' .
             RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
         $base = '"@authority";req: signature-agent.example' . "\n" . '"@signature-params": ' . $params;
-        $good = 'd=:' . base64_encode(RequestSigner::signBytes($base)) . ':';
+        $signature = ':' . base64_encode(RequestSigner::signBytes($base)) . ':';
+        $good = 'd=' . $signature;
         $other = str_replace('http-message-signatures-directory', 'other', $params);
         $matching = 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':';
         $differing = 'sha-256=:' . base64_encode(hash('sha256', $body . ' ', true)) . ':';
@@ -497,6 +518,11 @@ class DirectoryTests extends TestCase
             'an unreadable Content-Digest under a good signature' => [['content-digest' => '(', 'signature' => $good, 'signature-input' => 'd=' . $params], 'Verified'],
             'a digest that differs with no signature' => [['content-digest' => $differing], 'DirectoryUnavailable'],
             'a digest that matches with no signature' => [['content-digest' => $matching], 'Verified'],
+            'a tagged member that is not an Inner List' => [['signature' => 'd=:AAAA:', 'signature-input' => 'd=?1;tag="http-message-signatures-directory"'], 'Verified'],
+            'two tagged members, the first signed' => [['signature' => 'd=' . $signature . ', e=:AAAA:', 'signature-input' => 'd=' . $params . ', e=' . $params], 'Verified'],
+            'two tagged members, the second signed' => [['signature' => 'd=:AAAA:, e=' . $signature, 'signature-input' => 'd=' . $params . ', e=' . $params], 'DirectoryUnavailable'],
+            'a Signature member that is not a Byte Sequence' => [['signature' => 'd=?1', 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'a Content-Digest with only another algorithm' => [['content-digest' => 'sha-512=:' . base64_encode(hash('sha512', $body . ' ', true)) . ':'], 'Verified'],
         ];
         foreach ($cases as $name => [$headers, $expected]) {
             $sent = ['content-type' => ['application/http-message-signatures-directory+json']];

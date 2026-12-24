@@ -535,6 +535,33 @@ class CacheKeyTests extends TestCase
     }
 
     /**
+     * With suppressProcessExceptions on, the refusal is recorded as the
+     * engine's error on each FlowData, and the cache is still not used.
+     */
+    public function testARefusalIsRecordedWhereProcessExceptionsAreSuppressed()
+    {
+        $engine = new HandleEngine();
+        $engine->setCache(new MemoryKeyedCache());
+        $pipeline = new Pipeline(
+            [$engine, new SharingElement(['handle'])],
+            ['suppressProcessExceptions' => true]
+        );
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $second = self::processed($pipeline, $evidence);
+
+        foreach ([$first, $second] as $flowData) {
+            $this->assertSame(
+                sprintf(Engine::CACHE_SHARES_WRITTEN_DATA, 'handle'),
+                $flowData->errors['handle']->getMessage()
+            );
+            $flowData->close();
+        }
+        $this->assertSame(2, $engine->processed);
+    }
+
+    /**
      * A cache set after the Pipeline is built is checked when it is used.
      */
     public function testACacheSetAfterTheBuildIsChecked()

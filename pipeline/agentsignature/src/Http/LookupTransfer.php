@@ -61,7 +61,9 @@ final class LookupTransfer implements HttpTransfer
     {
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
         if ($this->transfer === null && $this->lookup !== null) {
-            $left = intdiv(max(0, min($end, $this->deadline) - hrtime(true)), 1000000);
+            // Rounded up to the next whole millisecond, so the lookup is read
+            // until the time limit has passed and never ends just short of it.
+            $left = intdiv(max(0, min($end, $this->deadline) - hrtime(true)) + 999999, 1000000);
             $addresses = $this->lookup->poll($left);
             if ($addresses === null) {
                 if (hrtime(true) < $this->deadline) {

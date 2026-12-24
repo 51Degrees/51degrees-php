@@ -228,6 +228,35 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($stale), Harness::reason($stale)]);
     }
 
+    public function testKeysHeldAnswerAfterAFailedRefreshWhileNoFetchCanStart(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, [
+            'CacheLifetime' => 10000,
+            'NegativeCacheLifetime' => 1000,
+            'WaitBudget' => 1,
+            'FetchTimeout' => 5000,
+        ]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->addStatus(RequestSigner::DIRECTORY_URL, 503);
+        $this->now += 10.5;
+        $refreshed = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+        $client->held = true;
+        for ($i = 0; $i < $limit; ++$i) {
+            Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+        }
+        $this->now += 1.5;
+        $held = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('Verified', Harness::status($first));
+        $this->assertSame('Verified', Harness::status($refreshed));
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+        $this->assertSame('Verified', Harness::status($held));
+    }
+
     public function testAFailureIsRememberedForTheNegativeLifetime(): void
     {
         $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);

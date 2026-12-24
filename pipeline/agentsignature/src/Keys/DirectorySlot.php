@@ -122,11 +122,12 @@ final class DirectorySlot
         // budget, and the copy held answers only where it has not finished.
         $fresh = ($this->loader)();
         if ($fresh === null) {
-            // No fetch could start, so the directory held answers only
-            // while it may, for twice the lifetime. A failure past its
-            // negative lifetime gives no answer, as for any request that
+            // No fetch could start, so the last directory fetched answers
+            // while it may, for twice the lifetime, whether this entry is
+            // that directory or a failed refresh of it. With none that may
+            // answer, the request gives no answer, as for any request that
             // would start one more fetch.
-            return $entry->success && $this->stillUsable($entry) ? $this->answer($entry) : null;
+            return $this->fallBack();
         }
         $this->current = $fresh;
 

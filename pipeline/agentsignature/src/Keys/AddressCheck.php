@@ -132,8 +132,7 @@ final class AddressCheck
      * 2.2.3 hold the two registries' entries, and RFC 8190 section 2.1
      * defines globally reachable. The versions used are the IPv4 registry
      * updated 2026-12-08 and the IPv6 registry updated 2025-10-09. The table
-     * holds only what the registries list, so fec0::/10, which neither
-     * lists, is not in it.
+     * holds only the blocks the registries list.
      *
      * @see https://www.iana.org/assignments/iana-ipv4-special-registry/
      * @see https://www.iana.org/assignments/iana-ipv6-special-registry/

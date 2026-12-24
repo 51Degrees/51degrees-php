@@ -27,8 +27,9 @@ namespace fiftyone\pipeline\agentsignature\Http;
 
 /**
  * A request to a host name whose addresses have been checked, which
- * connects to the first of them and, where curl can't connect to it,
- * moves on to the next, within the fetch's time limit.
+ * connects to the first of them and, where the connection is refused,
+ * moves on to the next, within the fetch's time limit. An address that
+ * gives no answer holds the request until the time limit ends.
  */
 final class CheckedAddressTransfer implements HttpTransfer
 {

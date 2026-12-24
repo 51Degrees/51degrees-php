@@ -256,10 +256,19 @@ class DirectoryTests extends TestCase
         $checks = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed($good, 'http-message-signatures-directory')))), Harness::signed());
         $fails = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed('AAAA', 'http-message-signatures-directory')))), Harness::signed());
         $other = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed('AAAA', 'other')))), Harness::signed());
+        // RFC 9421 section 2.3 makes the tag a String, so the same text as
+        // a Token is another tag and the response is not checked.
+        $asToken = new HttpResponse(200, $type + [
+            'signature' => ['d=:AAAA:'],
+            'signature-input' => ['d=' . str_replace('tag="http-message-signatures-directory"', 'tag=http-message-signatures-directory', $params)],
+            'content-digest' => ['sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'],
+        ], $body, $url);
+        $token = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $asToken))), Harness::signed());
 
         $this->assertSame('Verified', Harness::status($checks));
         $this->assertSame('DirectoryUnavailable', Harness::reason($fails));
         $this->assertSame('Verified', Harness::status($other));
+        $this->assertSame('Verified', Harness::status($token));
     }
 
     public function testKeyTimesInMillisecondsAreReadAsSeconds(): void

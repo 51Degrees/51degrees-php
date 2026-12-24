@@ -365,6 +365,49 @@ class DirectoryTests extends TestCase
         $this->assertSame('Verified', Harness::status($token));
     }
 
+    /**
+     * A directory response is checked against its Content-Digest whenever it
+     * carries one, and against its signature where a readable
+     * Signature-Input has a member under the directory tag. A
+     * Signature-Input that cannot be read is no signature, so the directory
+     * is used. Under the directory tag, a Signature header or member that
+     * cannot be read makes the directory unavailable. A Content-Digest that
+     * cannot be read is not evidence against the response.
+     */
+    public function testTheResponseSignatureAndDigestFollowTheirRules(): void
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $body = RequestSigner::directory();
+        $params = '("@authority";req);created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $base = '"@authority";req: signature-agent.example' . "\n" . '"@signature-params": ' . $params;
+        $good = 'd=:' . base64_encode(RequestSigner::signBytes($base)) . ':';
+        $other = str_replace('http-message-signatures-directory', 'other', $params);
+        $matching = 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':';
+        $differing = 'sha-256=:' . base64_encode(hash('sha256', $body . ' ', true)) . ':';
+        $cases = [
+            'an unreadable Signature-Input' => [['signature' => $good, 'signature-input' => 'd=' . $params . ',('], 'Verified'],
+            'Signature alone' => [['signature' => $good], 'Verified'],
+            'a tagged Signature-Input alone' => [['signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'an unreadable Signature' => [['signature' => '(', 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'no Signature member for the tagged label' => [['signature' => str_replace('d=', 'x=', $good), 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'an unreadable Signature under another tag' => [['signature' => '(', 'signature-input' => 'd=' . $other], 'Verified'],
+            'an unreadable Content-Digest under a good signature' => [['content-digest' => '(', 'signature' => $good, 'signature-input' => 'd=' . $params], 'Verified'],
+            'a digest that differs with no signature' => [['content-digest' => $differing], 'DirectoryUnavailable'],
+            'a digest that matches with no signature' => [['content-digest' => $matching], 'Verified'],
+        ];
+        foreach ($cases as $name => [$headers, $expected]) {
+            $sent = ['content-type' => ['application/http-message-signatures-directory+json']];
+            foreach ($headers as $header => $value) {
+                $sent[$header] = [$value];
+            }
+            $client = (new FakeHttpClient())->add($url, new HttpResponse(200, $sent, $body, $url));
+            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+            $got = Harness::status($flowData) === 'Verified' ? 'Verified' : Harness::reason($flowData);
+            $this->assertSame($expected, $got, $name);
+        }
+    }
+
     public function testKeyTimesInMillisecondsAreReadAsSeconds(): void
     {
         $key = json_decode(RequestSigner::directory(), true)['keys'][0];

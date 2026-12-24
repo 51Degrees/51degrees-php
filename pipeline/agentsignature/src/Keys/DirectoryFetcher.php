@@ -261,41 +261,44 @@ final class DirectoryFetcher
     }
 
     /**
-     * Checks the signature a directory response carries under the
-     * directory tag, with the key in the body it names, after its content
-     * digest. Gives why it fails, or null.
+     * Checks a directory response's content digest, and the signature it
+     * carries under the directory tag with the key in the body it names.
+     * Gives why it fails, or null. A readable sha-256 digest is checked
+     * whenever the header is there. The signature is checked where a
+     * Signature-Input that can be read has an Inner List member under the
+     * directory tag, so a response with no Signature-Input, one that cannot
+     * be read, or one signed only under another tag is accepted. Under the
+     * directory tag, a Signature header or member that cannot be read is a
+     * signature that cannot be checked, so the response fails.
      */
     private static function responseSignatureFailure(string $url, HttpResponse $response, string $body, KeyDirectory $directory): ?string
     {
-        $signatureHeader = $response->header('signature');
+        $digest = $response->header('content-digest');
+        if ($digest !== null && self::digestDiffers($digest, $body)) {
+            return 'the content digest did not match the body';
+        }
         $inputHeader = $response->header('signature-input');
-        if ($signatureHeader === null && $inputHeader === null) {
+        $input = $inputHeader === null ? null : StructuredFieldParser::parseDictionary($inputHeader);
+        if ($input === null) {
             return null;
         }
-        if ($signatureHeader === null || $inputHeader === null) {
-            return 'the response signature headers were incomplete';
-        }
-        $input = StructuredFieldParser::parseDictionary($inputHeader);
-        $signature = StructuredFieldParser::parseDictionary($signatureHeader);
-        $candidates = $input === null || $signature === null
-            ? null
-            : SignatureCandidate::build($input, $signature);
-        if ($candidates === null) {
-            return 'the response signature headers could not be read';
-        }
-        $candidate = null;
-        foreach ($candidates as $possible) {
-            if ($possible->tag === Constants::TAG_DIRECTORY) {
-                $candidate = $possible;
+        $label = null;
+        foreach ($input as $name => $member) {
+            // The directory tag is a String, so a tag written as a Token is
+            // another tag.
+            if ($member->isInnerList && ($member->parameters['tag'] ?? null) === Constants::TAG_DIRECTORY) {
+                $label = (string) $name;
                 break;
             }
         }
-        if ($candidate === null) {
+        if ($label === null) {
             return null;
         }
-        $digest = $response->header('content-digest');
-        if ($digest !== null && !self::digestMatches($digest, $body)) {
-            return 'the content digest did not match the body';
+        $signatureHeader = $response->header('signature');
+        $signature = $signatureHeader === null ? null : StructuredFieldParser::parseDictionary($signatureHeader);
+        $candidate = SignatureCandidate::pair($label, $input[$label], $signature[$label] ?? null);
+        if ($candidate === null) {
+            return 'the response signature could not be read';
         }
         $parts = AddressCheck::parse($url);
         $authority = $parts === null
@@ -335,22 +338,20 @@ final class DirectoryFetcher
     }
 
     /**
-     * Whether the sha-256 member of a Content-Digest header matches the
-     * body. A digest that cannot be read is not evidence against it.
+     * Whether the sha-256 member of a Content-Digest header differs from the
+     * body's. A header or a sha-256 member that cannot be read is not
+     * evidence against the response.
      */
-    private static function digestMatches(string $header, string $body): bool
+    private static function digestDiffers(string $header, string $body): bool
     {
         $dictionary = StructuredFieldParser::parseDictionary($header);
-        if ($dictionary === null) {
-            return false;
-        }
-        $member = $dictionary['sha-256'] ?? null;
+        $member = $dictionary === null ? null : ($dictionary['sha-256'] ?? null);
         $expected = $member === null ? null : $member->bytes();
         if ($expected === null) {
-            return true;
+            return false;
         }
 
-        return hash_equals($expected, hash('sha256', $body, true));
+        return !hash_equals($expected, hash('sha256', $body, true));
     }
 
     private function failed(string $url, string $reason): DirectoryEntry

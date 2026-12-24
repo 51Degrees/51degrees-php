@@ -101,6 +101,21 @@ final class SignatureCandidate
     }
 
     /**
+     * Pairs one Signature-Input member with the Signature member of the same
+     * label, or gives null where the input is not an Inner List or the
+     * signature is missing or not a Byte Sequence.
+     */
+    public static function pair(string $label, SfMember $input, ?SfMember $signature): ?self
+    {
+        $bytes = $signature === null ? null : $signature->bytes();
+        if (!$input->isInnerList || $bytes === null) {
+            return null;
+        }
+
+        return new self($label, $input, $bytes);
+    }
+
+    /**
      * Pairs every Signature-Input member with its Signature member, or
      * gives null where the two headers do not pair up: they hold different
      * numbers of members, a label is missing from Signature, an input is not

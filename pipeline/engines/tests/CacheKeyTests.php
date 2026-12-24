@@ -133,6 +133,15 @@ class NoParentConstructorData extends ElementDataDictionary
     }
 }
 
+/** Data whose class has no destructor and whose __clone throws. */
+class ThrowingCloneData extends ElementDataDictionary
+{
+    public function __clone()
+    {
+        throw new \RuntimeException('This data is not copied.');
+    }
+}
+
 /** Data that frees what it holds when it is destroyed. */
 class HandleData extends ElementDataDictionary
 {
@@ -499,6 +508,30 @@ class CacheKeyTests extends TestCase
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
         $this->assertSame(2, $fresh->processed);
+    }
+
+    /**
+     * A result whose __clone throws is given back as it is rather than
+     * copied, so it is not cached where another FlowElement writes it,
+     * and one already cached is not served.
+     */
+    public function testAResultWhoseCloneThrowsAnotherElementWritesIsNotCached()
+    {
+        $engine = new ShapedEngine(static fn (Engine $engine) =>
+            new ThrowingCloneData($engine, ['value' => 'original']));
+        $evidence = ['header.user-agent' => 'Agent A'];
+        // A Pipeline with no writer caches the result.
+        self::processed(new Pipeline([$engine], []), $evidence)->close();
+        $pipeline = new Pipeline([$engine, new SharingElement(['shaped'])], []);
+
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertSame(1, $engine->processed);
+
+        $fresh = new ShapedEngine(static fn (Engine $engine) =>
+            new ThrowingCloneData($engine, ['value' => 'original']));
+        $pipeline = new Pipeline([$fresh, new SharingElement(['shaped'])], []);
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertSame(1, $fresh->processed);
     }
 
     /**

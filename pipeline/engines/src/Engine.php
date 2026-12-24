@@ -108,8 +108,11 @@ class Engine extends FlowElement
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $this->checkCopied($cached, $flowData);
-            $flowData->setElementData(self::copyOf($cached));
+            $copy = self::copyOf($cached);
+            if ($copy === $cached) {
+                $this->refuseSharedWrite($flowData);
+            }
+            $flowData->setElementData($copy);
 
             return true;
         }
@@ -143,20 +146,24 @@ class Engine extends FlowElement
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->checkCopied($data, $flowData);
-                $this->cache->set($keys, self::copyOf($data));
+                $copy = self::copyOf($data);
+                if ($copy === $data) {
+                    $this->refuseSharedWrite($flowData);
+                }
+                $this->cache->set($keys, $copy);
             }
         }
     }
 
     /**
-     * Refuses to use the cache for ElementData that copyOf would share
-     * between FlowData, where another FlowElement of the Pipeline
-     * processing the FlowData writes it. Thread safety lets the FlowElements
-     * that share an instance write it, so a cache that gave two requests
-     * the same instance would carry one request's write to the other. A
-     * copy keeps each write with its own request, so copied data is cached
-     * as before.
+     * Refuses to use the cache for ElementData that copyOf gave back as it
+     * is, rather than a copy, where another FlowElement of the Pipeline
+     * processing the FlowData writes it. That is ElementData PHP cannot
+     * copy, whose class has a destructor, or whose __clone throws. Thread
+     * safety lets the FlowElements that share an instance write it, so a
+     * cache that gave two requests the same instance would carry one
+     * request's write to the other. A copy keeps each write with its own
+     * request, so copied data is cached as before.
      *
      * The check reads the Pipeline's FlowElements and the keys they write
      * each time the cache is used, so a cache set, or a key changed, after
@@ -165,12 +172,8 @@ class Engine extends FlowElement
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#data-lifetime-and-concurrency-issues
      * @throws \Exception where the cache is refused
      */
-    private function checkCopied(ElementData $data, FlowData $flowData): void
+    private function refuseSharedWrite(FlowData $flowData): void
     {
-        if (self::copiable($data)) {
-            return;
-        }
-
         foreach ($flowData->pipeline->flowElements as $flowElement) {
             if ($flowElement === $this) {
                 continue;

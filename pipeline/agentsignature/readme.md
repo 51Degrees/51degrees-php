@@ -158,7 +158,9 @@ folder, as under FPM the running binary is not the command-line one.
 Where `proc_open` is disabled, or no command-line binary is found, the
 client looks the name up on the request. PHP's lookup then runs to its end
 once it starts, so on such a host a slow DNS server can hold a request past
-the wait budget. Setting `LookupPhpPath` to the command-line binary, with
+the wait budget. Such a request reports Timeout where the lookup gave an
+address that passed, and Unverified with DirectoryUnavailable where it gave
+none, gave only addresses that are refused, or used up the fetch timeout. Setting `LookupPhpPath` to the command-line binary, with
 `proc_open` allowed, keeps the lookup off the request.
 
 The registries are read once for the life of the element. A registry or card

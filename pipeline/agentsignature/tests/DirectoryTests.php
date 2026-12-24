@@ -81,16 +81,18 @@ class DirectoryTests extends TestCase
     {
         $client = Harness::answering();
         $client->held = true;
-        $client->startMs = 400;
-        $element = $this->element($client, ['WaitBudget' => 300, 'FetchTimeout' => 5000]);
+        $client->startMs = 800;
+        $element = $this->element($client, ['WaitBudget' => 600, 'FetchTimeout' => 5000]);
         $pipeline = self::pipeline($element);
 
         $started = hrtime(true);
         $flowData = Harness::process($pipeline, Harness::signed());
         $seconds = (hrtime(true) - $started) / 1e9;
 
+        // The start's 0.8 s counts against the 0.6 s budget, so the request
+        // ends soon after the start, well before the 1.4 s the two make.
         $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($flowData), Harness::reason($flowData)]);
-        $this->assertLessThan(0.6, $seconds);
+        $this->assertLessThan(1.1, $seconds);
     }
 
     public function testAStartLongerThanTheTimeLimitIsMadeOnce(): void

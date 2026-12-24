@@ -531,7 +531,8 @@ class CacheKeyTests extends TestCase
             new ThrowingCloneData($engine, ['value' => 'original']));
         $pipeline = new Pipeline([$fresh, new SharingElement(['shaped'])], []);
         $this->assertProcessThrows($pipeline, $evidence, 'shaped');
-        $this->assertSame(1, $fresh->processed);
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertSame(2, $fresh->processed);
     }
 
     /**

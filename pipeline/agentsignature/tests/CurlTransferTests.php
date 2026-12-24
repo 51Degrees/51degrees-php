@@ -210,7 +210,7 @@ class CurlTransferTests extends TestCase
         $client = new CurlHttpClient(
             self::$folder . '/ca.pem',
             static function (string $host): array {
-                usleep(300000);
+                usleep(600000);
 
                 return ['8.8.8.8'];
             },
@@ -218,12 +218,14 @@ class CurlTransferTests extends TestCase
         );
 
         $started = hrtime(true);
-        $response = self::wait($client->start('https://directory.example:' . self::$port . '/slow', [], 1000, 600));
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/slow', [], 1000, 1200));
         $seconds = (hrtime(true) - $started) / 1e9;
 
+        // The 0.6 s lookup counts against the 1.2 s limit, so the fetch ends
+        // at about 1.2 s, well before the 1.8 s the two make.
         $this->assertSame(0, $response->status);
         $this->assertNotNull($response->error);
-        $this->assertLessThan(0.8, $seconds);
+        $this->assertLessThan(1.5, $seconds);
     }
 
     public function testALookupLongerThanTheTimeLimitMakesNoRequest(): void
@@ -307,6 +309,13 @@ class CurlTransferTests extends TestCase
 
     public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
     {
+        $probe = @stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 1);
+        if ($probe !== false) {
+            fclose($probe);
+        }
+        if ($probe !== false || stripos((string) $error, 'refused') === false) {
+            $this->markTestSkipped('[::1]:' . self::$port . ' must refuse a connection here to stand for an address that cannot be reached, and it gave: ' . ($probe !== false ? 'a connection' : $error));
+        }
         $connects = [];
         $client = new CurlHttpClient(
             self::$folder . '/ca.pem',

@@ -56,6 +56,13 @@ final class FakeHttpClient implements HttpClient
      */
     public int $startMs = 0;
 
+    /**
+     * Where set, every request fails with this reason as soon as it is
+     * waited on, as a request whose name lookup used the whole time limit
+     * does.
+     */
+    public ?string $startFails = null;
+
     public function addDirectory(string $url, string $json, string $mediaType = 'application/http-message-signatures-directory+json', array $headers = []): self
     {
         return $this->add($url, new HttpResponse(200, array_merge(['content-type' => [$mediaType]], $headers), $json, $url));
@@ -98,6 +105,9 @@ final class FakeHttpClient implements HttpClient
 
             public function wait(int $milliseconds): ?HttpResponse
             {
+                if ($this->client->startFails !== null) {
+                    return HttpResponse::failed($this->url, $this->client->startFails);
+                }
                 // As curl does, a transfer waited on after its time limit
                 // fails, however long it was left between waits.
                 if (hrtime(true) >= $this->deadline) {

@@ -93,6 +93,38 @@ class DirectoryTests extends TestCase
         $this->assertLessThan(0.6, $seconds);
     }
 
+    public function testAStartLongerThanTheTimeLimitIsMadeOnce(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $started = hrtime(true);
+        Harness::process($pipeline, Harness::signed());
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(1, $element->fetchCount());
+        $this->assertCount(1, $client->started);
+        $this->assertLessThan(0.55, $seconds);
+    }
+
+    public function testAStartThatFailsIsRememberedForTheNegativeLifetime(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $client->startFails = 'the name lookup took longer than the time limit';
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($first), Harness::reason($first)]);
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertCount(1, $client->started);
+    }
+
     public function testAFetchLeftPastItsTimeLimitIsStartedAgain(): void
     {
         $client = Harness::answering();

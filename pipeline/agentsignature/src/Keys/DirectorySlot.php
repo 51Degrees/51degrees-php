@@ -78,6 +78,7 @@ final class DirectorySlot
      */
     public function resolve(): ?DirectoryEntry
     {
+        $startedHere = false;
         if ($this->current === null) {
             // Where this element has fetched nothing yet, a directory kept
             // in the shared cache answers while it is fresh.
@@ -94,10 +95,13 @@ final class DirectorySlot
                 }
             }
             $this->current = ($this->loader)();
+            $startedHere = true;
         }
         // A fetch left by an earlier request that has passed its time limit
-        // was not waited on for most of it, so it starts again.
-        if ($this->current !== null && $this->current->isExpired()) {
+        // was not waited on for most of it, so it starts again. One this
+        // request has just started is waited on instead, so that its start,
+        // such as a name lookup, isn't made twice.
+        if (!$startedHere && $this->current !== null && $this->current->isExpired()) {
             $this->current = ($this->loader)();
         }
         $current = $this->current;

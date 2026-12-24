@@ -95,6 +95,42 @@ class DirectoryTests extends TestCase
         $this->assertLessThan(1.1, $seconds);
     }
 
+    public function testARegistryStillBeingReadChangesNoSignatureStatus(): void
+    {
+        // The first of two signatures names an agent whose directory lacks
+        // its key, and the second an agent whose directory verifies it. Each
+        // directory takes 0.1 s, and the registry doesn't answer. Every
+        // signature's directory is waited for before the card, so the
+        // second signature verifies and the card gets what is left.
+        $registry = 'https://registry.example/list';
+        $client = (new FakeHttpClient())
+            ->addDirectory('https://agent1.example/.well-known/http-message-signatures-directory', RequestSigner::directory())
+            ->addDirectory('https://agent2.example/.well-known/http-message-signatures-directory', RequestSigner::directory());
+        $client->heldUrls = [$registry];
+        $client->needsMs = 100;
+        $element = $this->element($client, ['WaitBudget' => 500, 'FetchTimeout' => 5000, 'Registry' => $registry]);
+        $headers = [];
+        foreach ([1, 2] as $i) {
+            $signed = RequestSigner::sign([
+                'label' => 'sig' . $i,
+                'signatureAgent' => 'https://agent' . $i . '.example',
+                'signatureAgentLabel' => 'agent' . $i,
+                'keyId' => $i === 1 ? 'a-key-the-directory-lacks' : RequestSigner::ED25519_THUMBPRINT,
+            ]);
+            foreach (['Signature' => 'signature', 'Signature-Input' => 'input', 'Signature-Agent' => 'agent'] as $name => $part) {
+                $headers[$name] = isset($headers[$name]) ? $headers[$name] . ', ' . $signed[$part] : (string) $signed[$part];
+            }
+        }
+
+        $started = hrtime(true);
+        $flowData = Harness::process(self::pipeline($element), $headers);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(['Verified', 'Verified'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertFalse($flowData->get('agent-signature')->get('AgentSignatureName')->hasValue);
+        $this->assertLessThan(0.8, $seconds);
+    }
+
     public function testARequestWaitsOneBudgetAcrossItsSignatures(): void
     {
         // The first of three signatures names an agent whose directory is

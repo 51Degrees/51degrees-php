@@ -48,6 +48,12 @@ final class AgentSignatureOutcome
     public ?string $productToken = null;
     public ?string $cardUrl = null;
 
+    /**
+     * The key address whose card the registries may give, looked for once
+     * the request's outcome is decided.
+     */
+    public ?string $cardKeyUrl = null;
+
     public function fail(string $status, string $reason, string $missingMessage): self
     {
         $this->status = $status;

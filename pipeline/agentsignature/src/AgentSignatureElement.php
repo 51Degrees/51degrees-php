@@ -30,7 +30,6 @@ use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
-use fiftyone\pipeline\agentsignature\Keys\DirectoryEntry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
@@ -392,12 +391,15 @@ class AgentSignatureElement extends FlowElement
             $attempt->agent = $outcome->agent;
             $result = $this->evaluateCandidate($flowData, $prefix, $candidate, $agents ?? [], $attempt);
             if ($result->status === Constants::STATUS_VERIFIED) {
-                return $result;
+                return $this->withRegistryCard($result);
             }
             $first = $first ?? $result;
         }
+        if ($first !== null) {
+            return $this->withRegistryCard($first);
+        }
 
-        return $first ?? $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_TAG_MISMATCH, Messages::NO_VALUE_WRONG_TAG);
+        return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_TAG_MISMATCH, Messages::NO_VALUE_WRONG_TAG);
     }
 
     /**
@@ -469,7 +471,11 @@ class AgentSignatureElement extends FlowElement
         }
         $outcome->directoryWasRead = true;
         $outcome->purpose = $entry->directory->purpose;
-        $this->applyCard($outcome, $entry, $agent);
+        if ($entry->card !== null) {
+            $this->applyCard($outcome, $entry->card);
+        } else {
+            $outcome->cardKeyUrl = $agent->keyUrl;
+        }
 
         $key = $entry->directory->findKey($candidate->keyId);
         if ($key === null) {
@@ -650,12 +656,27 @@ class AgentSignatureElement extends FlowElement
         }
     }
 
-    private function applyCard(AgentSignatureOutcome $outcome, DirectoryEntry $entry, SignatureAgentEntry $agent): void
+    /**
+     * Fills the card Properties of the outcome the request reports from
+     * the registries, once every signature's directory has been waited
+     * for. It waits only for what is left of the wait budget, and where
+     * that runs out the card Properties have no value. A card never changes
+     * the outcome's status.
+     */
+    private function withRegistryCard(AgentSignatureOutcome $outcome): AgentSignatureOutcome
     {
-        $card = $entry->card ?? $this->findCardInRegistries($agent->keyUrl);
-        if ($card === null) {
-            return;
+        if ($outcome->cardKeyUrl !== null) {
+            $card = $this->findCardInRegistries($outcome->cardKeyUrl);
+            if ($card !== null) {
+                $this->applyCard($outcome, $card);
+            }
         }
+
+        return $outcome;
+    }
+
+    private function applyCard(AgentSignatureOutcome $outcome, AgentCard $card): void
+    {
         $outcome->name = $card->clientName;
         $outcome->productToken = $card->productToken;
         $outcome->cardUrl = $card->clientId;

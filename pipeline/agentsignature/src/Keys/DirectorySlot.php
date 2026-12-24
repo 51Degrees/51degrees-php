@@ -121,7 +121,8 @@ final class DirectorySlot
 
         // Older than its lifetime, so a fresh fetch starts. A fetch runs
         // only while it is waited on, so it is waited on for the wait
-        // budget, and the copy held answers only where it has not finished.
+        // budget. Where it has not finished or has failed, the last
+        // directory fetched answers while it may.
         $fresh = ($this->loader)();
         if ($fresh === null) {
             // No fetch could start, so the last directory fetched answers

@@ -135,11 +135,13 @@ waits on it, and the fetch timeout counts from when it started, so a fetch
 left for longer than the fetch timeout is started again by the next request
 rather than counted as a failure. Where a directory older than the cache
 lifetime is refreshed, the request waits on the refresh for the wait
-budget, and the directory already held answers only where the refresh has
-not finished by then. An element holds at most 20 fetches
-unfinished, each with its connection open. A request that would start one
-more reports Timeout, and a fetch past its fetch timeout is dropped on the
-next lookup. A fetch cannot outlive the PHP request that started it.
+budget. Where the refresh has not finished by then, or has failed, the
+directory last fetched answers while it is less than twice the cache
+lifetime old. An element holds at most 20 fetches unfinished, each with its
+connection open. A request that would start one more is answered in the
+same way where a directory fetched earlier may still answer, and otherwise
+reports Timeout. A fetch past its fetch timeout is dropped on the next
+lookup. A fetch cannot outlive the PHP request that started it.
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,

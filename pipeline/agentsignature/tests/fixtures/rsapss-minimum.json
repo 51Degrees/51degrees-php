@@ -13,6 +13,17 @@
       "signature": "HY/s64RaVOALJa4gZ4/gok/jO0bJDo9lATas8RA7WwSANZRIdqlHkOf9Qt9ofPm2seNE+Li5tjlNfvcX3uR3PGqw/Aa6jT2ymNFAcaeDK44cE2LAlj8zwXoQ121oclw+SjpukXccD4r2MLfd5wsKPxmdkWQdSOmHqfVgS2KflKwqY61pnFo88CP+zt69PcKah2zdtI2LFPg6NNt/OjmewHPT21GN/tjbaNCs9VoQSMANBJHllINw1g/4zs8uVyWJ"
     },
     {
+      "bits": 2047,
+      "key": {
+        "kty": "RSA",
+        "kid": "rsa-2047",
+        "alg": "PS512",
+        "n": "W-iGx5mhmuQJKnEcy5j9Vqp-wiDJUZV1y0h9mzr9-LhBC4JpR0J8c8r-5m6IKuhhYR0JPhnpRO5xRhtDtkzYdl82UrgVdwn90ZFhqCfmDr_0So6BvIDDr9AArby3xs18Oh1euDelVDaraBz1LAr-MQqDemT1Qtyzi1KizAjAF1iFefQt0ox87jIPfBbCNRSS4yygUVX2gLGUD8p-kmEh6jsJZzmIz8m2XkAUvqheDeJRNXubVGNUzEzfoR86kfrLnqRF2yvFnThnVm53TD_Ka4v4zthBBIpn0NpH2aP4myfKui3ZcX1Mk87Ou9MeQxFlUWP_FCY6m80yqIOUUbnlfQ",
+        "e": "AQAB"
+      },
+      "signature": "EYvPqhCny36a1SBp8eDXfiSMTmVJPqPGZ1L84846mawDlgKNhnxnjLohEtrHdXhE9fjN26cEUKy/XKC2pZSEhzdAvPDrsl+DQLLwsPOw9UVoaVoZNG3cK1AV5/t1++A1L1X7dTaK5JG5kvQdWR+xuSP+KLIkI73Ypt7C8kDnNK2wJyGE6kufwtb3BFfubcOGgWSGe04sfJPFmWkYsNHVoSNw/sQcosJpRJhv7ttOneyJOm4FyBk1nVhPWs87xE+/GUpla0qCU2gL595BknKSrm3esrLPxq//3LT0WUBuF104F8NPLB1ZynljBvUAi1dtZuuSz5IkRfp2H6PYg1YMHA=="
+    },
+    {
       "bits": 2048,
       "key": {
         "kty": "RSA",

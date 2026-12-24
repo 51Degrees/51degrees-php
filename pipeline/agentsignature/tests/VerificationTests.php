@@ -102,7 +102,7 @@ class VerificationTests extends TestCase
             );
         }
 
-        $this->assertSame([1536 => false, 2048 => true], $results);
+        $this->assertSame([1536 => false, 2047 => false, 2048 => true], $results);
     }
 
     /**

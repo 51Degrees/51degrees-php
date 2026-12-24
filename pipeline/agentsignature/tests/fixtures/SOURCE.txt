@@ -25,3 +25,9 @@ rsapss-limit.json holds the public parts of two RSA test keys, of 8192 and
 rsa.generate_private_key and public exponent 65537, and the RSASSA-PSS
 SHA-512 signature each made over the base the file gives, with a 64 byte
 salt. They sign nothing outside the tests.
+
+rsapss-minimum.json holds the public parts of two RSA test keys, of 1536
+and 2048 bits, made for these tests with OpenSSL's genpkey and public
+exponent 65537, and the RSASSA-PSS SHA-512 signature each made over the
+same base with a 64 byte salt and MGF1 with SHA-512. The private keys
+were not kept. They sign nothing outside the tests.

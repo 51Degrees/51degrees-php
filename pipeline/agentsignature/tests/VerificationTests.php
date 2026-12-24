@@ -88,6 +88,23 @@ class VerificationTests extends TestCase
         $this->assertSame([8192 => true, 8256 => false], $results);
     }
 
+    public function testAnRsaKeyOfFewerThan2048BitsIsNotUsed(): void
+    {
+        $fixture = json_decode((string) file_get_contents(__DIR__ . '/fixtures/rsapss-minimum.json'), true);
+        $results = [];
+        foreach ($fixture['keys'] as $entry) {
+            $key = JsonWebKey::parse($entry['key']);
+            $results[$entry['bits']] = SignatureVerifier::verify(
+                'rsa-pss-sha512',
+                $key,
+                $fixture['base'],
+                (string) base64_decode($entry['signature'])
+            );
+        }
+
+        $this->assertSame([1536 => false, 2048 => true], $results);
+    }
+
     /**
      * @return array<string, array{0: array<string, mixed>}>
      */

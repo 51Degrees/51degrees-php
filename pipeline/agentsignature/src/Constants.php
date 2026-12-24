@@ -124,6 +124,10 @@ final class Constants
     // base is built.
     public const MAX_SIGNATURE_BASE_BYTES = 64 * 1024;
 
+    // The fewest bits an RSA modulus may have for a signature to be checked
+    // with it.
+    public const MIN_RSA_MODULUS_BITS = 2048;
+
     // The most bits an RSA modulus may have for a signature to be checked
     // with it.
     public const MAX_RSA_MODULUS_BITS = 8192;

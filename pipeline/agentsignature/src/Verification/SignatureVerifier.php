@@ -152,7 +152,7 @@ final class SignatureVerifier
         $modulus = ltrim($modulus, "\0");
         $exponent = ltrim($exponent, "\0");
         $bits = self::bitLength($modulus);
-        if ($bits === 0 || $bits > Constants::MAX_RSA_MODULUS_BITS || $exponent === '') {
+        if ($bits < Constants::MIN_RSA_MODULUS_BITS || $bits > Constants::MAX_RSA_MODULUS_BITS || $exponent === '') {
             return false;
         }
         $length = strlen($modulus);

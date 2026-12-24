@@ -321,7 +321,13 @@ class CurlTransferTests extends TestCase
             fclose($probe);
         }
         if ($probe !== false || stripos((string) $error, 'refused') === false) {
-            $this->markTestSkipped('[::1]:' . self::$port . ' must refuse a connection here to stand for an address that cannot be reached, and it gave: ' . ($probe !== false ? 'a connection' : $error));
+            $reason = '[::1]:' . self::$port . ' must refuse a connection here to stand for an address that cannot be reached, and it gave: ' . ($probe !== false ? 'a connection' : $error);
+            // CI's runners refuse there, so in CI the test fails rather than
+            // skipping where it doesn't.
+            if (getenv('CI') !== false && getenv('CI') !== '') {
+                $this->fail($reason);
+            }
+            $this->markTestSkipped($reason);
         }
         $connects = [];
         $client = new CurlHttpClient(

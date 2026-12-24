@@ -309,7 +309,14 @@ class CurlTransferTests extends TestCase
 
     public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
     {
-        $probe = @stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 1);
+        // A refused connection raises a warning, which this probe expects and
+        // reads from $error instead.
+        set_error_handler(static fn (): bool => true, E_WARNING);
+        try {
+            $probe = stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 1);
+        } finally {
+            restore_error_handler();
+        }
         if ($probe !== false) {
             fclose($probe);
         }

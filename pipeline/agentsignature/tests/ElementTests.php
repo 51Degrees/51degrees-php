@@ -99,6 +99,10 @@ class ElementTests extends TestCase
             'the keyid as a Token' => [['asToken' => ['keyid']], 'Invalid', 'MissingParameter'],
             'an algorithm the key does not have, as a Token' => [['algorithm' => 'rsa-pss-sha512', 'asToken' => ['alg']], 'Verified', 'Verified'],
             'the agent key as a Token' => [['agentKeyAsToken' => true], 'Unverified', 'NoAgent'],
+            'a Signature key as a Token' => [['extra' => [['"signature";key=sig1', 'x']]], 'Unverified', 'ComponentUnavailable'],
+            'a Signature-Input key as a Token' => [['extra' => [['"signature-input";key=sig1', 'x']]], 'Unverified', 'ComponentUnavailable'],
+            'a Signature key as a String, rebuilt' => [['extra' => [['"signature";key="sig1"', 'x']]], 'Invalid', 'SignatureMismatch'],
+            'a Signature-Input key as a String, rebuilt' => [['extra' => [['"signature-input";key="sig1"', 'x']]], 'Invalid', 'SignatureMismatch'],
         ];
     }
 

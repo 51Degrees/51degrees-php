@@ -27,7 +27,13 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../../../../vendor/autoload.php';
+// The package's own vendor folder, or the root one of this repository, as
+// tests/bootstrap.php finds it.
+$folder = dirname(__DIR__, 2);
+while (!is_file($folder . '/vendor/autoload.php') && dirname($folder) !== $folder) {
+    $folder = dirname($folder);
+}
+require $folder . '/vendor/autoload.php';
 
 use fiftyone\pipeline\agentsignature\Http\ChildLookup;
 

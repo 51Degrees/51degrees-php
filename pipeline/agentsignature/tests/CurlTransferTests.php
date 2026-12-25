@@ -571,6 +571,29 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8'], $connects);
     }
 
+    public function testTheLookupProcessIsGivenTheHostName(): void
+    {
+        $connects = [];
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            null,
+            static function (string $address) use (&$connects): string {
+                $connects[] = $address;
+
+                return '127.0.0.1';
+            },
+            // Gives one address for directory.example and another for any
+            // other name, or for none.
+            [PHP_BINARY, '-r', 'echo json_encode([($argv[1] ?? "") === "directory.example" ? "8.8.8.8" : "8.8.4.4"]);', '--'],
+            true
+        );
+
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8'], $connects);
+    }
+
     /**
      * The process id the stand-in lookup writes, waiting up to 3 s for it.
      */

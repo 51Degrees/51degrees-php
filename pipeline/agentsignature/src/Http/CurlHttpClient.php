@@ -124,16 +124,24 @@ final class CurlHttpClient implements HttpClient
      */
     public static function lookupCommand(?string $phpPath): array|false
     {
-        if ($phpPath === null) {
-            $phpPath = PHP_SAPI === 'cli' ?
-                PHP_BINARY :
-                PHP_BINDIR . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
-        }
+        $phpPath ??= self::phpPath(PHP_SAPI);
         if ($phpPath === '' || !is_file($phpPath) || !is_executable($phpPath)) {
             return false;
         }
 
         return [$phpPath, '-d', 'display_errors=0', '-r', ChildLookup::CODE, '--'];
+    }
+
+    /**
+     * The PHP binary a lookup runs with where none is given, for the server
+     * API named. From the command line it is the running binary, and
+     * otherwise php in PHP's own bin folder.
+     */
+    public static function phpPath(string $sapi): string
+    {
+        return $sapi === 'cli' ?
+            PHP_BINARY :
+            PHP_BINDIR . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
     }
 
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer

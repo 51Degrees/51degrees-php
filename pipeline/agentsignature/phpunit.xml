@@ -30,6 +30,7 @@
       <file>tests/DirectoryTests.php</file>
       <file>tests/SharedCacheTests.php</file>
       <file>tests/CurlTransferTests.php</file>
+      <file>tests/ChildLookupTests.php</file>
     </testsuite>
   </testsuites>
 </phpunit>

@@ -173,8 +173,8 @@ A lookup process that cannot start, ends with an error, prints more than
 64 KB or no list of addresses, or gives output `stream_select` cannot
 wait on fails the fetch with the reason "the name lookup process failed",
 and the request reports Unverified with DirectoryUnavailable. A process
-still running when PHP shuts down is stopped, including where the request
-ended with an error.
+still running when PHP runs its shutdown functions is stopped then, which
+PHP also does where the request ended with an error.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built

@@ -327,6 +327,7 @@ class ChildLookupTests extends TestCase
         return [
             'an exception' => ['exception'],
             'a fatal error' => ['fatal'],
+            'running out of memory' => ['memory'],
         ];
     }
 
@@ -338,6 +339,9 @@ class ChildLookupTests extends TestCase
     {
         if (DIRECTORY_SEPARATOR === '\\') {
             $this->markTestSkipped('This test asks whether the lookup process is running with kill, which Windows does not have.');
+        }
+        if ($end === 'memory' && !self::runsShutdownFunctionsWhenOutOfMemory()) {
+            $this->markTestSkipped('This PHP ends without running its shutdown functions where a script runs out of memory, so nothing in PHP can stop the lookup then.');
         }
         $pidFile = sys_get_temp_dir() . '/lookup-' . bin2hex(random_bytes(4)) . '.pid';
         $output = [];
@@ -388,6 +392,25 @@ class ChildLookupTests extends TestCase
     /**
      * Whether a process with the id is running, as kill -0 tells.
      */
+    /**
+     * Whether this PHP runs its shutdown functions after a script runs out
+     * of memory, which some builds of PHP 8.0 and 8.1 do not.
+     */
+    private static function runsShutdownFunctionsWhenOutOfMemory(): bool
+    {
+        $output = [];
+        $code = 0;
+        exec(
+            escapeshellarg(PHP_BINARY) . ' -d log_errors=0 -d display_errors=0 -r ' .
+            escapeshellarg('register_shutdown_function(static function (): void { echo "shutdown ran"; }); ' .
+                'ini_set("memory_limit", "16M"); str_repeat("x", 64 * 1024 * 1024);') . ' 2>&1',
+            $output,
+            $code
+        );
+
+        return str_contains(implode("\n", $output), 'shutdown ran');
+    }
+
     private static function isRunning(int $pid): bool
     {
         $output = [];

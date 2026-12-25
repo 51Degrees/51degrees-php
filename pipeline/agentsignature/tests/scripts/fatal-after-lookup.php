@@ -21,9 +21,10 @@
  * such notice(s) shall fulfill the requirements of that article.
  * ********************************************************************* */
 
-// Starts the slow stand-in lookup, waits for it to start, then ends with an
-// exception no code catches, or with a fatal error where the first argument
-// is "fatal", as a request can end while a lookup runs.
+// Starts the slow stand-in lookup, waits for it to start, then ends as a
+// request can while a lookup runs. With "fatal" as its first argument it
+// runs past the time limit, with "memory" it runs out of memory, and with
+// anything else it throws an exception no code catches.
 
 declare(strict_types=1);
 
@@ -47,6 +48,11 @@ while (microtime(true) < $end && !(is_file($pidFile) && (string) file_get_conten
 }
 
 if (($argv[1] ?? '') === 'fatal') {
+    set_time_limit(1);
+    while (true) {
+    }
+}
+if (($argv[1] ?? '') === 'memory') {
     ini_set('memory_limit', '16M');
     $memory = str_repeat('x', 64 * 1024 * 1024);
 }

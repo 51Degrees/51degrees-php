@@ -313,10 +313,11 @@ class CurlTransferTests extends TestCase
     public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
     {
         // A refused connection raises a warning, which this probe expects and
-        // reads from $error instead.
+        // reads from $error instead. Windows tries a refused connection again
+        // for about 2 seconds before it fails, so the probe waits up to 5.
         set_error_handler(static fn (): bool => true, E_WARNING);
         try {
-            $probe = stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 1);
+            $probe = stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 5);
         } finally {
             restore_error_handler();
         }
@@ -344,7 +345,9 @@ class CurlTransferTests extends TestCase
             }
         );
 
-        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+        // The limit leaves room for Windows' slower refusal of ::1 and then
+        // the connection to 127.0.0.1.
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 8000));
 
         $this->assertSame(200, $response->status);
         $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);

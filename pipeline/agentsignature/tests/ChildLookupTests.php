@@ -118,7 +118,7 @@ class ChildLookupTests extends TestCase
         $this->assertTrue($lookup->failed());
     }
 
-    public function testAProcessThatPrintsWithoutEndIsStoppedAtItsTimeLimit(): void
+    public function testAProcessThatPrintsWithoutEndIsStoppedAtItsOutputLimit(): void
     {
         $lookup = new ChildLookup([PHP_BINARY, '-r', 'while (true) { echo str_repeat("1", 8192); }', '--', 'localhost']);
         $started = hrtime(true);
@@ -131,6 +131,73 @@ class ChildLookupTests extends TestCase
         }
         $this->assertSame([], $addresses ?? []);
         $this->assertTrue($lookup->failed());
+    }
+
+    public function testAProcessThatPrintsSlowlyIsReadOnlyForTheTimeGiven(): void
+    {
+        // A byte every 10 ms for 3 s, then the list.
+        $lookup = new ChildLookup([
+            PHP_BINARY,
+            '-r',
+            'for ($i = 0; $i < 300; $i++) { echo " "; usleep(10000); } echo json_encode(["127.0.0.1"]);',
+            '--',
+            'localhost',
+        ]);
+        $started = hrtime(true);
+
+        $addresses = $lookup->poll(300);
+
+        $this->assertLessThan(1.5, (hrtime(true) - $started) / 1e9, 'The read went on past the time it was given.');
+        $this->assertNull($addresses, 'The read went on until the process ended.');
+        $this->assertSame(['127.0.0.1'], self::finish($lookup));
+        $this->assertFalse($lookup->failed());
+    }
+
+    public function testAProcessWhoseOutputCannotBeWaitedOnIsStopped(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('This test fills the descriptor numbers select can wait on, which Windows does not number that way.');
+        }
+        // A Mac allows 256 open files unless told otherwise.
+        $limits = function_exists('posix_getrlimit') ? posix_getrlimit() : false;
+        $soft = is_array($limits) && is_numeric($limits['soft openfiles']) ? (int) $limits['soft openfiles'] : null;
+        $hard = is_array($limits) && is_numeric($limits['hard openfiles']) ? (int) $limits['hard openfiles'] : POSIX_RLIMIT_INFINITY;
+        if ($soft !== null && $soft < 2048) {
+            posix_setrlimit(POSIX_RLIMIT_NOFILE, 2048, $hard);
+        }
+        // Past the 1,024 descriptors select can wait on, so the process's
+        // output gets a number select refuses.
+        $files = [];
+        try {
+            set_error_handler(static fn (): bool => true);
+            try {
+                while (count($files) < 1100 && is_resource($file = fopen(__FILE__, 'r'))) {
+                    $files[] = $file;
+                }
+            } finally {
+                restore_error_handler();
+            }
+            if (count($files) < 1100) {
+                $this->markTestSkipped('This PHP cannot open 1,100 files at once.');
+            }
+            $lookup = new ChildLookup([PHP_BINARY, '-r', 'usleep(500000); echo json_encode(["127.0.0.1"]);', '--', 'localhost']);
+            $started = hrtime(true);
+
+            $addresses = $lookup->poll(2000);
+            $seconds = (hrtime(true) - $started) / 1e9;
+            $lookup->stop();
+        } finally {
+            foreach ($files as $file) {
+                fclose($file);
+            }
+            if ($soft !== null && $soft < 2048) {
+                posix_setrlimit(POSIX_RLIMIT_NOFILE, $soft, $hard);
+            }
+        }
+
+        $this->assertSame([], $addresses);
+        $this->assertTrue($lookup->failed());
+        $this->assertLessThan(1.0, $seconds, 'The read went on waiting on output it could not wait on.');
     }
 
     public function testAFetchWhoseLookupProcessFailsSaysSo(): void

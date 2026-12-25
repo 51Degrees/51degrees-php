@@ -1,0 +1,98 @@
+# Temporary. Times testTheNextCheckedAddressIsTriedWhereOneCannotBeReached 20
+# times on the macOS and Windows runners of the build matrix, to check the
+# 5000 ms its fetch is given against what each runner takes. It changes no
+# product or test code. Read the result, then delete the branch.
+
+name: Measure the next address test 20x (temporary)
+
+on:
+  push:
+    branches: [ci/measure-next-address-20x]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.os }} PHP ${{ matrix.php }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The macOS and Windows entries of ci/options.json.
+        include:
+          - { os: macos-latest, php: '8.5' }
+          - { os: macos-latest, php: '8.4' }
+          - { os: macos-latest, php: '8.3' }
+          - { os: macos-latest, php: '8.2' }
+          - { os: macos-latest, php: '8.1' }
+          - { os: windows-latest, php: '8.3' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: common-ci
+    steps:
+      # The build matrix has the repository inside common-ci's folder.
+      - uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/common-ci
+          path: common-ci
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: common-ci/51degrees-php
+          persist-credentials: false
+      # As common-ci's install_runtime action sets PHP up.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: phpunit:9.6.34
+      - name: Install the packages as the build does
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git -C 51degrees-php submodule update --init --depth 1 pipeline/did/owid-php derived-properties
+          ./51degrees-php/ci/enable-sodium.ps1
+          . ./51degrees-php/ci/packages.ps1
+          Install-RootComposer -RepoName 51degrees-php
+          Set-RootAutoload -RepoName 51degrees-php
+      - name: Time the test
+        working-directory: common-ci/51degrees-php/pipeline/agentsignature
+        run: |
+          $test = 'testTheNextCheckedAddressIsTriedWhereOneCannotBeReached'
+          $limit = 5000
+          # Runs PHPUnit as the build does, and gives the test's own time from
+          # the JUnit file, or nothing where the test did not pass.
+          function Measure-Test([string]$Label, [string[]]$Options) {
+            $file = Join-Path '${{ runner.temp }}' 'tests.xml'
+            Remove-Item $file -ErrorAction SilentlyContinue
+            $output = phpunit --fail-on-warning --testsuite Unit --log-junit $file @Options 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $case = if (Test-Path $file) {
+              Select-Xml -Path $file -XPath "//testcase[@name='$test']" | ForEach-Object Node
+            }
+            if ($case -and -not $case.HasChildNodes) {
+              $time = [math]::Round([double]::Parse($case.time, [cultureinfo]::InvariantCulture) * 1000, 1)
+              Write-Host "$Label passed, $time ms, exit $code"
+              return $time
+            }
+            Write-Host "$Label did not pass, exit $code"
+            Write-Host $output
+          }
+          Write-Host "51degrees-php $(git rev-parse HEAD), one commit above rc, $env:ImageOS $env:ImageVersion"
+          php --version | Select-Object -First 1
+          phpunit --version
+          $times = @()
+          for ($i = 1; $i -le 20; $i++) {
+            $times += @(Measure-Test "Run $i of 20" '--filter', "/::$test`$/")
+          }
+          # Once more among all the package's tests, which is how the build
+          # runs it.
+          $suite = @(Measure-Test 'In the whole suite' @())
+          $slowest = ($times + $suite | Measure-Object -Maximum).Maximum
+          Write-Host "RESULT $($times.Count) of 20 passed, times $($times -join ' ') ms"
+          Write-Host "RESULT slowest $slowest ms, the suite's own $suite ms, limit $limit ms, half the limit $($limit / 2) ms"
+          if ($times.Count -ne 20 -or $suite.Count -ne 1) { exit 1 }
+          exit 0

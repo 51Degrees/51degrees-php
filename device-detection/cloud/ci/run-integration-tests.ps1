@@ -58,7 +58,7 @@ try {
 
     # Every browser test needs the client-side script, so check the example
     # serves it first. Otherwise a broken route shows only as each test timing
-    # out, and the example's output is never printed.
+    # out.
     $coreJs = Join-Path ([IO.Path]::GetTempPath()) '51Degrees.core.js'
     $answer = curl -sS -o $coreJs -w '%{http_code} %{content_type}' "http://localhost:$port/51Degrees.core.js"
     if ($answer -notlike '200 application/x-javascript*' -or
@@ -73,6 +73,9 @@ try {
     ${env:_51DEGREES_EXAMPLE_LANG} = 'php'
     # Normal verbosity prints each test's time, passed or failed.
     dotnet test selenium-api-tests -c Release --filter TestCategory=Contract --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) {
+        throw "The Selenium contract tests failed against the cloud web example"
+    }
 } catch {
     if ($example) { Write-Host '>>> example app output >>>'; Receive-Job $example | Out-Host; Write-Host '<<< app output <<<' }
     throw

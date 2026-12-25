@@ -73,6 +73,9 @@ try {
     ${env:_51DEGREES_EXAMPLE_LANG} = 'php'
     # Normal verbosity prints each test's time, passed or failed.
     dotnet test selenium-api-tests -c Release --filter TestCategory=Contract --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) {
+        throw "The Selenium contract tests failed against the cloud web example"
+    }
 } catch {
     if ($example) { Write-Host '>>> example app output >>>'; Receive-Job $example | Out-Host; Write-Host '<<< app output <<<' }
     throw

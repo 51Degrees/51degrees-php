@@ -51,7 +51,7 @@ try {
 
     # Get the shared contract tests.
     if (-not (Test-Path selenium-api-tests)) {
-        git clone --depth 1 https://github.com/51Degrees/selenium-api-tests.git
+        git clone --depth 1 --branch rc https://github.com/51Degrees/selenium-api-tests.git
     }
     # Wait for the example to come up.
     curl -sS -o /dev/null --retry 5 --retry-connrefused "http://localhost:$port"

@@ -61,7 +61,10 @@ class CurlTransferTests extends TestCase
         self::$folder = sys_get_temp_dir() . '/agent-signature-tls-' . bin2hex(random_bytes(6));
         mkdir(self::$folder);
         $config = self::$folder . '/openssl.cnf';
-        file_put_contents($config, "[req]\ndistinguished_name = name\n[name]\n" .
+        // PHP before 8.4 refuses to make any key, an EC key included, where
+        // the configuration gives fewer than 384 bits, so default_bits is
+        // set though the key is EC.
+        file_put_contents($config, "[req]\ndefault_bits = 2048\ndistinguished_name = name\n[name]\n" .
             "[extensions]\nsubjectAltName = DNS:localhost, DNS:directory.example, IP:127.0.0.1\n" .
             "basicConstraints = critical, CA:TRUE\nkeyUsage = digitalSignature, keyCertSign\n" .
             "extendedKeyUsage = serverAuth\n");

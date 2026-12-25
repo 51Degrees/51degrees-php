@@ -36,9 +36,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The lookup process the element's own client starts for a host name: the
- * real command and the code it runs, on a name the hosts file gives so no
- * network is used, and a process that can't start, that prints nothing,
- * that prints what isn't a list of addresses, or that never ends.
+ * real command and the code it runs, on localhost so no name outside the
+ * machine is looked up, and a process that can't start, that prints
+ * nothing, that prints what isn't a list of addresses, or that never ends.
  */
 class ChildLookupTests extends TestCase
 {

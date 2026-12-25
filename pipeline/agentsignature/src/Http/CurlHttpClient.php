@@ -62,7 +62,8 @@ final class CurlHttpClient implements HttpClient
 
     /**
      * The reason a fetch fails where the lookup process could not start,
-     * ended with an error, or printed no list of addresses.
+     * ended with an error, printed more than 64 KB or no list of addresses,
+     * or gave output select could not wait on.
      */
     public const LOOKUP_FAILED = 'the name lookup process failed';
 

@@ -139,8 +139,9 @@ final class ChildLookup
 
     /**
      * Whether the process could not start, ended with an error, printed
-     * more than MAX_OUTPUT_BYTES, or printed no JSON list of addresses. The
-     * lookup then gives no address.
+     * more than MAX_OUTPUT_BYTES, printed no JSON list of addresses, or
+     * gave output select could not wait on. The lookup then gives no
+     * address.
      */
     public function failed(): bool
     {

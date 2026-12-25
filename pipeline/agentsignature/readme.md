@@ -132,8 +132,9 @@ signature it checks, and an agent card gets only the time the key
 directories leave. A fetch that has not finished then is left as it is,
 and the next request from that agent that uses the same element carries it
 on. So the first request from an agent can report Timeout, which is not a
-fault. A fetch runs only while a request waits on it, and the fetch timeout counts from when it started, so a fetch
-left for longer than the fetch timeout is started again by the next request
+fault. A fetch runs only while a request waits on it, and the fetch
+timeout counts from when it started, so a fetch left for longer than the
+fetch timeout is started again by the next request
 rather than counted as a failure. Where a directory older than the cache
 lifetime is refreshed, the request waits on the refresh for the wait
 budget. Where the refresh has not finished by then, or has failed, the
@@ -158,20 +159,22 @@ needs it. The client runs it with the PHP command-line binary that the
 where PHP runs from the command line, and otherwise `php` in PHP's own bin
 folder, as under FPM the running binary is not the command-line one.
 
-Where `proc_open` is disabled, or no command-line binary is found, the
-client looks the name up on the request, and the request waits for the
-lookup to end. It reports Timeout where the lookup gave an address that
-passed, and Unverified with DirectoryUnavailable where it gave none, gave
-only addresses that are refused, or used up the fetch timeout. Setting
-`LookupPhpPath` to the command-line binary, with `proc_open` allowed, keeps
-the lookup off the request. A `LookupPhpPath` that is not a file PHP can
-run is refused when the element is built.
+Where `proc_open` is disabled, or no command-line binary is found, as where
+`open_basedir` leaves PHP's bin folder out, the client looks the name up on
+the request, and the request waits for the lookup to end. It reports
+Timeout where the lookup gave an address that passed, and Unverified with
+DirectoryUnavailable where it gave none, gave only addresses that are
+refused, or used up the fetch timeout. Setting `LookupPhpPath` to the
+command-line binary, with `proc_open` allowed, keeps the lookup off the
+request. A `LookupPhpPath` that is not a file PHP can run is refused when
+the element is built.
 
-A lookup process that cannot start, ends with an error, or prints no list
-of addresses fails the fetch with the reason "the name lookup process
-failed", and the request reports Unverified with DirectoryUnavailable. A
-process still running when PHP shuts down is stopped, including where the
-request ended with an error.
+A lookup process that cannot start, ends with an error, prints more than
+64 KB or no list of addresses, or gives output `stream_select` cannot
+wait on fails the fetch with the reason "the name lookup process failed",
+and the request reports Unverified with DirectoryUnavailable. A process
+still running when PHP shuts down is stopped, including where the request
+ended with an error.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built

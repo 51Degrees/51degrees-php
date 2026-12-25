@@ -131,7 +131,15 @@ final class CurlHttpClient implements HttpClient
     public static function lookupCommand(?string $phpPath): array|false
     {
         $phpPath ??= self::phpPath(PHP_SAPI);
-        if ($phpPath === '' || !is_file($phpPath) || !is_executable($phpPath)) {
+        // Where open_basedir leaves the binary's folder out, PHP warns as
+        // well as giving false.
+        set_error_handler(static fn (): bool => true);
+        try {
+            $runs = $phpPath !== '' && is_file($phpPath) && is_executable($phpPath);
+        } finally {
+            restore_error_handler();
+        }
+        if (!$runs) {
             return false;
         }
 

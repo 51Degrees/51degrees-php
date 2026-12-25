@@ -272,6 +272,28 @@ class ChildLookupTests extends TestCase
         $this->assertSame(PHP_BINDIR . DIRECTORY_SEPARATOR . $php, CurlHttpClient::phpPath('apache2handler'));
     }
 
+    public function testABinaryOutsideOpenBasedirGivesNoCommandAndNoWarning(): void
+    {
+        // The folder holding vendor, and the one the bootstrap has PHPs it
+        // starts log to, but not PHP's bin folder.
+        $loader = (new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName();
+        $allowed = [(string) realpath(dirname((string) $loader, 3)), (string) realpath(sys_get_temp_dir())];
+        $this->assertStringStartsNotWith($allowed[0], (string) realpath(PHP_BINDIR));
+        $this->assertStringStartsNotWith($allowed[1], (string) realpath(PHP_BINDIR));
+        $output = [];
+        $code = 1;
+
+        exec(
+            escapeshellarg(PHP_BINARY) . ' -d ' . escapeshellarg('open_basedir=' . implode(PATH_SEPARATOR, $allowed)) . ' ' .
+                escapeshellarg(__DIR__ . '/scripts/lookup-command.php') . ' 2>&1',
+            $output,
+            $code
+        );
+
+        $this->assertSame(0, $code, implode("\n", $output));
+        $this->assertSame(['false'], $output);
+    }
+
     public function testALookupPhpPathThatIsNotAnExecutableFileIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);

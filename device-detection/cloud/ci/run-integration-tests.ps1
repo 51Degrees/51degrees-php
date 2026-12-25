@@ -58,7 +58,7 @@ try {
 
     # Every browser test needs the client-side script, so check the example
     # serves it first. Otherwise a broken route shows only as each test timing
-    # out, and the example's output is never printed.
+    # out.
     $coreJs = Join-Path ([IO.Path]::GetTempPath()) '51Degrees.core.js'
     $answer = curl -sS -o $coreJs -w '%{http_code} %{content_type}' "http://localhost:$port/51Degrees.core.js"
     if ($answer -notlike '200 application/x-javascript*' -or

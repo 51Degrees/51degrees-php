@@ -1,0 +1,33 @@
+ed25519.json and rsapss.json are the RFC 9421 test keys of Appendix B.1.4 and
+B.1.2, as published in https://github.com/cloudflare/web-bot-auth (Apache
+2.0), examples/rfc9421-keys. They sign nothing outside the tests. The
+Apache 2.0 licence is in LICENSE-Apache-2.0.txt beside them.
+
+rfc9421_appendix_b.json holds the six worked examples of Appendix B.2 of RFC
+9421, HTTP Message Signatures, from https://www.rfc-editor.org/rfc/rfc9421.txt.
+Each entry carries the signature base, the Signature-Input and Signature
+header values that the RFC prints for that example, and the public part of
+the key from Appendix B.1 that the example uses. The RFC wraps long lines as
+RFC 8792 describes, and every value here is unwrapped by that rule.
+
+web-bot-auth-corpus.json is the parity corpus. Each case gives the headers
+of a request and what the .NET Agent Signature Element gives for it, being
+the AgentSignature status, the reason and whether IsCrawler was set. Where
+the rule this package follows gives another answer, the case says so in
+rule, ruleAgentSignature, ruleAgentSignatureReason and ruleIsCrawler.
+
+jwk_thumbprint_vectors.json is from https://github.com/cloudflare/web-bot-auth
+(Apache 2.0, LICENSE-Apache-2.0.txt),
+packages/jsonwebkey-thumbprint/test/fixtures/vectors.json.
+
+rsapss-limit.json holds the public parts of two RSA test keys, of 8192 and
+8256 bits, made for these tests with the Python cryptography package's
+rsa.generate_private_key and public exponent 65537, and the RSASSA-PSS
+SHA-512 signature each made over the base the file gives, with a 64 byte
+salt. They sign nothing outside the tests.
+
+rsapss-minimum.json holds the public parts of three RSA test keys, of
+1536, 2047 and 2048 bits, made for these tests with OpenSSL's genpkey and public
+exponent 65537, and the RSASSA-PSS SHA-512 signature each made over the
+same base with a 64 byte salt and MGF1 with SHA-512. The private keys
+were not kept. They sign nothing outside the tests.

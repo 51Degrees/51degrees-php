@@ -58,7 +58,7 @@ class AspectDataDictionary extends AspectData
      */
     public function asDictionary(): array
     {
-        return $this->contents;
+        return $this->withSetValues($this->contents);
     }
 
     /**

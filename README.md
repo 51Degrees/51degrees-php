@@ -39,6 +39,7 @@ a separate package.
 | [pipeline/did](pipeline/did) | `51degrees/fiftyone.pipeline.did` | pipeline-php-did | Strongly typed reader for the 51Did (51Degrees Identifier) returned by the 51Degrees Cloud service, and a client for the cloud's 51Did endpoints. |
 | [pipeline/translation](pipeline/translation) | `51degrees/fiftyone.pipeline.translation` | pipeline-php-translation | Generic translation engine for the 51Degrees Pipeline API. |
 | [pipeline/derivedproperty](pipeline/derivedproperty) | `51degrees/fiftyone.pipeline.derivedproperty` | None | Derived property element for the 51Degrees Pipeline API. Computes properties such as HumanConfidence and IsGdpr from the properties other elements have produced. |
+| [pipeline/agentsignature](pipeline/agentsignature) | `51degrees/fiftyone.pipeline.agentsignature` | None | Agent signature element for the 51Degrees Pipeline API. Checks the Web Bot Auth signature an automated agent sends, and sets IsCrawler for a request that carries one. |
 | [device-detection/cloud](device-detection/cloud) | `51degrees/fiftyone.devicedetection` | device-detection-php | Device detection engines for the 51Degrees Pipeline API. Identify devices, operating systems, browsers, and crawlers from HTTP headers. |
 | [device-detection/onpremise](device-detection/onpremise) | `51degrees/fiftyone.devicedetection` | None | On-premise Device Detection engines for PHP built for the 51Degrees Pipeline API. Parse HTTP headers locally. |
 | [location](location) | `51degrees/fiftyone.geolocation` | location-php | Geolocation engines for 51Degrees Pipeline API. Perform reverse geocoding using longitude and latitude to populate postal addresses. |
@@ -77,6 +78,8 @@ The `require` sections of the package `composer.json` files give this order:
   library from the `owid-php` submodule.
 - `pipeline/derivedproperty` requires core, and reads YAML with
   [symfony/yaml](https://github.com/symfony/yaml).
+- `pipeline/agentsignature` requires core, and the PHP extensions sodium and
+  OpenSSL. It fetches key directories with curl.
 
 ## Versions and releases
 
@@ -127,8 +130,9 @@ A release tag must be on `main`, the highest of its package's tags here, and
 above every version on its mirror, or the workflows refuse it and tag
 nothing.
 
-`pipeline/derivedproperty` and `device-detection/onpremise` have no mirror,
-so they are not released to Packagist from here.
+`pipeline/derivedproperty`, `pipeline/agentsignature` and
+`device-detection/onpremise` have no mirror, so they are not released to
+Packagist from here.
 
 ## Getting the code
 

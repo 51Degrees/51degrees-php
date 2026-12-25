@@ -1,0 +1,892 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature;
+
+use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\AgentCard;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
+use fiftyone\pipeline\agentsignature\Parsing\SfItem;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
+use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
+use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldSerializer;
+use fiftyone\pipeline\agentsignature\Verification\SignatureBase;
+use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
+use fiftyone\pipeline\core\AspectPropertyValue;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\Pipeline;
+
+/**
+ * Reads the Signature, Signature-Input and Signature-Agent headers that an
+ * automated agent sends under the IETF Web Bot Auth protocol, checks the
+ * signature against a key the agent publishes, and reports what it proves
+ * in the agent-signature data.
+ *
+ * A request that carries a Web Bot Auth signature says it was sent by an
+ * automated agent, whether or not the signature checks out, so the element
+ * also sets IsCrawler true in the device data that device detection added.
+ * It must therefore come after device detection in the Pipeline.
+ *
+ * Settings, by name in any letter case, where periods are whole
+ * milliseconds: CacheSize, CacheLifetime, NegativeCacheLifetime,
+ * WaitBudget, FetchTimeout, ClockSkew, MaxLifetime, Registry (an address
+ * or a list of them), AllowLegacySignatureAgent, AllowInlineDirectory,
+ * TrustForwardedEvidence, MaxResponseBytes and LookupPhpPath (the PHP
+ * command-line binary the element's own client looks names up with), and
+ * in code HttpClient (an
+ * HttpClient), Clock (a callable giving the time in seconds) and Cache (a
+ * PSR-16 cache). AgentSignatureElementBuilder sets each of them.
+ *
+ * Key directories are cached for as long as the element is in use. PHP
+ * keeps nothing between requests, so where the Pipeline is built on every
+ * request, every request fetches the directory again, unless a PSR-16
+ * cache is supplied, which keeps them between requests. A request waits for
+ * a fetch for the wait budget, and a fetch that has not finished then is
+ * carried on by the next request that uses the same element. The
+ * registries are read once for the life of the element, so a registry or
+ * card that cannot be fetched then is not fetched again until the element
+ * is built again. Only the card Properties are affected.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md
+ */
+class AgentSignatureElement extends FlowElement
+{
+    private const SETTINGS = [
+        'cachesize', 'cachelifetime', 'negativecachelifetime', 'waitbudget',
+        'fetchtimeout', 'clockskew', 'maxlifetime', 'registry',
+        'allowlegacysignatureagent', 'allowinlinedirectory',
+        'trustforwardedevidence', 'maxresponsebytes', 'lookupphppath',
+        'httpclient', 'clock', 'cache',
+    ];
+
+    private const ACCEPTED_HEADERS = [
+        Constants::SIGNATURE,
+        Constants::SIGNATURE_INPUT,
+        Constants::SIGNATURE_AGENT,
+        Constants::HOST,
+        Constants::PROTOCOL,
+    ];
+
+    private const MAX_LOGGED_KEYS = 1000;
+
+    public string $dataKey = Constants::ELEMENT_DATA_KEY;
+
+    private bool $trustForwardedEvidence;
+    private bool $allowLegacySignatureAgent;
+    private bool $allowInlineDirectory;
+    private int $clockSkewMs;
+    private int $maxLifetimeMs;
+    private int $waitBudgetMs;
+
+    /**
+     * The hrtime, in nanoseconds, at which the wait budget of the request
+     * being processed ends, which its directory and card waits share.
+     */
+    private ?int $waitEnd = null;
+    /** @var array<string> */
+    private array $registries;
+    /** @var callable(): float */
+    private $clock;
+    private DirectoryCache $cache;
+    private DirectoryFetcher $fetcher;
+    private EvidenceKeyFilter $evidenceKeyFilter;
+    private ?PendingFetch $cards = null;
+    /** @var array<string> Registries named in the settings that are not read */
+    private array $ignoredRegistries = [];
+    /** @var array<string, bool> */
+    private array $sharedSecretKeysLogged = [];
+    /** @var array<string, bool> */
+    private array $pendingLogged = [];
+    /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
+    private array $dictionaries = [];
+    /** @var null|array<string, AspectPropertyValue> */
+    private static ?array $absent = null;
+
+    /**
+     * @param array<string, mixed> $settings the settings above, by name in
+     *   any letter case
+     * @throws \InvalidArgumentException a setting is not one the element
+     *   has, or its value is out of range
+     */
+    public function __construct(array $settings = [])
+    {
+        parent::__construct();
+
+        $values = [];
+        foreach ($settings as $name => $value) {
+            $lower = strtolower((string) $name);
+            if (!in_array($lower, self::SETTINGS, true)) {
+                throw new \InvalidArgumentException(sprintf(
+                    Messages::SETTING_UNKNOWN,
+                    $name,
+                    'CacheSize, CacheLifetime, NegativeCacheLifetime, WaitBudget, FetchTimeout, ' .
+                        'ClockSkew, MaxLifetime, Registry, AllowLegacySignatureAgent, ' .
+                        'AllowInlineDirectory, TrustForwardedEvidence, MaxResponseBytes, LookupPhpPath, ' .
+                        'HttpClient, Clock and Cache'
+                ));
+            }
+            $values[$lower] = $value;
+        }
+
+        $cacheSize = self::count($values, 'cachesize', 'CacheSize', Constants::DEFAULT_CACHE_SIZE);
+        $cacheLifetime = self::period($values, 'cachelifetime', 'CacheLifetime', Constants::DEFAULT_CACHE_LIFETIME_MS);
+        $negativeLifetime = self::period($values, 'negativecachelifetime', 'NegativeCacheLifetime', Constants::DEFAULT_NEGATIVE_CACHE_LIFETIME_MS);
+        $this->waitBudgetMs = self::period($values, 'waitbudget', 'WaitBudget', Constants::DEFAULT_WAIT_BUDGET_MS);
+        $fetchTimeout = self::period($values, 'fetchtimeout', 'FetchTimeout', Constants::DEFAULT_FETCH_TIMEOUT_MS);
+        $this->clockSkewMs = self::period($values, 'clockskew', 'ClockSkew', Constants::DEFAULT_CLOCK_SKEW_MS);
+        $this->maxLifetimeMs = self::period($values, 'maxlifetime', 'MaxLifetime', Constants::DEFAULT_MAX_LIFETIME_MS);
+        $maxResponseBytes = self::count($values, 'maxresponsebytes', 'MaxResponseBytes', Constants::DEFAULT_MAX_RESPONSE_BYTES);
+        $this->allowLegacySignatureAgent = self::flag($values, 'allowlegacysignatureagent', 'AllowLegacySignatureAgent', Constants::DEFAULT_ALLOW_LEGACY_SIGNATURE_AGENT);
+        $this->allowInlineDirectory = self::flag($values, 'allowinlinedirectory', 'AllowInlineDirectory', Constants::DEFAULT_ALLOW_INLINE_DIRECTORY);
+        $this->trustForwardedEvidence = self::flag($values, 'trustforwardedevidence', 'TrustForwardedEvidence', Constants::DEFAULT_TRUST_FORWARDED_EVIDENCE);
+
+        $lookupPhpPath = $values['lookupphppath'] ?? null;
+        if ($lookupPhpPath !== null && !is_string($lookupPhpPath)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'LookupPhpPath', 'the path of a PHP command-line binary'));
+        }
+        $lookupCommand = CurlHttpClient::lookupCommand($lookupPhpPath);
+        if ($lookupPhpPath !== null && $lookupCommand === false) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'LookupPhpPath', 'the path of a PHP command-line binary that can be run'));
+        }
+        $client = $values['httpclient'] ?? new CurlHttpClient(null, null, null, $lookupCommand);
+        if (!$client instanceof HttpClient) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'HttpClient', 'an ' . HttpClient::class));
+        }
+        $clock = $values['clock'] ?? static fn (): float => microtime(true);
+        if (!is_callable($clock)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Clock', 'a callable that gives the time in seconds'));
+        }
+        $this->clock = static fn (): float => (float) $clock();
+        $shared = $values['cache'] ?? null;
+        if ($shared !== null && !$shared instanceof \Psr\SimpleCache\CacheInterface) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Cache', 'a PSR-16 cache, a Psr\\SimpleCache\\CacheInterface'));
+        }
+
+        $registries = $values['registry'] ?? [];
+        if (is_string($registries)) {
+            $registries = array_values(array_filter(array_map('trim', explode(',', $registries)), static fn (string $value): bool => $value !== ''));
+        }
+        if (!is_array($registries)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Registry', 'an address or a list of addresses'));
+        }
+        $this->registries = [];
+        foreach ($registries as $registry) {
+            if (is_string($registry) && AddressCheck::isSafe($registry)) {
+                $this->registries[] = $registry;
+            } else {
+                $this->ignoredRegistries[] = is_string($registry) ? $registry : gettype($registry);
+            }
+        }
+
+        $this->fetcher = new DirectoryFetcher($this->clock, fn (string $level, string $message) => $this->log($level, $message));
+        $this->cache = new DirectoryCache(
+            $this->fetcher,
+            $client,
+            $this->clock,
+            $cacheSize,
+            $cacheLifetime,
+            $negativeLifetime,
+            $this->waitBudgetMs,
+            $fetchTimeout,
+            $maxResponseBytes,
+            '51Degrees-Pipeline-AgentSignature/4',
+            $shared
+        );
+
+        $keys = [];
+        foreach (self::ACCEPTED_HEADERS as $name) {
+            $keys[] = 'header.' . $name;
+        }
+        foreach ([Constants::REQUEST_METHOD, Constants::REQUEST_PATH, Constants::REQUEST_QUERY] as $name) {
+            $keys[] = 'server.' . $name;
+        }
+        if ($this->trustForwardedEvidence) {
+            foreach (array_merge(self::ACCEPTED_HEADERS, [Constants::REQUEST_METHOD, Constants::REQUEST_PATH, Constants::REQUEST_QUERY]) as $name) {
+                $keys[] = 'query.' . $name;
+            }
+        }
+        $this->evidenceKeyFilter = new BasicListEvidenceKeyFilter($keys);
+
+        foreach (self::PROPERTIES as $name => $type) {
+            $this->properties[strtolower($name)] = [
+                'name' => $name,
+                'type' => $type,
+                'category' => 'Agent Signature',
+                'available' => true,
+                'isList' => false,
+            ];
+        }
+    }
+
+    private const PROPERTIES = [
+        'AgentSignature' => 'String',
+        'AgentSignatureReason' => 'String',
+        'AgentSignatureAgent' => 'String',
+        'AgentSignatureKeyId' => 'String',
+        'AgentSignatureAlgorithm' => 'String',
+        'AgentSignatureCreated' => 'DateTime',
+        'AgentSignatureExpires' => 'DateTime',
+        'AgentSignatureNonce' => 'String',
+        'AgentSignaturePurpose' => 'String',
+        'AgentSignatureName' => 'String',
+        'AgentSignatureProductToken' => 'String',
+        'AgentSignatureCardUrl' => 'String',
+    ];
+
+    public function getEvidenceKeyFilter(): EvidenceKeyFilter
+    {
+        return $this->evidenceKeyFilter;
+    }
+
+    /**
+     * The device data, whose IsCrawler the element sets.
+     *
+     * @return array<string>
+     */
+    public function getSharedDataKeys(): array
+    {
+        return [Constants::DEVICE_DATA_KEY];
+    }
+
+    /**
+     * How many key directory fetches the element has started.
+     */
+    public function fetchCount(): int
+    {
+        return $this->cache->fetchCount();
+    }
+
+    /**
+     * How many key directory fetches the element holds unfinished.
+     */
+    public function unfinishedFetchCount(): int
+    {
+        return $this->cache->unfinishedCount();
+    }
+
+    public function onRegistration(Pipeline $pipeline): void
+    {
+        foreach ($this->ignoredRegistries as $registry) {
+            $pipeline->log('warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
+        }
+        $at = null;
+        foreach (array_values($pipeline->flowElements) as $index => $element) {
+            if ($element === $this) {
+                $at = $index;
+            } elseif ($at !== null && strcasecmp($element->dataKey, Constants::DEVICE_DATA_KEY) === 0) {
+                $pipeline->log('warning', Messages::LOG_IS_CRAWLER_POSITION);
+
+                return;
+            }
+        }
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        $this->dictionaries = [];
+        // Nearly every request has no signature, so that is tested before
+        // anything is parsed, and answered from values made once.
+        $prefix = 'header.';
+        if ($this->trustForwardedEvidence &&
+            (self::evidence($flowData, 'query.' . Constants::SIGNATURE) !== null ||
+                self::evidence($flowData, 'query.' . Constants::SIGNATURE_INPUT) !== null)) {
+            $prefix = 'query.';
+        }
+        $signature = self::evidence($flowData, $prefix . Constants::SIGNATURE);
+        $input = self::evidence($flowData, $prefix . Constants::SIGNATURE_INPUT);
+        if ($signature === null && $input === null) {
+            $flowData->setElementData(new AgentSignatureData($this, self::absent()));
+
+            return;
+        }
+
+        $webBotAuth = false;
+        $outcome = $this->evaluate($flowData, $prefix, $signature, $input, $webBotAuth);
+        $flowData->setElementData(new AgentSignatureData($this, self::values($outcome)));
+
+        // A request that carries a Web Bot Auth signature says it comes from
+        // an agent, whether or not the signature checks out and whatever its
+        // User-Agent says, so every element after this one sees that.
+        if ($webBotAuth) {
+            $flowData->setValue(
+                Constants::DEVICE_DATA_KEY,
+                Constants::PROPERTY_IS_CRAWLER,
+                new AspectPropertyValue(null, true)
+            );
+        }
+    }
+
+    private function evaluate(FlowData $flowData, string $prefix, ?string $signatureHeader, ?string $inputHeader, bool &$webBotAuth): AgentSignatureOutcome
+    {
+        $outcome = new AgentSignatureOutcome();
+        $webBotAuth = false;
+        $input = $inputHeader === null ? null : StructuredFieldParser::parseDictionary($inputHeader);
+        $signature = $signatureHeader === null || $input === null
+            ? null
+            : StructuredFieldParser::parseDictionary($signatureHeader);
+        if ($input === null || $signature === null) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
+        }
+        $webBotAuth = SignatureCandidate::carriesWebBotAuth($input, $signature);
+        $candidates = SignatureCandidate::build($input, $signature);
+        if ($candidates === null) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
+        }
+
+        $agents = null;
+        $agentHeader = self::evidence($flowData, $prefix . Constants::SIGNATURE_AGENT);
+        if ($agentHeader !== null) {
+            $agents = SignatureAgentEntry::parse($agentHeader, $this->allowLegacySignatureAgent);
+            if ($agents === null) {
+                return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
+            }
+            if ($agents !== []) {
+                $outcome->agent = $agents[0]->value;
+            }
+        }
+
+        // Each signature tagged web-bot-auth is checked on its own, up to a
+        // bound. The first that verifies answers, and otherwise the first
+        // tagged signature's outcome is reported.
+        // The request waits for one wait budget in all, across every
+        // signature, directory, and card, counted from here.
+        $this->waitEnd = hrtime(true) + $this->waitBudgetMs * 1000000;
+        $first = null;
+        $checked = 0;
+        foreach ($candidates as $candidate) {
+            if (!$candidate->webBotAuth) {
+                continue;
+            }
+            if ($checked >= Constants::MAX_SIGNATURES_CHECKED) {
+                break;
+            }
+            ++$checked;
+            $attempt = new AgentSignatureOutcome();
+            $attempt->agent = $outcome->agent;
+            $result = $this->evaluateCandidate($flowData, $prefix, $candidate, $agents ?? [], $attempt);
+            if ($result->status === Constants::STATUS_VERIFIED) {
+                return $this->withRegistryCard($result);
+            }
+            $first = $first ?? $result;
+        }
+        if ($first !== null) {
+            return $this->withRegistryCard($first);
+        }
+
+        return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_TAG_MISMATCH, Messages::NO_VALUE_WRONG_TAG);
+    }
+
+    /**
+     * @param array<SignatureAgentEntry> $agents
+     */
+    private function evaluateCandidate(FlowData $flowData, string $prefix, SignatureCandidate $candidate, array $agents, AgentSignatureOutcome $outcome): AgentSignatureOutcome
+    {
+        $outcome->keyId = $candidate->keyId;
+        $outcome->nonce = $candidate->nonce;
+        $outcome->algorithm = $candidate->algorithm;
+
+        if (SignatureBase::hasRepeatedIdentifier($candidate->coveredComponents)) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_REPEATED_COMPONENT);
+        }
+        foreach (['created', 'expires'] as $name) {
+            $time = $candidate->{$name};
+            if ($time !== null) {
+                if ($time < Constants::MIN_UNIX_SECONDS || $time > Constants::MAX_UNIX_SECONDS) {
+                    return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
+                }
+                $outcome->{$name} = $time;
+            }
+        }
+        if ($candidate->created === null || $candidate->expires === null ||
+            $candidate->keyId === null || $candidate->keyId === '') {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MISSING_PARAMETER, Messages::NO_VALUE_NOT_SENT);
+        }
+        $timeFailure = $this->checkTimes($candidate->created, $candidate->expires);
+        if ($timeFailure !== null) {
+            return $outcome->fail(Constants::STATUS_INVALID, $timeFailure, Messages::NO_VALUE_NOT_SENT);
+        }
+        $agent = self::findAgent($candidate, $agents);
+        if ($agent === null) {
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_NO_AGENT, Messages::NO_VALUE_NO_AGENT);
+        }
+        $outcome->agent = $agent->value;
+        if ($agent->inlineDirectory !== null && !$this->allowInlineDirectory) {
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_INLINE_DIRECTORY, Messages::NO_VALUE_INLINE_DIRECTORY);
+        }
+        if (!self::coversTheRequest($candidate)) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_UNBOUND_SIGNATURE, Messages::NO_VALUE_UNBOUND);
+        }
+        $base = null;
+        $built = SignatureBase::build(
+            $candidate->coveredComponents,
+            $candidate->signatureParams,
+            fn (string $name, SfItem $component): ?string => $this->resolveComponent($flowData, $prefix, $name, $component),
+            $base
+        );
+        if ($built === SignatureBase::TOO_LARGE) {
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_BASE_TOO_LARGE);
+        }
+        if ($built !== SignatureBase::BUILT) {
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_COMPONENT_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);
+        }
+
+        $entry = $this->cache->lookup($agent, $this->waitEnd);
+        if ($entry === null) {
+            if ($this->cache->lastLookupRefused()) {
+                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, (string) $agent->keyUrl, Constants::MAX_UNFINISHED_FETCHES));
+            } else {
+                $this->logPending((string) $agent->keyUrl);
+            }
+
+            return $outcome->fail(Constants::STATUS_TIMEOUT, Constants::REASON_DIRECTORY_PENDING, Messages::NO_VALUE_NOT_SENT);
+        }
+        if (!$entry->success || $entry->directory === null) {
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_DIRECTORY_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);
+        }
+        $outcome->directoryWasRead = true;
+        $outcome->purpose = $entry->directory->purpose;
+        if ($entry->card !== null) {
+            $this->applyCard($outcome, $entry->card);
+        } else {
+            $outcome->cardKeyUrl = $agent->keyUrl;
+        }
+
+        $key = $entry->directory->findKey($candidate->keyId);
+        if ($key === null) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_UNKNOWN_KEY, Messages::NO_VALUE_NOT_SENT);
+        }
+        if (!$key->isValidAt($candidate->created)) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_KEY_EXPIRED, Messages::NO_VALUE_NOT_SENT);
+        }
+        [$algorithm, $supported] = SignatureVerifier::resolveAlgorithm($key, $candidate->algorithm);
+        $outcome->algorithm = $algorithm;
+        if (!$supported) {
+            $this->reportUnsupportedAlgorithm($algorithm, $candidate->keyId);
+
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_UNSUPPORTED_ALGORITHM, Messages::NO_VALUE_NOT_SENT);
+        }
+        if (!SignatureVerifier::verify($algorithm, $key, (string) $base, $candidate->signature)) {
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_SIGNATURE_MISMATCH, Messages::NO_VALUE_NOT_SENT);
+        }
+        $outcome->status = Constants::STATUS_VERIFIED;
+        $outcome->reason = Constants::REASON_VERIFIED;
+        // Only a directory a signature has verified with is kept in the
+        // shared cache.
+        $this->cache->confirm($agent, $entry);
+
+        return $outcome;
+    }
+
+    private function checkTimes(int $created, int $expires): ?string
+    {
+        $now = ($this->clock)();
+        $skew = $this->clockSkewMs / 1000;
+        if ($created - $skew > $now) {
+            return Constants::REASON_NOT_YET_VALID;
+        }
+        if ($expires + $skew < $now) {
+            return Constants::REASON_EXPIRED;
+        }
+        if ($this->maxLifetimeMs > 0 && ($expires - $created) * 1000 > $this->maxLifetimeMs) {
+            return Constants::REASON_EXPIRED;
+        }
+
+        return null;
+    }
+
+    private static function coversTheRequest(SignatureCandidate $candidate): bool
+    {
+        foreach ($candidate->coveredComponents as $component) {
+            if ($component->value === '@authority' || $component->value === '@target-uri') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The Signature-Agent member the signature covers, or null.
+     *
+     * @param array<SignatureAgentEntry> $agents
+     */
+    private static function findAgent(SignatureCandidate $candidate, array $agents): ?SignatureAgentEntry
+    {
+        if ($agents === []) {
+            return null;
+        }
+        foreach ($candidate->coveredComponents as $component) {
+            if ($component->value !== Constants::SIGNATURE_AGENT) {
+                continue;
+            }
+            $label = $component->stringParameter('key');
+            if ($label === null && array_key_exists('key', $component->parameters)) {
+                // A key that is not a String names no member.
+                return null;
+            }
+            if ($label === null) {
+                return count($agents) === 1 ? $agents[0] : null;
+            }
+            foreach ($agents as $agent) {
+                if ($agent->label === $label) {
+                    return $agent;
+                }
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * The value of a covered component, from the accepted Evidence under
+     * the prefix the signature came from, or null where it cannot be
+     * rebuilt.
+     */
+    private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component): ?string
+    {
+        if ($name === '' || $component->hasParameter('req')) {
+            return null;
+        }
+        if ($name[0] === '@') {
+            return $this->resolveDerived($flowData, $prefix, $name);
+        }
+        if (!in_array(strtolower($name), self::ACCEPTED_HEADERS, true)) {
+            return null;
+        }
+        $header = self::evidence($flowData, $prefix . strtolower($name));
+        if ($header === null) {
+            return null;
+        }
+        $label = $component->stringParameter('key');
+        if ($label === null && array_key_exists('key', $component->parameters)) {
+            // A key that is not a String names no member to rebuild.
+            return null;
+        }
+        if ($label !== null) {
+            // Each header is read as a dictionary once for the request, as
+            // a signature can cover many members of it.
+            $key = $prefix . strtolower($name);
+            if (!array_key_exists($key, $this->dictionaries)) {
+                $this->dictionaries[$key] = StructuredFieldParser::parseDictionary($header);
+            }
+            $dictionary = $this->dictionaries[$key];
+            if ($dictionary === null || !isset($dictionary[$label])) {
+                return null;
+            }
+            try {
+                return StructuredFieldSerializer::member($dictionary[$label]);
+            } catch (\InvalidArgumentException $e) {
+                return null;
+            }
+        }
+        if ($component->hasParameter('sf') || $component->hasParameter('bs') ||
+            $component->hasParameter('tr')) {
+            return null;
+        }
+
+        return trim($header);
+    }
+
+    private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
+    {
+        $host = self::evidence($flowData, $prefix . Constants::HOST);
+        $protocol = self::evidence($flowData, $prefix . Constants::PROTOCOL);
+        $scheme = $protocol === null ? null : strtolower(trim($protocol));
+        $line = $prefix === 'header.' ? 'server.' : $prefix;
+        switch ($name) {
+            case '@authority':
+                return SignatureBase::authority($host, $scheme);
+            case '@scheme':
+                return $scheme;
+            case '@method':
+                $method = self::evidence($flowData, $line . Constants::REQUEST_METHOD);
+
+                return $method === null || $method === '' ? null : $method;
+            case '@path':
+                $path = self::evidence($flowData, $line . Constants::REQUEST_PATH);
+
+                return $path === null ? null : ($path === '' ? '/' : $path);
+            case '@query':
+                $query = self::evidence($flowData, $line . Constants::REQUEST_QUERY);
+
+                return $query === null ? null : '?' . $query;
+            case '@target-uri':
+                $path = self::evidence($flowData, $line . Constants::REQUEST_PATH);
+                $query = self::evidence($flowData, $line . Constants::REQUEST_QUERY);
+                if ($scheme === null || $host === null || $path === null || $query === null) {
+                    return null;
+                }
+                $authority = SignatureBase::authority($host, $scheme);
+                if ($authority === null) {
+                    return null;
+                }
+
+                return $scheme . '://' . $authority . ($path === '' ? '/' : $path) .
+                    ($query === '' ? '' : '?' . $query);
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Fills the card Properties of the outcome the request reports from
+     * the registries, once every signature's directory has been waited
+     * for. It waits only for what is left of the wait budget, and where
+     * that runs out the card Properties have no value. A card never changes
+     * the outcome's status.
+     */
+    private function withRegistryCard(AgentSignatureOutcome $outcome): AgentSignatureOutcome
+    {
+        if ($outcome->cardKeyUrl !== null) {
+            $card = $this->findCardInRegistries($outcome->cardKeyUrl);
+            if ($card !== null) {
+                $this->applyCard($outcome, $card);
+            }
+        }
+
+        return $outcome;
+    }
+
+    private function applyCard(AgentSignatureOutcome $outcome, AgentCard $card): void
+    {
+        $outcome->name = $card->clientName;
+        $outcome->productToken = $card->productToken;
+        $outcome->cardUrl = $card->clientId;
+        if ($outcome->purpose === null || $outcome->purpose === '') {
+            $outcome->purpose = $card->purpose;
+        }
+    }
+
+    /**
+     * The card a configured registry lists for a key address. The
+     * registries are read on first use, waiting no longer than the end
+     * of the request's wait budget, and once for the life of the element.
+     */
+    private function findCardInRegistries(?string $keyUrl): ?AgentCard
+    {
+        if ($this->registries === [] || $keyUrl === null) {
+            return null;
+        }
+        if ($this->cards === null) {
+            $this->cards = $this->cache->start(
+                $this->fetcher->fetchCards($this->registries),
+                fn (string $reason): array => $this->registriesFailed($reason)
+            );
+        }
+        // The card gets only what is left of the request's wait budget,
+        // which process() sets before any signature is checked.
+        $finished = $this->cards->waitUntil($this->waitEnd ?? hrtime(true));
+        if (!$finished) {
+            return null;
+        }
+        $cards = $this->cards->result();
+
+        return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
+    }
+
+    /**
+     * @return array<string, AgentCard>
+     */
+    private function registriesFailed(string $reason): array
+    {
+        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), $reason));
+
+        return [];
+    }
+
+    private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
+    {
+        if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
+            count($this->sharedSecretKeysLogged) < self::MAX_LOGGED_KEYS &&
+            !isset($this->sharedSecretKeysLogged[(string) $keyId])) {
+            $this->sharedSecretKeysLogged[(string) $keyId] = true;
+            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, (string) $keyId));
+        }
+    }
+
+    private function logPending(string $keyUrl): void
+    {
+        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, $keyUrl, $this->waitBudgetMs);
+        if (count($this->pendingLogged) < self::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
+            $this->pendingLogged[$keyUrl] = true;
+            $this->log('warning', $message);
+
+            return;
+        }
+        $this->log('debug', $message);
+    }
+
+    private function log(string $level, string $message): void
+    {
+        foreach ($this->pipelines as $pipeline) {
+            $pipeline->log($level, $message);
+        }
+    }
+
+    /**
+     * The Evidence value as text, or null where it is not there.
+     */
+    private static function evidence(FlowData $flowData, string $key): ?string
+    {
+        $value = $flowData->evidence->get($key);
+
+        return is_string($value) || is_int($value) ? (string) $value : null;
+    }
+
+    /**
+     * The values of a request with no signature headers, made once.
+     *
+     * @return array<string, AspectPropertyValue>
+     */
+    private static function absent(): array
+    {
+        if (self::$absent === null) {
+            $none = new AspectPropertyValue(Messages::NO_VALUE_ABSENT);
+            $noCard = new AspectPropertyValue(Messages::NO_VALUE_NO_CARD);
+            self::$absent = [
+                Constants::PROPERTY_STATUS => new AspectPropertyValue(null, Constants::STATUS_ABSENT),
+                Constants::PROPERTY_REASON => new AspectPropertyValue(null, Constants::REASON_NO_SIGNATURE),
+                Constants::PROPERTY_AGENT => $none,
+                Constants::PROPERTY_KEY_ID => $none,
+                Constants::PROPERTY_ALGORITHM => $none,
+                Constants::PROPERTY_CREATED => $none,
+                Constants::PROPERTY_EXPIRES => $none,
+                Constants::PROPERTY_NONCE => $none,
+                Constants::PROPERTY_PURPOSE => new AspectPropertyValue(Messages::NO_VALUE_PURPOSE_NOT_READ),
+                Constants::PROPERTY_NAME => $noCard,
+                Constants::PROPERTY_PRODUCT_TOKEN => $noCard,
+                Constants::PROPERTY_CARD_URL => $noCard,
+            ];
+        }
+
+        return self::$absent;
+    }
+
+    /**
+     * @return array<string, AspectPropertyValue>
+     */
+    private static function values(AgentSignatureOutcome $outcome): array
+    {
+        $missing = $outcome->missingMessage;
+        $text = static fn (?string $value): AspectPropertyValue => $value === null || $value === ''
+            ? new AspectPropertyValue($missing)
+            : new AspectPropertyValue(null, $value);
+        $time = static fn (?int $value): AspectPropertyValue => $value === null
+            ? new AspectPropertyValue($missing)
+            : new AspectPropertyValue(null, new \DateTimeImmutable('@' . $value));
+        $card = static fn (?string $value): AspectPropertyValue => $value === null || $value === ''
+            ? new AspectPropertyValue(Messages::NO_VALUE_NO_CARD)
+            : new AspectPropertyValue(null, $value);
+
+        return [
+            Constants::PROPERTY_STATUS => new AspectPropertyValue(null, $outcome->status),
+            Constants::PROPERTY_REASON => new AspectPropertyValue(null, $outcome->reason),
+            Constants::PROPERTY_AGENT => $text($outcome->agent),
+            Constants::PROPERTY_KEY_ID => $text($outcome->keyId),
+            Constants::PROPERTY_ALGORITHM => $text($outcome->algorithm),
+            Constants::PROPERTY_CREATED => $time($outcome->created),
+            Constants::PROPERTY_EXPIRES => $time($outcome->expires),
+            Constants::PROPERTY_NONCE => $text($outcome->nonce),
+            Constants::PROPERTY_PURPOSE => $outcome->purpose === null || $outcome->purpose === ''
+                ? new AspectPropertyValue($outcome->directoryWasRead
+                    ? Messages::NO_VALUE_PURPOSE_NOT_STATED
+                    : Messages::NO_VALUE_PURPOSE_NOT_READ)
+                : new AspectPropertyValue(null, $outcome->purpose),
+            Constants::PROPERTY_NAME => $card($outcome->name),
+            Constants::PROPERTY_PRODUCT_TOKEN => $card($outcome->productToken),
+            Constants::PROPERTY_CARD_URL => $card($outcome->cardUrl),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private static function count(array $values, string $key, string $name, int $default): int
+    {
+        if (!array_key_exists($key, $values)) {
+            return $default;
+        }
+        $value = $values[$key];
+        if (is_string($value) && ctype_digit($value)) {
+            $value = (int) $value;
+        }
+        if (!is_int($value) || $value < 1) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_COUNT, $name));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private static function period(array $values, string $key, string $name, int $default): int
+    {
+        if (!array_key_exists($key, $values)) {
+            return $default;
+        }
+        $value = $values[$key];
+        if (is_string($value) && ctype_digit($value)) {
+            $value = (int) $value;
+        }
+        if (!is_int($value) || $value < 0 || $value > Constants::MAXIMUM_PERIOD_MS) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_PERIOD, $name, Constants::MAXIMUM_PERIOD_MS));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private static function flag(array $values, string $key, string $name, bool $default): bool
+    {
+        if (!array_key_exists($key, $values)) {
+            return $default;
+        }
+        $value = $values[$key];
+        if (is_string($value)) {
+            $lower = strtolower($value);
+            if ($lower === 'true' || $lower === 'false') {
+                return $lower === 'true';
+            }
+        }
+        if (!is_bool($value)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_BOOLEAN, $name));
+        }
+
+        return $value;
+    }
+}

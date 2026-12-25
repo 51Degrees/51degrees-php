@@ -1,0 +1,60 @@
+{
+    "name": "51degrees/fiftyone.pipeline.agentsignature",
+    "description": "Agent signature element for the 51Degrees Pipeline API. Checks the Web Bot Auth signature an automated agent sends against the key the agent publishes, and sets IsCrawler for a request that carries one.",
+    "homepage": "https://51degrees.com/build-your-own?utm_source=packagist&utm_medium=package&utm_campaign=51degrees-php&utm_content=fiftyone.pipeline.agentsignature&utm_term=homepage",
+    "keywords":
+    [
+        "51degrees",
+        "pipeline",
+        "web-bot-auth",
+        "http-message-signatures",
+        "crawler"
+    ],
+    "authors":
+    [
+        {
+            "name": "51Degrees Engineering",
+            "email": "engineering@51degrees.com"
+        }
+    ],
+    "license": "EUPL-1.2",
+    "type": "library",
+    "support":
+    {
+        "source": "https://github.com/51Degrees/51degrees-php",
+        "docs": "https://51degrees.com/documentation/_pipeline_api__index.html?utm_source=packagist&utm_medium=package&utm_campaign=51degrees-php&utm_content=fiftyone.pipeline.agentsignature&utm_term=documentation"
+    },
+    "require":
+    {
+        "php": ">=8.0",
+        "ext-json": "*",
+        "ext-openssl": "*",
+        "ext-sodium": "*",
+        "51degrees/fiftyone.pipeline.core": "4.*"
+    },
+    "suggest":
+    {
+        "ext-curl": "Fetches key directories. Without it, supply an HttpClient in the HttpClient setting.",
+        "psr/simple-cache": "Keeps key directories between requests, where a PSR-16 cache is supplied in the Cache setting."
+    },
+    "require-dev":
+    {
+        "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
+        "phpunit/phpunit": "*",
+        "phpstan/phpstan": "^1.10"
+    },
+    "autoload":
+    {
+        "psr-4":
+        {
+            "fiftyone\\pipeline\\agentsignature\\": "src/"
+        }
+    },
+    "autoload-dev":
+    {
+        "psr-4":
+        {
+            "fiftyone\\pipeline\\agentsignature\\tests\\": "tests/"
+        }
+    }
+}

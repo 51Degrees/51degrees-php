@@ -1,0 +1,749 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\tests;
+
+use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
+use fiftyone\pipeline\agentsignature\tests\classes\Harness;
+use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
+use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
+use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Pipeline;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Fetching, checking and caching key directories.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+ */
+class DirectoryTests extends TestCase
+{
+    private float $now = Harness::NOW;
+
+    public function testManyRequestsForOneAgentMakeOneFetch(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client);
+        $pipeline = self::pipeline($element);
+
+        for ($i = 0; $i < 20; ++$i) {
+            $this->assertSame('Verified', Harness::status(Harness::process($pipeline, Harness::signed())));
+        }
+
+        $this->assertSame(1, $element->fetchCount());
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testAFetchLeftByATimeoutIsFoundByALaterRequest(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 50]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->held = false;
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('Timeout', Harness::status($first));
+        $this->assertSame('Verified', Harness::status($second));
+        $this->assertSame(1, $element->fetchCount());
+    }
+
+    public function testTheTimeStartingAFetchTakesCountsAgainstTheWaitBudget(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+        $client->startMs = 800;
+        $element = $this->element($client, ['WaitBudget' => 600, 'FetchTimeout' => 5000]);
+        $pipeline = self::pipeline($element);
+
+        $started = hrtime(true);
+        $flowData = Harness::process($pipeline, Harness::signed());
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        // The start's 0.8 s counts against the 0.6 s budget, so the request
+        // ends soon after the start, well before the 1.4 s the two make.
+        $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertLessThan(1.1, $seconds);
+    }
+
+    public function testARegistryStillBeingReadChangesNoSignatureStatus(): void
+    {
+        // The first of two signatures names an agent whose directory lacks
+        // its key, and the second an agent whose directory verifies it. Each
+        // directory takes 0.1 s, and the registry doesn't answer. Every
+        // signature's directory is waited for before the card, so the
+        // second signature verifies and the card gets what is left.
+        $registry = 'https://registry.example/list';
+        $client = (new FakeHttpClient())
+            ->addDirectory('https://agent1.example/.well-known/http-message-signatures-directory', RequestSigner::directory())
+            ->addDirectory('https://agent2.example/.well-known/http-message-signatures-directory', RequestSigner::directory());
+        $client->heldUrls = [$registry];
+        $client->needsMs = 100;
+        $element = $this->element($client, ['WaitBudget' => 500, 'FetchTimeout' => 5000, 'Registry' => $registry]);
+        $headers = [];
+        foreach ([1, 2] as $i) {
+            $signed = RequestSigner::sign([
+                'label' => 'sig' . $i,
+                'signatureAgent' => 'https://agent' . $i . '.example',
+                'signatureAgentLabel' => 'agent' . $i,
+                'keyId' => $i === 1 ? 'a-key-the-directory-lacks' : RequestSigner::ED25519_THUMBPRINT,
+            ]);
+            foreach (['Signature' => 'signature', 'Signature-Input' => 'input', 'Signature-Agent' => 'agent'] as $name => $part) {
+                $headers[$name] = isset($headers[$name]) ? $headers[$name] . ', ' . $signed[$part] : (string) $signed[$part];
+            }
+        }
+
+        $started = hrtime(true);
+        $flowData = Harness::process(self::pipeline($element), $headers);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(['Verified', 'Verified'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertFalse($flowData->get('agent-signature')->get('AgentSignatureName')->hasValue);
+        $this->assertLessThan(0.8, $seconds);
+    }
+
+    public function testARequestWaitsOneBudgetAcrossItsSignatures(): void
+    {
+        // The first of three signatures names an agent whose directory is
+        // read and whose card waits on a registry that doesn't answer. The
+        // other two name agents whose directories don't answer. The request
+        // waits for the one 0.5 s budget in all.
+        $registry = 'https://registry.example/list';
+        $client = (new FakeHttpClient())
+            ->addDirectory('https://agent1.example/.well-known/http-message-signatures-directory', RequestSigner::directory())
+            ->add($registry, new HttpResponse(200, ['content-type' => ['text/plain']], "https://agent1.example/card.json\n", $registry));
+        $client->heldUrls = [
+            $registry,
+            'https://agent2.example/.well-known/http-message-signatures-directory',
+            'https://agent3.example/.well-known/http-message-signatures-directory',
+        ];
+        $element = $this->element($client, ['WaitBudget' => 500, 'FetchTimeout' => 5000, 'Registry' => $registry]);
+        $headers = [];
+        foreach ([1, 2, 3] as $i) {
+            $signed = RequestSigner::sign([
+                'label' => 'sig' . $i,
+                'signatureAgent' => 'https://agent' . $i . '.example',
+                'signatureAgentLabel' => 'agent' . $i,
+                'keyId' => $i === 1 ? 'a-key-the-directory-lacks' : RequestSigner::ED25519_THUMBPRINT,
+            ]);
+            foreach (['Signature' => 'signature', 'Signature-Input' => 'input', 'Signature-Agent' => 'agent'] as $name => $part) {
+                $headers[$name] = isset($headers[$name]) ? $headers[$name] . ', ' . $signed[$part] : (string) $signed[$part];
+            }
+        }
+
+        $started = hrtime(true);
+        $flowData = Harness::process(self::pipeline($element), $headers);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertLessThan(0.8, $seconds);
+    }
+
+    public function testAStartLongerThanTheTimeLimitIsMadeOnce(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $flowData = Harness::process($pipeline, Harness::signed());
+
+        // The response is ready once the start ends, so the one fetch
+        // gives it.
+        $this->assertSame('Verified', Harness::status($flowData));
+        $this->assertSame(1, $element->fetchCount());
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testAStartLongerThanTheTimeLimitWithNoResponseYetFailsOnce(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $second = Harness::process($pipeline, Harness::signed());
+
+        // Past its time limit with no response, the fetch fails at its first
+        // wait, and the failure is remembered for the negative lifetime.
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($first), Harness::reason($first)]);
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testAStartThatFailsIsRememberedForTheNegativeLifetime(): void
+    {
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $client->startFails = 'the name lookup took longer than the time limit';
+        $element = $this->element($client, ['WaitBudget' => 100, 'FetchTimeout' => 200]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($first), Harness::reason($first)]);
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testAFetchLeftPastItsTimeLimitIsStartedAgain(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 10, 'FetchTimeout' => 100]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        usleep(150000);
+        $client->held = false;
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('Timeout', Harness::status($first));
+        $this->assertSame('Verified', Harness::status($second));
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    public function testAStaleDirectoryIsReplacedByARefreshThatFinishesInTheWaitBudget(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, ['CacheLifetime' => 1000]);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 50;
+        $this->now += 1.5;
+        $second = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('Verified', Harness::status($first));
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($second), Harness::reason($second)]);
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    public function testNoMoreThanTheMostUnfinishedFetchesAreHeld(): void
+    {
+        $client = new FakeHttpClient();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 1000]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        for ($i = 0; $i < $limit + 5; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+            $this->assertSame('Timeout', Harness::status($flowData));
+        }
+        $this->assertCount($limit, $client->started);
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+
+        // Once their time limit has passed, they are dropped on the next
+        // lookup, so a new agent's fetch starts.
+        usleep(1100000);
+        Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://late.example']));
+
+        $this->assertCount($limit + 1, $client->started);
+        $this->assertSame(1, $element->unfinishedFetchCount());
+    }
+
+    public function testADirectoryPastTwoLifetimesDoesNotAnswerWhileNoFetchCanStart(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, ['CacheLifetime' => 1000, 'WaitBudget' => 1, 'FetchTimeout' => 5000]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->held = true;
+        for ($i = 0; $i < $limit; ++$i) {
+            Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+        }
+        $this->now += 1.5;
+        $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+        $this->now += 1.0;
+        $gone = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('Verified', Harness::status($first));
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+        $this->assertSame('Verified', Harness::status($stale));
+        $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($gone), Harness::reason($gone)]);
+    }
+
+    public function testAFailurePastItsLifetimeGivesTimeoutWhileNoFetchCanStart(): void
+    {
+        $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);
+        $element = $this->element($client, ['NegativeCacheLifetime' => 1000, 'WaitBudget' => 1, 'FetchTimeout' => 5000]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->held = true;
+        for ($i = 0; $i < $limit; ++$i) {
+            Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+        }
+        $this->now += 1.5;
+        $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($first));
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+        $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($stale), Harness::reason($stale)]);
+    }
+
+    public function testKeysHeldAnswerAfterAFailedRefreshWhileNoFetchCanStart(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, [
+            'CacheLifetime' => 10000,
+            'NegativeCacheLifetime' => 1000,
+            'WaitBudget' => 1,
+            'FetchTimeout' => 5000,
+        ]);
+        $pipeline = self::pipeline($element);
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->addStatus(RequestSigner::DIRECTORY_URL, 503);
+        $this->now += 10.5;
+        $refreshed = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+        $client->held = true;
+        for ($i = 0; $i < $limit; ++$i) {
+            Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+        }
+        $this->now += 1.5;
+        $held = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('Verified', Harness::status($first));
+        $this->assertSame('Verified', Harness::status($refreshed));
+        $this->assertSame($limit, $element->unfinishedFetchCount());
+        $this->assertSame('Verified', Harness::status($held));
+    }
+
+    public function testAFailureIsRememberedForTheNegativeLifetime(): void
+    {
+        $client = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 503);
+        $element = $this->element($client);
+        $pipeline = self::pipeline($element);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $client->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directory());
+        $this->now += 60;
+        $within = Harness::process($pipeline, Harness::signed());
+        $this->now += 300;
+        $after = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($first));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($within));
+        $this->assertSame('Verified', Harness::status($after));
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    public function testKeysHeldAnswerWhileARefreshFailsForOneMoreLifetime(): void
+    {
+        $client = Harness::answering();
+        $element = $this->element($client, ['CacheLifetime' => 1000, 'Clock' => fn () => $this->now]);
+        $pipeline = self::pipeline($element);
+
+        Harness::process($pipeline, Harness::signed());
+        $client->addStatus(RequestSigner::DIRECTORY_URL, 500);
+        $this->now += 1.5;
+        $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+        $this->now += 1.0;
+        $gone = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
+
+        $this->assertSame('Verified', Harness::status($stale));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($gone));
+    }
+
+    public function testMaxAgeShortensTheLifetime(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory(
+            RequestSigner::DIRECTORY_URL,
+            RequestSigner::directory(),
+            'application/http-message-signatures-directory+json',
+            ['cache-control' => ['public, max-age=10']]
+        );
+        $element = $this->element($client);
+        $pipeline = self::pipeline($element);
+
+        Harness::process($pipeline, Harness::signed());
+        $this->now += 5;
+        Harness::process($pipeline, Harness::signed());
+        $this->assertSame(1, $element->fetchCount());
+        $this->now += 10;
+        Harness::process($pipeline, Harness::signed());
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    /**
+     * @return array<string, array{0: HttpResponse}>
+     */
+    public static function unusableResponses(): array
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $type = ['content-type' => ['application/http-message-signatures-directory+json']];
+
+        return [
+            'status 404' => [new HttpResponse(404, $type, RequestSigner::directory(), $url)],
+            'redirected' => [new HttpResponse(200, $type, RequestSigner::directory(), 'https://elsewhere.example/keys')],
+            'plain JSON from a directory' => [new HttpResponse(200, ['content-type' => ['application/json']], RequestSigner::directory(), $url)],
+            'no media type' => [new HttpResponse(200, [], RequestSigner::directory(), $url)],
+            'not JSON' => [new HttpResponse(200, $type, 'keys', $url)],
+            'no keys' => [new HttpResponse(200, $type, '{"keys":[]}', $url)],
+            'a network failure' => [HttpResponse::failed($url, 'connection refused')],
+            'a digest that does not match' => [new HttpResponse(200, $type + [
+                'content-digest' => ['sha-256=:' . base64_encode(str_repeat("\0", 32)) . ':'],
+                'signature' => ['s=:AAAA:'],
+                'signature-input' => ['s=("@authority";req);created=1;keyid="x";tag="http-message-signatures-directory"'],
+            ], RequestSigner::directory(), $url)],
+        ];
+    }
+
+    /**
+     * @dataProvider unusableResponses
+     */
+    #[DataProvider('unusableResponses')]
+    public function testADirectoryThatCannotBeUsedIsUnavailable(HttpResponse $response): void
+    {
+        $client = (new FakeHttpClient())->add(RequestSigner::DIRECTORY_URL, $response);
+
+        $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertTrue(Harness::isCrawler($flowData));
+    }
+
+    public function testADirectoryLongerThanTheLimitIsUnavailable(): void
+    {
+        $flowData = Harness::process(
+            self::pipeline($this->element(Harness::answering(), ['MaxResponseBytes' => 100])),
+            Harness::signed()
+        );
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+    }
+
+    public function testADirectorySignedUnderItsTagIsCheckedAndOneUnderAnotherIsNot(): void
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $body = RequestSigner::directory();
+        $params = '("@authority";req);created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $base = '"@authority";req: signature-agent.example' . "\n" . '"@signature-params": ' . $params;
+        $good = base64_encode(RequestSigner::signBytes($base));
+        $type = ['content-type' => ['application/http-message-signatures-directory+json']];
+        $signed = static fn (string $signature, string $tag) => new HttpResponse(200, $type + [
+            'signature' => ['d=:' . $signature . ':'],
+            'signature-input' => ['d=' . str_replace('http-message-signatures-directory', $tag, $params)],
+            'content-digest' => ['sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'],
+        ], $body, $url);
+
+        $checks = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed($good, 'http-message-signatures-directory')))), Harness::signed());
+        $fails = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed('AAAA', 'http-message-signatures-directory')))), Harness::signed());
+        $other = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $signed('AAAA', 'other')))), Harness::signed());
+        // RFC 9421 section 2.3 makes the tag a String, so the same text as
+        // a Token is another tag and the response is not checked.
+        $asToken = new HttpResponse(200, $type + [
+            'signature' => ['d=:AAAA:'],
+            'signature-input' => ['d=' . str_replace('tag="http-message-signatures-directory"', 'tag=http-message-signatures-directory', $params)],
+            'content-digest' => ['sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'],
+        ], $body, $url);
+        $token = Harness::process(self::pipeline($this->element((new FakeHttpClient())->add($url, $asToken))), Harness::signed());
+
+        $this->assertSame('Verified', Harness::status($checks));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($fails));
+        $this->assertSame('Verified', Harness::status($other));
+        $this->assertSame('Verified', Harness::status($token));
+    }
+
+    /**
+     * A directory response is checked against its Content-Digest whenever it
+     * carries one, and against its signature where a readable
+     * Signature-Input has a member under the directory tag. A
+     * Signature-Input that cannot be read is no signature, so the directory
+     * is used. Under the directory tag, a Signature header or member that
+     * cannot be read makes the directory unavailable. A Content-Digest that
+     * cannot be read is not evidence against the response. A tagged member
+     * that is not an Inner List is skipped, and of two tagged members only
+     * the first is checked.
+     */
+    public function testTheResponseSignatureAndDigestFollowTheirRules(): void
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $body = RequestSigner::directory();
+        $params = '("@authority";req);created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $base = '"@authority";req: signature-agent.example' . "\n" . '"@signature-params": ' . $params;
+        $signature = ':' . base64_encode(RequestSigner::signBytes($base)) . ':';
+        $good = 'd=' . $signature;
+        $other = str_replace('http-message-signatures-directory', 'other', $params);
+        $matching = 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':';
+        $differing = 'sha-256=:' . base64_encode(hash('sha256', $body . ' ', true)) . ':';
+        $cases = [
+            'an unreadable Signature-Input' => [['signature' => $good, 'signature-input' => 'd=' . $params . ',('], 'Verified'],
+            'Signature alone' => [['signature' => $good], 'Verified'],
+            'a tagged Signature-Input alone' => [['signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'an unreadable Signature' => [['signature' => '(', 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'no Signature member for the tagged label' => [['signature' => str_replace('d=', 'x=', $good), 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'an unreadable Signature under another tag' => [['signature' => '(', 'signature-input' => 'd=' . $other], 'Verified'],
+            'an unreadable Content-Digest under a good signature' => [['content-digest' => '(', 'signature' => $good, 'signature-input' => 'd=' . $params], 'Verified'],
+            'a digest that differs with no signature' => [['content-digest' => $differing], 'DirectoryUnavailable'],
+            'a digest that matches with no signature' => [['content-digest' => $matching], 'Verified'],
+            'a tagged member that is not an Inner List' => [['signature' => 'd=:AAAA:', 'signature-input' => 'd=?1;tag="http-message-signatures-directory"'], 'Verified'],
+            'two tagged members, the first signed' => [['signature' => 'd=' . $signature . ', e=:AAAA:', 'signature-input' => 'd=' . $params . ', e=' . $params], 'Verified'],
+            'two tagged members, the second signed' => [['signature' => 'd=:AAAA:, e=' . $signature, 'signature-input' => 'd=' . $params . ', e=' . $params], 'DirectoryUnavailable'],
+            'a Signature member that is not a Byte Sequence' => [['signature' => 'd=?1', 'signature-input' => 'd=' . $params], 'DirectoryUnavailable'],
+            'a Content-Digest with only another algorithm' => [['content-digest' => 'sha-512=:' . base64_encode(hash('sha512', $body . ' ', true)) . ':'], 'Verified'],
+        ];
+        foreach ($cases as $name => [$headers, $expected]) {
+            $sent = ['content-type' => ['application/http-message-signatures-directory+json']];
+            foreach ($headers as $header => $value) {
+                $sent[$header] = [$value];
+            }
+            $client = (new FakeHttpClient())->add($url, new HttpResponse(200, $sent, $body, $url));
+            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+            $got = Harness::status($flowData) === 'Verified' ? 'Verified' : Harness::reason($flowData);
+            $this->assertSame($expected, $got, $name);
+        }
+    }
+
+    public function testKeyTimesInMillisecondsAreReadAsSeconds(): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        $key['exp'] = (RequestSigner::CREATED - 10) * 1000;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [$key]]));
+
+        $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+        $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    /**
+     * @return array<string, array{0: mixed}>
+     */
+    public static function keyTimesAsDotNetReadsThem(): array
+    {
+        $past = RequestSigner::CREATED - 10;
+
+        return [
+            'a number' => [$past],
+            'a number as text' => [(string) $past],
+            'a number with a fraction' => [$past + 0.5],
+        ];
+    }
+
+    /**
+     * @dataProvider keyTimesAsDotNetReadsThem
+     * @param mixed $exp
+     */
+    #[DataProvider('keyTimesAsDotNetReadsThem')]
+    public function testAKeyTimeIsReadAsDotNetReadsIt($exp): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        $key['exp'] = $exp;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [$key]]));
+
+        $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+        $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testSpacesInAnInlineDirectoryInBase64AreLeftOut(): void
+    {
+        $encoded = base64_encode(RequestSigner::directory());
+        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
+            substr($encoded, 0, 10) . ' ' . substr($encoded, 10)]);
+
+        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testAnInlineDirectoryInUnpaddedBase64CannotBeRead(): void
+    {
+        $encoded = rtrim(base64_encode(RequestSigner::directory() . ' '), '=');
+        $this->assertNotSame(0, strlen($encoded) % 4);
+        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' . $encoded]);
+
+        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+        $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testAJwksUriAcceptsPlainJson(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory('https://keys.example/jwks.json', RequestSigner::directory(), 'application/json');
+        $headers = Harness::signed(['signatureAgent' => 'https://keys.example/jwks.json', 'agentParameters' => ';type="jwks_uri"']);
+
+        $flowData = Harness::process(self::pipeline($this->element($client)), $headers);
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testAnAgentCardGivesItsKeysAndItsProperties(): void
+    {
+        $cardUrl = 'https://agent.example/card.json';
+        $card = [
+            'client_id' => $cardUrl,
+            'client_name' => 'Example Agent',
+            'jwks_uri' => 'https://agent.example/jwks.json',
+            'web_bot_auth' => ['rfc9309-product-token' => 'ExampleBot', 'purpose' => 'search'],
+        ];
+        $client = (new FakeHttpClient())
+            ->add($cardUrl, new HttpResponse(200, ['content-type' => ['application/json']], (string) json_encode($card), $cardUrl))
+            ->addDirectory('https://agent.example/jwks.json', RequestSigner::directory(), 'application/json');
+        $headers = Harness::signed(['signatureAgent' => $cardUrl, 'agentParameters' => ';type="cimd"']);
+
+        $data = Harness::process(self::pipeline($this->element($client)), $headers)->get('agent-signature');
+
+        $this->assertSame('Verified', $data->get('AgentSignature')->value);
+        $this->assertSame('Example Agent', $data->get('AgentSignatureName')->value);
+        $this->assertSame('ExampleBot', $data->get('AgentSignatureProductToken')->value);
+        $this->assertSame($cardUrl, $data->get('AgentSignatureCardUrl')->value);
+        $this->assertSame('search', $data->get('AgentSignaturePurpose')->value);
+    }
+
+    public function testARegistryCardFillsTheCardProperties(): void
+    {
+        $cardUrl = 'https://agent.example/card.json';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL];
+        $client = Harness::answering()
+            ->add('https://registry.example/list', new HttpResponse(200, ['content-type' => ['text/plain']], "# cards\n" . $cardUrl . "\nhttp://plain.example/card\n", 'https://registry.example/list'))
+            ->add($cardUrl, new HttpResponse(200, ['content-type' => ['application/json']], (string) json_encode($card), $cardUrl));
+
+        $flowData = Harness::process(
+            self::pipeline($this->element($client, ['Registry' => 'https://registry.example/list'])),
+            Harness::signed()
+        );
+
+        $this->assertSame('Listed Agent', $flowData->get('agent-signature')->get('AgentSignatureName')->value);
+        $this->assertNotContains('http://plain.example/card', $client->started);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function addresses(): array
+    {
+        return [
+            'https' => ['https://agent.example/keys', true],
+            'http' => ['http://agent.example/keys', false],
+            'user information' => ['https://user@agent.example/keys', false],
+            'loopback' => ['https://127.0.0.1/keys', false],
+            'private' => ['https://192.168.1.1/keys', false],
+            'link local' => ['https://169.254.1.1/keys', false],
+            'carrier grade' => ['https://100.64.0.1/keys', false],
+            'IPv6 loopback' => ['https://[::1]/keys', false],
+            'IPv6 unique local' => ['https://[fd00::1]/keys', false],
+            'IPv4 mapped' => ['https://[::ffff:10.0.0.1]/keys', false],
+            'a public address' => ['https://8.8.8.8/keys', true],
+            'a public IPv6 address' => ['https://[2001:4860:4860::8888]/keys', true],
+            'documentation' => ['https://203.0.113.1/keys', false],
+            'IPv6 documentation' => ['https://[2001:db8::1]/keys', false],
+            'this network' => ['https://0.1.2.3/keys', false],
+            'benchmarking' => ['https://198.18.0.1/keys', false],
+            'reserved' => ['https://240.0.0.1/keys', false],
+            'broadcast' => ['https://255.255.255.255/keys', false],
+            'multicast' => ['https://224.0.0.1/keys', false],
+            'IPv6 multicast' => ['https://[ff02::1]/keys', false],
+            'IPv4 compatible' => ['https://[::a00:1]/keys', false],
+            'NAT64 carrying a private address' => ['https://[64:ff9b::a00:1]/keys', false],
+            'NAT64 carrying a public address' => ['https://[64:ff9b::808:808]/keys', true],
+            'local NAT64 carrying loopback' => ['https://[64:ff9b:1:7f00:0:100::]/keys', false],
+            '6to4 carrying a private address' => ['https://[2002:a00:1::1]/keys', false],
+            'reachable inside a refused block' => ['https://192.0.0.9/keys', true],
+            'IPv6 reachable inside a refused block' => ['https://[2001:3::1]/keys', true],
+            'site local, in neither registry' => ['https://[fec0::1]/keys', true],
+            'IPv4 in two parts' => ['https://127.1/keys', false],
+            'IPv4 as one number' => ['https://2130706433/keys', false],
+            'IPv4 in hexadecimal' => ['https://0x7f.0.0.1/keys', false],
+            'an octet in hexadecimal' => ['https://10.0.0.0x1/keys', false],
+            'IPv6 with a zone' => ['https://[fe80::1%25eth0]/keys', false],
+            'a percent sign in a name' => ['https://agent%2Eexample/keys', false],
+            'a byte outside ASCII' => ["https://\u{ff11}27.0.0.1/keys", false],
+            'a name outside ASCII' => ["https://b\u{fc}cher.example/keys", false],
+            'a name ending in digits and letters' => ['https://agent.example1/keys', true],
+        ];
+    }
+
+    /**
+     * @dataProvider addresses
+     */
+    #[DataProvider('addresses')]
+    public function testOnlyASafeAddressIsFetched(string $address, bool $safe): void
+    {
+        $this->assertSame($safe, AddressCheck::isSafe($address));
+    }
+
+    public function testANameWithOnlyRefusedAddressesIsUnverifiedWithTheDirectoryUnavailable(): void
+    {
+        if (!function_exists('curl_init')) {
+            $this->markTestSkipped('The curl extension is not loaded.');
+        }
+        $lookups = [];
+        $client = new CurlHttpClient(null, static function (string $host) use (&$lookups): array {
+            $lookups[] = $host;
+
+            return ['10.0.0.1', '::1', '192.0.2.1'];
+        });
+        $element = $this->element(new FakeHttpClient(), ['HttpClient' => $client]);
+
+        $flowData = Harness::process(self::pipeline($element), Harness::signed());
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertSame([(string) parse_url(RequestSigner::DIRECTORY_URL, PHP_URL_HOST)], $lookups);
+    }
+
+    public function testADirectoryMemberMustBeABareOrigin(): void
+    {
+        foreach (['https://agent.example/path', 'https://agent.example/?x', 'https://agent.example/#x', 'https://u@agent.example'] as $origin) {
+            $headers = Harness::signed(['signatureAgent' => $origin]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
+
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $origin);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     */
+    private function element(FakeHttpClient $client, array $settings = []): AgentSignatureElement
+    {
+        return Harness::element($client, $settings + ['Clock' => fn (): float => $this->now]);
+    }
+
+    private static function pipeline(AgentSignatureElement $element): Pipeline
+    {
+        return Harness::pipeline([SourceEngine::desktopChrome(), $element]);
+    }
+}

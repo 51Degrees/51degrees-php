@@ -133,6 +133,15 @@ class NoParentConstructorData extends ElementDataDictionary
     }
 }
 
+/** Data whose class has no destructor and whose __clone throws. */
+class ThrowingCloneData extends ElementDataDictionary
+{
+    public function __clone()
+    {
+        throw new \RuntimeException('This data is not copied.');
+    }
+}
+
 /** Data that frees what it holds when it is destroyed. */
 class HandleData extends ElementDataDictionary
 {
@@ -199,6 +208,69 @@ class ShapedEngine extends Engine
     {
         ++$this->processed;
         $flowData->setElementData(($this->make)($this));
+    }
+}
+
+/**
+ * An Engine with no cache of its own whose results have a destructor, so
+ * a cache gives each FlowData the same result rather than a copy.
+ */
+class HandleEngine extends Engine
+{
+    public string $dataKey = 'handle';
+
+    public array $properties = ['value' => ['type' => 'string']];
+
+    public int $processed = 0;
+
+    public function getEvidenceKeyFilter(): EvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter(['header.user-agent']);
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        ++$this->processed;
+        $flowData->setElementData(new HandleData($this, ['value' => 'original']));
+    }
+}
+
+/**
+ * A FlowElement that shares the data under the keys it is given, and
+ * writes the property named into it when told to.
+ */
+class SharingElement extends FlowElement
+{
+    public string $dataKey = 'sharing';
+
+    /** @var array<string> */
+    public array $shares;
+
+    public bool $write = false;
+
+    public string $property = 'value';
+
+    /**
+     * @param array<string> $shares
+     */
+    public function __construct(array $shares)
+    {
+        parent::__construct();
+        $this->shares = $shares;
+    }
+
+    public function getSharedDataKeys(): array
+    {
+        return $this->shares;
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        if ($this->write) {
+            foreach ($this->shares as $key) {
+                $flowData->setValue($key, $this->property, 'written');
+            }
+        }
     }
 }
 
@@ -410,6 +482,177 @@ class CacheKeyTests extends TestCase
         $this->assertIsResource($data->handle);
         $first->close();
         $second->close();
+    }
+
+    /**
+     * A cache that would give each FlowData the same result is not used
+     * where another FlowElement writes that result. Neither the result
+     * made for a FlowData nor one already cached is used.
+     */
+    public function testAnUncopiedResultAnotherElementWritesIsNotCached()
+    {
+        $engine = new HandleEngine();
+        $engine->setCache(new MemoryKeyedCache());
+        $evidence = ['header.user-agent' => 'Agent A'];
+        // A Pipeline with no writer caches the result.
+        self::processed(new Pipeline([$engine], []), $evidence)->close();
+        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+        $this->assertSame(1, $engine->processed);
+
+        $fresh = new HandleEngine();
+        $fresh->setCache(new MemoryKeyedCache());
+        $pipeline = new Pipeline([$fresh, new SharingElement(['HANDLE'])], []);
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+        $this->assertSame(2, $fresh->processed);
+    }
+
+    /**
+     * A result whose __clone throws is given back as it is rather than
+     * copied, so it is not cached where another FlowElement writes it,
+     * and one already cached is not served.
+     */
+    public function testAResultWhoseCloneThrowsAnotherElementWritesIsNotCached()
+    {
+        $engine = new ShapedEngine(static fn (Engine $engine) =>
+            new ThrowingCloneData($engine, ['value' => 'original']));
+        $evidence = ['header.user-agent' => 'Agent A'];
+        // A Pipeline with no writer caches the result.
+        self::processed(new Pipeline([$engine], []), $evidence)->close();
+        $pipeline = new Pipeline([$engine, new SharingElement(['shaped'])], []);
+
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertSame(1, $engine->processed);
+
+        $fresh = new ShapedEngine(static fn (Engine $engine) =>
+            new ThrowingCloneData($engine, ['value' => 'original']));
+        $pipeline = new Pipeline([$fresh, new SharingElement(['shaped'])], []);
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertProcessThrows($pipeline, $evidence, 'shaped');
+        $this->assertSame(2, $fresh->processed);
+    }
+
+    /**
+     * With suppressProcessExceptions on, the refusal is recorded as the
+     * engine's error on each FlowData, and the cache is still not used.
+     */
+    public function testARefusalIsRecordedWhereProcessExceptionsAreSuppressed()
+    {
+        $engine = new HandleEngine();
+        $engine->setCache(new MemoryKeyedCache());
+        $pipeline = new Pipeline(
+            [$engine, new SharingElement(['handle'])],
+            ['suppressProcessExceptions' => true]
+        );
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $first = self::processed($pipeline, $evidence);
+        $second = self::processed($pipeline, $evidence);
+
+        foreach ([$first, $second] as $flowData) {
+            $this->assertSame(
+                sprintf(Engine::CACHE_SHARES_WRITTEN_DATA, 'handle'),
+                $flowData->errors['handle']->getMessage()
+            );
+            $flowData->close();
+        }
+        $this->assertSame(2, $engine->processed);
+    }
+
+    /**
+     * A cache set after the Pipeline is built is checked when it is used.
+     */
+    public function testACacheSetAfterTheBuildIsChecked()
+    {
+        $evidence = ['header.user-agent' => 'Agent A'];
+        $engine = new HandleEngine();
+        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+        self::processed($pipeline, $evidence)->close();
+
+        $engine->setCache(new MemoryKeyedCache());
+
+        $this->assertTrue($engine->hasResultsCache());
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+    }
+
+    /**
+     * A key a FlowElement names only after the Pipeline is built is
+     * checked when the cache is next used.
+     */
+    public function testAKeyNamedAfterTheBuildIsChecked()
+    {
+        $evidence = ['header.user-agent' => 'Agent A'];
+        $engine = new HandleEngine();
+        $engine->setCache(new MemoryKeyedCache());
+        $writer = new SharingElement([]);
+        $pipeline = new Pipeline([$engine, $writer], []);
+        self::processed($pipeline, $evidence)->close();
+
+        $writer->shares = ['handle'];
+
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+    }
+
+    /**
+     * An Engine's Data Key changed after the Pipeline is built to one
+     * another FlowElement writes is checked when the cache is next used.
+     */
+    public function testADataKeyChangedAfterTheBuildIsChecked()
+    {
+        $evidence = ['header.user-agent' => 'Agent A'];
+        $engine = new HandleEngine();
+        $engine->dataKey = 'handle-staging';
+        $engine->setCache(new MemoryKeyedCache());
+        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+        self::processed($pipeline, $evidence)->close();
+
+        $engine->dataKey = 'handle';
+
+        $this->assertProcessThrows($pipeline, $evidence, 'handle');
+    }
+
+    /**
+     * A result the cache copies for each FlowData is cached as before
+     * where another FlowElement writes it, and the write stays with the
+     * FlowData it was made for.
+     */
+    public function testACopiedResultAnotherElementWritesIsCached()
+    {
+        $engine = self::engine();
+        $writer = new SharingElement(['counting']);
+        $writer->property = 'aspect';
+        $pipeline = new Pipeline([$engine, $writer], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $writer->write = true;
+        $first = self::processed($pipeline, $evidence);
+        $writer->write = false;
+        $second = self::processed($pipeline, $evidence);
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame('written', $first->get('counting')->get('aspect'));
+        $this->assertSame('original', $second->get('counting')->get('aspect')->value);
+        $first->close();
+        $second->close();
+    }
+
+    /**
+     * @param array<string, string> $evidence
+     */
+    private function assertProcessThrows(Pipeline $pipeline, array $evidence, string $dataKey): void
+    {
+        try {
+            self::processed($pipeline, $evidence);
+            $this->fail('The cache was used.');
+        } catch (\Exception $exception) {
+            $this->assertSame(
+                sprintf(Engine::CACHE_SHARES_WRITTEN_DATA, $dataKey),
+                $exception->getMessage()
+            );
+        }
     }
 
     /**

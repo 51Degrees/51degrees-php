@@ -1,0 +1,271 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\tests;
+
+use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
+use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
+use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
+use fiftyone\pipeline\agentsignature\tests\classes\Harness;
+use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
+use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
+use fiftyone\pipeline\core\FlowData;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Key directories are cached by each element, and also in a PSR-16 cache
+ * where the application supplies one, so they last across requests that
+ * each build their own Pipeline.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+ */
+class SharedCacheTests extends TestCase
+{
+    private float $now = Harness::NOW;
+
+    public function testASecondElementReusesTheDirectoryFromASuppliedCache(): void
+    {
+        $cache = new ArrayCache();
+        $first = $this->element(Harness::answering(), $cache);
+        $secondClient = new FakeHttpClient();
+        $second = $this->element($secondClient, $cache);
+
+        $one = self::processed($first);
+        $two = self::processed($second);
+
+        $this->assertSame('Verified', Harness::status($one));
+        $this->assertSame('Verified', Harness::status($two));
+        $this->assertSame(1, $first->fetchCount());
+        $this->assertSame(0, $second->fetchCount());
+        $this->assertSame([], $secondClient->started);
+        $this->assertTrue(Harness::isCrawler($two));
+    }
+
+    public function testWithNoCacheSuppliedEachElementKeepsItsOwnDirectories(): void
+    {
+        $firstClient = Harness::answering();
+        $secondClient = Harness::answering();
+        $first = $this->element($firstClient, null);
+        $second = $this->element($secondClient, null);
+
+        $this->assertSame('Verified', Harness::status(self::processed($first)));
+        $this->assertSame('Verified', Harness::status(self::processed($first)));
+        $this->assertSame('Verified', Harness::status(self::processed($second)));
+
+        $this->assertSame(1, $first->fetchCount());
+        $this->assertCount(1, $firstClient->started);
+        $this->assertSame(1, $second->fetchCount());
+        $this->assertCount(1, $secondClient->started);
+    }
+
+    public function testAFailureIsNotShared(): void
+    {
+        $cache = new ArrayCache();
+        $failing = (new FakeHttpClient())->addStatus(RequestSigner::DIRECTORY_URL, 500);
+        $first = self::processed($this->element($failing, $cache));
+        $answering = Harness::answering();
+
+        $second = self::processed($this->element($answering, $cache));
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($first));
+        $this->assertSame('Verified', Harness::status($second));
+        $this->assertCount(1, $answering->started);
+        $this->assertSame(1, $cache->writes);
+    }
+
+    /**
+     * @return array<string, array{0: FakeHttpClient, 1: array<string, mixed>, 2: string}>
+     */
+    public static function notVerified(): array
+    {
+        return [
+            'a key the directory lacks' => [
+                (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey()),
+                [],
+                'UnknownKey',
+            ],
+            'a signature that does not check out' => [Harness::answering(), ['host' => 'other.example'], 'SignatureMismatch'],
+            'an address that may not be fetched' => [Harness::answering(), ['signatureAgent' => 'https://127.1'], 'DirectoryUnavailable'],
+        ];
+    }
+
+    /**
+     * @dataProvider notVerified
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('notVerified')]
+    public function testADirectoryNoSignatureVerifiedWithIsNotShared(FakeHttpClient $client, array $options, string $reason): void
+    {
+        $cache = new ArrayCache();
+
+        $flowData = Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, $cache)]),
+            Harness::signed(['created' => (string) RequestSigner::CREATED] + $options)
+        );
+
+        $this->assertSame($reason, Harness::reason($flowData));
+        $this->assertSame([], $cache->values);
+        $this->assertSame(0, $cache->writes);
+    }
+
+    public function testAVerifiedDirectoryIsWrittenOnceForEachFetch(): void
+    {
+        $cache = new ArrayCache();
+        $element = $this->element(Harness::answering(), $cache);
+
+        self::processed($element);
+        self::processed($element);
+        self::processed($this->element(new FakeHttpClient(), $cache));
+
+        $this->assertSame(1, $cache->writes);
+    }
+
+    public function testAStaleSharedDirectoryIsReplacedByARefreshThatFinishesInTheWaitBudget(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $this->now += 24 * 60 * 60 + 1;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 50;
+
+        $flowData = self::processed($this->element($client, $cache));
+
+        $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    public function testAStaleSharedDirectoryAnswersWhereTheRefreshDoesNotFinish(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $this->now += 24 * 60 * 60 + 1;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
+        $client->needsMs = 1000;
+
+        $flowData = Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), (new AgentSignatureElementBuilder())
+                ->setHttpClient($client)->setClock(fn (): float => $this->now)->setCache($cache)->setWaitBudget(50)->build()]),
+            Harness::signed(['created' => (string) RequestSigner::CREATED])
+        );
+
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testASharedDirectoryOlderThanItsLifetimeIsFetchedAgain(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $this->now += 24 * 60 * 60 + 1;
+        $client = Harness::answering();
+
+        $flowData = self::processed($this->element($client, $cache));
+
+        $this->assertSame('Verified', Harness::status($flowData));
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testTheEntryIsKeptForTwoLifetimesAndItsKeyIsOnePsr16Allows(): void
+    {
+        $cache = new ArrayCache();
+
+        self::processed($this->element(Harness::answering(), $cache));
+
+        $this->assertCount(1, $cache->values);
+        $key = (string) array_key_first($cache->values);
+        $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
+        $this->assertSame(2 * 24 * 60 * 60, $cache->ttls[$key]);
+        $this->assertTrue($cache->values[$key]['success']);
+        $this->assertIsArray($cache->values[$key]);
+    }
+
+    public function testACacheThatFailsIsLeftOutAndTheElementStillWorks(): void
+    {
+        $cache = new ArrayCache();
+        $cache->broken = true;
+
+        $flowData = self::processed($this->element(Harness::answering(), $cache));
+
+        $this->assertSame([], $flowData->errors);
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    public function testAStoredEntryThatCannotBeReadIsFetchedAgain(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $key = (string) array_key_first($cache->values);
+        $cache->values[$key] = ['success' => true, 'directory' => '{"keys":"none"}'];
+        $client = Harness::answering();
+
+        $flowData = self::processed($this->element($client, $cache));
+
+        $this->assertSame('Verified', Harness::status($flowData));
+        $this->assertCount(1, $client->started);
+    }
+
+    public function testTheBuilderTakesTheCacheAndTheOtherSettings(): void
+    {
+        $cache = new ArrayCache();
+        $element = (new AgentSignatureElementBuilder())
+            ->setCache($cache)
+            ->setHttpClient(Harness::answering())
+            ->setClock(fn (): float => $this->now)
+            ->setWaitBudget(100)
+            ->setTrustForwardedEvidence(true)
+            ->build();
+
+        $this->assertTrue($element->filterEvidenceKey('query.signature'));
+        $this->assertSame('Verified', Harness::status(self::processed($element)));
+        $this->assertCount(1, $cache->values);
+    }
+
+    public function testASettingThatIsNotAPsr16CacheIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new AgentSignatureElement(['Cache' => new \stdClass()]);
+    }
+
+    private function element(FakeHttpClient $client, ?ArrayCache $cache): AgentSignatureElement
+    {
+        $builder = (new AgentSignatureElementBuilder())
+            ->setHttpClient($client)
+            ->setClock(fn (): float => $this->now);
+        if ($cache !== null) {
+            $builder->setCache($cache);
+        }
+
+        return $builder->build();
+    }
+
+    private static function processed(AgentSignatureElement $element): FlowData
+    {
+        return Harness::process(
+            Harness::pipeline([SourceEngine::desktopChrome(), $element]),
+            Harness::signed(['created' => (string) RequestSigner::CREATED])
+        );
+    }
+}

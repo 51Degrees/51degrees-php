@@ -32,7 +32,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * Element Data gives every value it holds, an empty list, false, 0 and an
  * empty string among them, and gives the missing property message only for
- * a name it does not hold.
+ * a name it does not hold. A value a Flow Element that shares the data set
+ * is given in place of the one held, or of the message.
  */
 class AspectDataValuesTests extends TestCase
 {
@@ -71,5 +72,27 @@ class AspectDataValuesTests extends TestCase
         );
 
         self::data()->get('absent');
+    }
+
+    public function testAValueSetByASharingElementIsReadInPlaceOfTheOneHeld(): void
+    {
+        $data = self::data();
+
+        $this->assertTrue($data->setPropertyValue('Flag', true));
+
+        $this->assertTrue($data->get('flag'));
+        $this->assertTrue($data->get('FLAG'));
+        $this->assertTrue($data->asDictionary()['flag']);
+        $this->assertSame(0, $data->get('count'));
+    }
+
+    public function testAValueSetForANameTheDataDoesNotHoldIsGiven(): void
+    {
+        $data = self::data();
+
+        $data->setPropertyValue('IsCrawler', true);
+
+        $this->assertTrue($data->get('iscrawler'));
+        $this->assertTrue($data->asDictionary()['iscrawler']);
     }
 }

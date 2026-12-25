@@ -97,6 +97,13 @@ class SwigData extends AspectData implements ProvidesValuesAsString
             throw new \Exception(Messages::RESULTS_CLOSED);
         }
 
+        // A value a FlowElement that shares the data set, such as IsCrawler
+        // from the agent signature element, is given as the data file would
+        // store it.
+        if ($this->hasSetValue($key)) {
+            return self::asStored($this->setValueOf($key));
+        }
+
         try {
             $result = $this->getStoredString($key);
         } catch (\Exception $e) {
@@ -210,6 +217,27 @@ class SwigData extends AspectData implements ProvidesValuesAsString
 
             return $result;
         }
+    }
+
+    /**
+     * A value that was set, as the text the data file stores it as, being
+     * True or False for a boolean.
+     *
+     * @param mixed $value
+     */
+    private static function asStored($value): AspectPropertyValue
+    {
+        if ($value instanceof AspectPropertyValue) {
+            if (!$value->hasValue) {
+                return $value;
+            }
+            $value = $value->value;
+        }
+        if (is_bool($value)) {
+            $value = $value ? 'True' : 'False';
+        }
+
+        return new AspectPropertyValue(null, is_scalar($value) ? (string) $value : $value);
     }
 
     /**

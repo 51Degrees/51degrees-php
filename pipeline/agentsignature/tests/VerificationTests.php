@@ -1,0 +1,144 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\agentsignature\tests;
+
+use fiftyone\pipeline\agentsignature\Keys\JsonWebKey;
+use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
+use fiftyone\pipeline\agentsignature\Verification\JwkThumbprint;
+use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Each algorithm the element verifies checks out against the worked
+ * examples of RFC 9421 Appendix B.2, and a changed base does not.
+ *
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#algorithms
+ */
+class VerificationTests extends TestCase
+{
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function examples(): array
+    {
+        $examples = [];
+        foreach ((array) json_decode((string) file_get_contents(__DIR__ . '/fixtures/rfc9421_appendix_b.json'), true) as $example) {
+            $examples[$example['section'] . ' ' . $example['algorithm']] = [$example];
+        }
+
+        return $examples;
+    }
+
+    /**
+     * @dataProvider examples
+     * @param array<string, mixed> $example
+     */
+    #[DataProvider('examples')]
+    public function testEachAppendixBExampleChecksOutWhereItsAlgorithmIsSupported(array $example): void
+    {
+        $key = JsonWebKey::parse($example['key']);
+        $this->assertNotNull($key);
+        $signature = StructuredFieldParser::parseDictionary($example['signature_header'])[$example['label']]->bytes();
+        [$algorithm, $supported] = SignatureVerifier::resolveAlgorithm($key, $example['algorithm']);
+
+        $this->assertSame($example['algorithm'], $algorithm);
+        $this->assertSame($example['supported'], $supported);
+        $this->assertSame($supported, SignatureVerifier::verify($algorithm, $key, $example['signature_base'], (string) $signature));
+        $this->assertFalse(SignatureVerifier::verify($algorithm, $key, $example['signature_base'] . ' ', (string) $signature));
+    }
+
+    public function testAnRsaKeyOfUpTo8192BitsIsUsedAndALongerOneIsNot(): void
+    {
+        $fixture = json_decode((string) file_get_contents(__DIR__ . '/fixtures/rsapss-limit.json'), true);
+        $results = [];
+        foreach ($fixture['keys'] as $entry) {
+            $key = JsonWebKey::parse($entry['key']);
+            $results[$entry['bits']] = SignatureVerifier::verify(
+                'rsa-pss-sha512',
+                $key,
+                $fixture['base'],
+                (string) base64_decode($entry['signature'])
+            );
+        }
+
+        $this->assertSame([8192 => true, 8256 => false], $results);
+    }
+
+    public function testAnRsaKeyOfFewerThan2048BitsIsNotUsed(): void
+    {
+        $fixture = json_decode((string) file_get_contents(__DIR__ . '/fixtures/rsapss-minimum.json'), true);
+        $results = [];
+        foreach ($fixture['keys'] as $entry) {
+            $key = JsonWebKey::parse($entry['key']);
+            $results[$entry['bits']] = SignatureVerifier::verify(
+                'rsa-pss-sha512',
+                $key,
+                $fixture['base'],
+                (string) base64_decode($entry['signature'])
+            );
+        }
+
+        $this->assertSame([1536 => false, 2047 => false, 2048 => true], $results);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function thumbprints(): array
+    {
+        $vectors = [];
+        foreach ((array) json_decode((string) file_get_contents(__DIR__ . '/fixtures/jwk_thumbprint_vectors.json'), true) as $vector) {
+            $vectors[(string) $vector['name']] = [$vector];
+        }
+
+        return $vectors;
+    }
+
+    /**
+     * @dataProvider thumbprints
+     * @param array<string, mixed> $vector
+     */
+    #[DataProvider('thumbprints')]
+    public function testTheThumbprintIsThatOfRfc7638(array $vector): void
+    {
+        $key = JsonWebKey::parse((array) json_decode($vector['jwk'], true));
+
+        $this->assertSame($vector['precompute'], bin2hex((string) JwkThumbprint::canonicalJson($key)));
+        $this->assertSame($vector['thumbprint'], JwkThumbprint::compute($key));
+    }
+
+    public function testTheAlgorithmTheKeyAndTheSignatureNameMustAgree(): void
+    {
+        $key = JsonWebKey::parse(['kty' => 'OKP', 'crv' => 'Ed25519', 'x' => 'AAAA']);
+
+        $this->assertSame(['ed25519', true], SignatureVerifier::resolveAlgorithm($key, null));
+        $this->assertSame(['ed25519', true], SignatureVerifier::resolveAlgorithm($key, 'ED25519'));
+        $this->assertSame(['rsa-pss-sha512', false], SignatureVerifier::resolveAlgorithm($key, 'rsa-pss-sha512'));
+        $this->assertSame(['RSA', false], SignatureVerifier::resolveAlgorithm(JsonWebKey::parse(['kty' => 'RSA']), null));
+        $this->assertSame(['hmac-sha256', false], SignatureVerifier::resolveAlgorithm(JsonWebKey::parse(['kty' => 'oct']), null));
+    }
+}

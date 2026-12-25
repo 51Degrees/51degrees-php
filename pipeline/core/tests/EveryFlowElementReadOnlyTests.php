@@ -53,6 +53,7 @@ class EveryFlowElementReadOnlyTests extends TestCase
         'DerivedCloudEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'TranslationEngine' => 'pipeline/translation/tests/ReadOnlyTests.php',
         'DerivedPropertyElement' => 'pipeline/derivedproperty/tests/ReadOnlyTests.php',
+        'AgentSignatureElement' => 'pipeline/agentsignature/tests/ReadOnlyTests.php',
         'DeviceDetectionCloud' => 'device-detection/cloud/tests/ReadOnlyTests.php',
         'HardwareProfileCloud' => 'device-detection/cloud/tests/ReadOnlyTests.php',
         'DeviceDetectionOnPremise' => 'device-detection/onpremise/tests/ReadOnlyTests.php',

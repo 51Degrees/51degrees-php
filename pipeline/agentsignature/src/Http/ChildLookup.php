@@ -43,6 +43,21 @@ final class ChildLookup
         '$r = dns_get_record($h, DNS_AAAA); if (is_array($r)) { foreach ($r as $x) { ' .
         'if (isset($x[\'ipv6\'])) { $a[] = (string) $x[\'ipv6\']; } } } echo json_encode($a);';
 
+    /**
+     * The most output read from the process. Its list of addresses is far
+     * shorter.
+     */
+    public const MAX_OUTPUT_BYTES = 65536;
+
+    /**
+     * The lookups whose process may still be running, which are stopped
+     * when PHP shuts down, as a request that ends with an error does not
+     * run their destructors.
+     *
+     * @var null|\WeakMap<ChildLookup, true>
+     */
+    private static ?\WeakMap $running = null;
+
     /** @var null|resource */
     private $process = null;
 
@@ -53,6 +68,8 @@ final class ChildLookup
 
     /** @var null|array<string> */
     private ?array $addresses = null;
+
+    private bool $failed = false;
 
     /**
      * Whether this PHP can start and stop a process, which a host can turn
@@ -91,6 +108,7 @@ final class ChildLookup
         }
         if (!is_resource($process)) {
             $this->addresses = [];
+            $this->failed = true;
 
             return;
         }
@@ -98,6 +116,29 @@ final class ChildLookup
         stream_set_blocking($pipes[1], false);
         $this->process = $process;
         $this->output = $pipes[1];
+        if (self::$running === null) {
+            self::$running = new \WeakMap();
+            register_shutdown_function(static function (): void {
+                $lookups = [];
+                foreach (self::$running ?? [] as $lookup => $_) {
+                    $lookups[] = $lookup;
+                }
+                foreach ($lookups as $lookup) {
+                    $lookup->stop();
+                }
+            });
+        }
+        self::$running[$this] = true;
+    }
+
+    /**
+     * Whether the process could not start, ended with an error, printed
+     * more than MAX_OUTPUT_BYTES, or printed no JSON list of addresses. The
+     * lookup then gives no address.
+     */
+    public function failed(): bool
+    {
+        return $this->failed;
     }
 
     /**
@@ -121,16 +162,23 @@ final class ChildLookup
             } finally {
                 restore_error_handler();
             }
+            if ($ready === false) {
+                $this->fail();
+                break;
+            }
             if ($ready > 0) {
                 $chunk = fread($this->output, 8192);
                 if (is_string($chunk)) {
                     $this->read .= $chunk;
                 }
+                if (strlen($this->read) > self::MAX_OUTPUT_BYTES) {
+                    $this->fail();
+                    break;
+                }
                 if (feof($this->output)) {
                     $this->finish();
+                    break;
                 }
-
-                continue;
             }
             if (hrtime(true) >= $end) {
                 break;
@@ -160,29 +208,58 @@ final class ChildLookup
         $this->stop();
     }
 
+    /**
+     * Takes the addresses from the output of a process that has ended. Any
+     * other output, or an exit code other than 0, gives none.
+     */
     private function finish(): void
     {
-        $this->close();
+        $exitCode = $this->close();
         $decoded = json_decode($this->read, true);
         $this->addresses = [];
-        if (is_array($decoded)) {
-            foreach ($decoded as $address) {
-                if (is_string($address)) {
-                    $this->addresses[] = $address;
-                }
+        if ($exitCode !== 0 || !is_array($decoded) || !array_is_list($decoded)) {
+            $this->failed = true;
+
+            return;
+        }
+        foreach ($decoded as $address) {
+            if (!is_string($address)) {
+                $this->addresses = [];
+                $this->failed = true;
+
+                return;
             }
+            $this->addresses[] = $address;
         }
     }
 
-    private function close(): void
+    private function fail(): void
+    {
+        $this->stop();
+        $this->failed = true;
+    }
+
+    /**
+     * Closes the output and waits for the process to end.
+     *
+     * @return null|int the process's exit code, or null where there was no
+     *   process
+     */
+    private function close(): ?int
     {
         if ($this->output !== null) {
             fclose($this->output);
             $this->output = null;
         }
+        $exitCode = null;
         if ($this->process !== null) {
-            proc_close($this->process);
+            $exitCode = proc_close($this->process);
             $this->process = null;
         }
+        if (self::$running !== null) {
+            unset(self::$running[$this]);
+        }
+
+        return $exitCode;
     }
 }

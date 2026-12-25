@@ -60,6 +60,12 @@ final class CurlHttpClient implements HttpClient
     /** The reason a fetch fails where the host name has no address. */
     public const NO_ADDRESS = 'the name has no address';
 
+    /**
+     * The reason a fetch fails where the lookup process could not start,
+     * ended with an error, or printed no list of addresses.
+     */
+    public const LOOKUP_FAILED = 'the name lookup process failed';
+
     /** The reason a fetch fails where the name lookup used its time limit. */
     public const LOOKUP_TOO_LONG = 'the name lookup took longer than the time limit';
 
@@ -166,9 +172,13 @@ final class CurlHttpClient implements HttpClient
             return $after([$host], $timeoutMs);
         }
         if ($this->lookupCommand !== null && $this->canStartProcess) {
+            $lookup = new ChildLookup(array_merge($this->lookupCommand, [$host]));
+
             return new LookupTransfer(
-                new ChildLookup(array_merge($this->lookupCommand, [$host])),
-                $after,
+                $lookup,
+                fn (?array $addresses, int $timeLeftMs): HttpTransfer => $addresses !== null && $lookup->failed() ?
+                    new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_FAILED) :
+                    $after($addresses, $timeLeftMs),
                 $timeoutMs
             );
         }

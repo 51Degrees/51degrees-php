@@ -174,7 +174,11 @@ class AgentSignatureElement extends FlowElement
         if ($lookupPhpPath !== null && !is_string($lookupPhpPath)) {
             throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'LookupPhpPath', 'the path of a PHP command-line binary'));
         }
-        $client = $values['httpclient'] ?? new CurlHttpClient(null, null, null, CurlHttpClient::lookupCommand($lookupPhpPath));
+        $lookupCommand = CurlHttpClient::lookupCommand($lookupPhpPath);
+        if ($lookupPhpPath !== null && $lookupCommand === false) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'LookupPhpPath', 'the path of a PHP command-line binary that can be run'));
+        }
+        $client = $values['httpclient'] ?? new CurlHttpClient(null, null, null, $lookupCommand);
         if (!$client instanceof HttpClient) {
             throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'HttpClient', 'an ' . HttpClient::class));
         }

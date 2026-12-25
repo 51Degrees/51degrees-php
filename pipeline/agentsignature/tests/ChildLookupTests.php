@@ -57,6 +57,7 @@ class ChildLookupTests extends TestCase
         $addresses = self::finish($lookup);
 
         $this->assertContains('127.0.0.1', $addresses);
+        $this->assertFalse($lookup->failed());
     }
 
     public function testTheLookupCommandGivesTheNameAsTheCodesOneArgument(): void
@@ -79,6 +80,7 @@ class ChildLookupTests extends TestCase
         $lookup = new ChildLookup([__DIR__ . '/scripts/no-such-binary', '--', 'localhost']);
 
         $this->assertSame([], self::finish($lookup));
+        $this->assertTrue($lookup->failed());
     }
 
     public function testAProcessThatPrintsNothingGivesNoAddress(): void
@@ -86,6 +88,7 @@ class ChildLookupTests extends TestCase
         $lookup = new ChildLookup([PHP_BINARY, '-r', '', '--', 'localhost']);
 
         $this->assertSame([], self::finish($lookup));
+        $this->assertTrue($lookup->failed());
     }
 
     /**
@@ -95,7 +98,9 @@ class ChildLookupTests extends TestCase
     {
         return [
             'not JSON' => ['echo "127.0.0.1";'],
+            'a JSON object' => ['echo json_encode(["a" => "127.0.0.1"]);'],
             'numbers' => ['echo json_encode([127, 1]);'],
+            'a list then an error' => ['echo json_encode(["127.0.0.1"]); exit(1);'],
         ];
     }
 
@@ -107,6 +112,37 @@ class ChildLookupTests extends TestCase
         $lookup = new ChildLookup([PHP_BINARY, '-r', $code, '--', 'localhost']);
 
         $this->assertSame([], self::finish($lookup));
+        $this->assertTrue($lookup->failed());
+    }
+
+    public function testAProcessThatPrintsWithoutEndIsStoppedAtItsTimeLimit(): void
+    {
+        $lookup = new ChildLookup([PHP_BINARY, '-r', 'while (true) { echo str_repeat("1", 8192); }', '--', 'localhost']);
+        $started = hrtime(true);
+
+        $addresses = $lookup->poll(500);
+
+        $this->assertLessThan(2.0, (hrtime(true) - $started) / 1e9, 'The read went on past the time it was given.');
+        if ($addresses === null) {
+            $lookup->stop();
+        }
+        $this->assertSame([], $addresses ?? []);
+        $this->assertTrue($lookup->failed());
+    }
+
+    public function testAFetchWhoseLookupProcessFailsSaysSo(): void
+    {
+        $client = new CurlHttpClient(null, null, null, [PHP_BINARY, '-r', 'exit(1);', '--'], true);
+
+        $transfer = $client->start('https://directory.example/keys', [], 1000, 5000);
+        $response = null;
+        $end = microtime(true) + 10;
+        while ($response === null && microtime(true) < $end) {
+            $response = $transfer->wait(200);
+        }
+
+        $this->assertNotNull($response);
+        $this->assertSame(CurlHttpClient::LOOKUP_FAILED, $response->error);
     }
 
     public function testWithNoBinaryGivenTheLookupRunsOnTheCommandLineBinaryOrPhpInPhpsBinFolder(): void
@@ -116,6 +152,14 @@ class ChildLookupTests extends TestCase
         $this->assertSame(PHP_BINARY, CurlHttpClient::phpPath('cli'));
         $this->assertSame(PHP_BINDIR . DIRECTORY_SEPARATOR . $php, CurlHttpClient::phpPath('fpm-fcgi'));
         $this->assertSame(PHP_BINDIR . DIRECTORY_SEPARATOR . $php, CurlHttpClient::phpPath('apache2handler'));
+    }
+
+    public function testALookupPhpPathThatIsNotAnExecutableFileIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('LookupPhpPath');
+
+        (new AgentSignatureElementBuilder())->setLookupPhpPath(__DIR__ . '/scripts/no-such-binary')->build();
     }
 
     public function testALookupPhpPathThatIsNotAStringIsRefused(): void
@@ -136,6 +180,54 @@ class ChildLookupTests extends TestCase
     }
 
     /**
+     * @return array<string, array{string}>
+     */
+    public static function waysARequestEnds(): array
+    {
+        return [
+            'an exception' => ['exception'],
+            'a fatal error' => ['fatal'],
+        ];
+    }
+
+    /**
+     * @dataProvider waysARequestEnds
+     */
+    public function testALookupStillRunningWhenTheRequestEndsWithAnErrorIsStopped(string $end): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('This test asks whether the lookup process is running with kill, which Windows does not have.');
+        }
+        $pidFile = sys_get_temp_dir() . '/lookup-' . bin2hex(random_bytes(4)) . '.pid';
+        $output = [];
+        $code = 0;
+        try {
+            exec(
+                '_51DEGREES_TEST_LOOKUP_PID=' . escapeshellarg($pidFile) . ' ' .
+                // The error is the one the script means to end with, so it
+                // is neither logged nor shown.
+                escapeshellarg(PHP_BINARY) . ' -d log_errors=0 -d display_errors=0 ' .
+                escapeshellarg(__DIR__ . '/scripts/fatal-after-lookup.php') . ' ' . $end . ' 2>&1',
+                $output,
+                $code
+            );
+            $pid = is_file($pidFile) ? (int) file_get_contents($pidFile) : 0;
+        } finally {
+            if (is_file($pidFile)) {
+                unlink($pidFile);
+            }
+        }
+
+        $this->assertNotSame(0, $code, 'The request did not end with its error: ' . implode("\n", $output));
+        $this->assertGreaterThan(0, $pid, 'The lookup process did not start: ' . implode("\n", $output));
+        $running = self::isRunning($pid);
+        if ($running) {
+            posix_kill($pid, 9);
+        }
+        $this->assertFalse($running, 'The lookup process is still running after the request ended with an error.');
+    }
+
+    /**
      * Polls the lookup until it gives its addresses, for up to 10 s.
      *
      * @return array<string>
@@ -150,5 +242,17 @@ class ChildLookupTests extends TestCase
             }
         }
         self::fail('The lookup gave no answer within 10 s.');
+    }
+
+    /**
+     * Whether a process with the id is running, as kill -0 tells.
+     */
+    private static function isRunning(int $pid): bool
+    {
+        $output = [];
+        $code = 1;
+        exec('kill -0 ' . $pid . ' 2>/dev/null', $output, $code);
+
+        return $code === 0;
     }
 }

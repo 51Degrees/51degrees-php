@@ -31,6 +31,7 @@ use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
 use fiftyone\pipeline\agentsignature\Http\ChildLookup;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -107,6 +108,7 @@ class ChildLookupTests extends TestCase
     /**
      * @dataProvider notAListOfAddresses
      */
+    #[DataProvider('notAListOfAddresses')]
     public function testAProcessThatPrintsNoListOfAddressesGivesNoAddress(string $code): void
     {
         $lookup = new ChildLookup([PHP_BINARY, '-r', $code, '--', 'localhost']);
@@ -193,6 +195,7 @@ class ChildLookupTests extends TestCase
     /**
      * @dataProvider waysARequestEnds
      */
+    #[DataProvider('waysARequestEnds')]
     public function testALookupStillRunningWhenTheRequestEndsWithAnErrorIsStopped(string $end): void
     {
         if (DIRECTORY_SEPARATOR === '\\') {

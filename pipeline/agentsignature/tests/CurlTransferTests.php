@@ -313,8 +313,9 @@ class CurlTransferTests extends TestCase
     public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
     {
         // A refused connection raises a warning, which this probe expects and
-        // reads from $error instead. Windows tries a refused connection again
-        // for about 2 seconds before it fails, so the probe waits up to 5.
+        // reads from $error instead. On GitHub's Windows runner with PHP 8.3,
+        // PHP took 2,001 to 2,039 ms to report that [::1] refused, over 15
+        // tries, so the probe waits up to 5 seconds.
         set_error_handler(static fn (): bool => true, E_WARNING);
         try {
             $probe = stream_socket_client('tcp://[::1]:' . self::$port, $errno, $error, 5);
@@ -345,9 +346,10 @@ class CurlTransferTests extends TestCase
             }
         );
 
-        // The limit leaves room for Windows' slower refusal of ::1 and then
-        // the connection to 127.0.0.1.
-        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 8000));
+        // On that runner this whole test, the probe included, took at most
+        // 2,177 ms in 20 runs, so the fetch took less. The limit is more than
+        // twice that.
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
 
         $this->assertSame(200, $response->status);
         $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);

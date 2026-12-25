@@ -82,7 +82,7 @@ letter case, as a Pipeline configuration file gives them under
 | CacheSize | 1000 | The number of key directories held. |
 | CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
 | NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
-| WaitBudget | 350 | How long a request waits for a fetch before it reports Timeout. |
+| WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. |
 | FetchTimeout | 5000 | The time limit on a fetch, from when it started. A fetch left unfinished past it is started again. |
 | ClockSkew | 60000 | The tolerance on `created` and `expires`. |
 | MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
@@ -127,11 +127,12 @@ fails to read or write is left out, and the element's own cache answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 
-A request waits for a fetch for the wait budget. A fetch that has not
-finished then is left as it is, and the next request from that agent that
-uses the same element carries it on. So the first request from an agent can
-report Timeout, which is not a fault. A fetch runs only while a request
-waits on it, and the fetch timeout counts from when it started, so a fetch
+A request waits for its fetches for one wait budget in all, across every
+signature it checks, and an agent card gets only the time the key
+directories leave. A fetch that has not finished then is left as it is,
+and the next request from that agent that uses the same element carries it
+on. So the first request from an agent can report Timeout, which is not a
+fault. A fetch runs only while a request waits on it, and the fetch timeout counts from when it started, so a fetch
 left for longer than the fetch timeout is started again by the next request
 rather than counted as a failure. Where a directory older than the cache
 lifetime is refreshed, the request waits on the refresh for the wait
@@ -158,12 +159,19 @@ where PHP runs from the command line, and otherwise `php` in PHP's own bin
 folder, as under FPM the running binary is not the command-line one.
 
 Where `proc_open` is disabled, or no command-line binary is found, the
-client looks the name up on the request. PHP's lookup then runs to its end
-once it starts, so on such a host a slow DNS server can hold a request past
-the wait budget. Such a request reports Timeout where the lookup gave an
-address that passed, and Unverified with DirectoryUnavailable where it gave
-none, gave only addresses that are refused, or used up the fetch timeout. Setting `LookupPhpPath` to the command-line binary, with
-`proc_open` allowed, keeps the lookup off the request.
+client looks the name up on the request, and the request waits for the
+lookup to end. It reports Timeout where the lookup gave an address that
+passed, and Unverified with DirectoryUnavailable where it gave none, gave
+only addresses that are refused, or used up the fetch timeout. Setting
+`LookupPhpPath` to the command-line binary, with `proc_open` allowed, keeps
+the lookup off the request. A `LookupPhpPath` that is not a file PHP can
+run is refused when the element is built.
+
+A lookup process that cannot start, ends with an error, or prints no list
+of addresses fails the fetch with the reason "the name lookup process
+failed", and the request reports Unverified with DirectoryUnavailable. A
+process still running when PHP shuts down is stopped, including where the
+request ended with an error.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built

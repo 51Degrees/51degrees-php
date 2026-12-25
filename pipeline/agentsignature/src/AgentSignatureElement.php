@@ -379,7 +379,7 @@ class AgentSignatureElement extends FlowElement
         // bound. The first that verifies answers, and otherwise the first
         // tagged signature's outcome is reported.
         // The request waits for one wait budget in all, across every
-        // signature, directory and card, counted from here.
+        // signature, directory, and card, counted from here.
         $this->waitEnd = hrtime(true) + $this->waitBudgetMs * 1000000;
         $first = null;
         $checked = 0;
@@ -705,7 +705,9 @@ class AgentSignatureElement extends FlowElement
                 fn (string $reason): array => $this->registriesFailed($reason)
             );
         }
-        $finished = $this->waitEnd === null ? $this->cards->wait($this->waitBudgetMs) : $this->cards->waitUntil($this->waitEnd);
+        // The card gets only what is left of the request's wait budget,
+        // which process() sets before any signature is checked.
+        $finished = $this->cards->waitUntil($this->waitEnd ?? hrtime(true));
         if (!$finished) {
             return null;
         }

@@ -50,6 +50,12 @@ final class ChildLookup
     public const MAX_OUTPUT_BYTES = 65536;
 
     /**
+     * The error number stream_select gives where a signal interrupted it, as
+     * on Linux and macOS. The wait then goes on.
+     */
+    private const INTERRUPTED = 4;
+
+    /**
      * The lookups whose process may still be running, which are stopped
      * when PHP shuts down, as a request that ends with an error does not
      * run their destructors.
@@ -156,17 +162,23 @@ final class ChildLookup
             $read = [$this->output];
             $write = null;
             $except = null;
-            set_error_handler(static fn (): bool => true);
+            $error = '';
+            set_error_handler(static function (int $level, string $message) use (&$error): bool {
+                $error = $message;
+
+                return true;
+            });
             try {
                 $ready = stream_select($read, $write, $except, intdiv($left, 1000000000), intdiv($left % 1000000000, 1000));
             } finally {
                 restore_error_handler();
             }
             if ($ready === false) {
-                $this->fail();
-                break;
-            }
-            if ($ready > 0) {
+                if (!str_contains($error, '[' . self::INTERRUPTED . ']')) {
+                    $this->fail();
+                    break;
+                }
+            } elseif ($ready > 0) {
                 $chunk = fread($this->output, 8192);
                 if (is_string($chunk)) {
                     $this->read .= $chunk;
@@ -210,14 +222,16 @@ final class ChildLookup
 
     /**
      * Takes the addresses from the output of a process that has ended. Any
-     * other output, or an exit code other than 0, gives none.
+     * other output, or an exit code other than 0, gives none. The exit code
+     * is -1 where the system reaped the process first, as it does where the
+     * application ignores SIGCHLD, so the output alone decides then.
      */
     private function finish(): void
     {
         $exitCode = $this->close();
         $decoded = json_decode($this->read, true);
         $this->addresses = [];
-        if ($exitCode !== 0 || !is_array($decoded) || $decoded !== array_values($decoded)) {
+        if (($exitCode !== 0 && $exitCode !== -1) || !is_array($decoded) || $decoded !== array_values($decoded)) {
             $this->failed = true;
 
             return;

@@ -200,6 +200,54 @@ class ChildLookupTests extends TestCase
         $this->assertLessThan(1.0, $seconds, 'The read went on waiting on output it could not wait on.');
     }
 
+    public function testASignalWhileTheLookupIsReadDoesNotFailIt(): void
+    {
+        if (!function_exists('pcntl_signal') || !function_exists('posix_kill')) {
+            $this->markTestSkipped('This test sends a signal, which needs the pcntl and posix extensions.');
+        }
+        $signals = 0;
+        $before = pcntl_signal_get_handler(SIGUSR1);
+        // Not restarted, so the signal ends the wait in select.
+        pcntl_signal(SIGUSR1, static function () use (&$signals): void {
+            $signals++;
+        }, false);
+        try {
+            $lookup = new ChildLookup([
+                PHP_BINARY,
+                '-r',
+                'usleep(100000); posix_kill(posix_getppid(), SIGUSR1); usleep(100000); echo json_encode(["127.0.0.1"]);',
+                '--',
+                'localhost',
+            ]);
+            $addresses = self::finish($lookup);
+            pcntl_signal_dispatch();
+        } finally {
+            pcntl_signal(SIGUSR1, $before);
+        }
+
+        $this->assertSame(1, $signals, 'The signal did not arrive.');
+        $this->assertSame(['127.0.0.1'], $addresses);
+        $this->assertFalse($lookup->failed());
+    }
+
+    public function testALookupWhoseProcessTheSystemReapsGivesItsAddresses(): void
+    {
+        if (!function_exists('pcntl_signal')) {
+            $this->markTestSkipped('This test ignores SIGCHLD, which needs the pcntl extension.');
+        }
+        $before = pcntl_signal_get_handler(SIGCHLD);
+        pcntl_signal(SIGCHLD, SIG_IGN);
+        try {
+            $lookup = new ChildLookup([PHP_BINARY, '-r', 'echo json_encode(["127.0.0.1"]);', '--', 'localhost']);
+            $addresses = self::finish($lookup);
+        } finally {
+            pcntl_signal(SIGCHLD, $before);
+        }
+
+        $this->assertSame(['127.0.0.1'], $addresses);
+        $this->assertFalse($lookup->failed());
+    }
+
     public function testAFetchWhoseLookupProcessFailsSaysSo(): void
     {
         $client = new CurlHttpClient(null, null, null, [PHP_BINARY, '-r', 'exit(1);', '--'], true);

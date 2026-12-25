@@ -9,17 +9,8 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'submodules.ps1')
 
     # Git clones a submodule from a folder only when it is told it may.
-    $names = 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'
-    $saved = @{}
-    foreach ($name in $names) {
-        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
-    }
-    $env:GIT_CONFIG_COUNT = '1'
-    $env:GIT_CONFIG_KEY_0 = 'protocol.file.allow'
-    $env:GIT_CONFIG_VALUE_0 = 'always'
-
     function Invoke-Git([string]$Directory) {
-        git -C $Directory -c user.name=test -c user.email=test@example.com @args
+        git -C $Directory -c user.name=test -c user.email=test@example.com -c protocol.file.allow=always @args
         if ($LASTEXITCODE -ne 0) { throw "git $args failed in $Directory" }
     }
 
@@ -59,12 +50,6 @@ BeforeAll {
 
     function Get-SubmoduleCommit([string]$Repo) {
         git -C (Join-Path $Repo 'scripts') rev-parse HEAD
-    }
-}
-
-AfterAll {
-    foreach ($name in $saved.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $saved[$name])
     }
 }
 

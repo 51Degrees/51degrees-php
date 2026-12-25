@@ -217,7 +217,7 @@ final class ChildLookup
         $exitCode = $this->close();
         $decoded = json_decode($this->read, true);
         $this->addresses = [];
-        if ($exitCode !== 0 || !is_array($decoded) || !array_is_list($decoded)) {
+        if ($exitCode !== 0 || !is_array($decoded) || $decoded !== array_values($decoded)) {
             $this->failed = true;
 
             return;

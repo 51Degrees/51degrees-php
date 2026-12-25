@@ -100,6 +100,7 @@ class ChildLookupTests extends TestCase
         return [
             'not JSON' => ['echo "127.0.0.1";'],
             'a JSON object' => ['echo json_encode(["a" => "127.0.0.1"]);'],
+            'an object with number keys out of order' => ['echo json_encode([1 => "127.0.0.1", 0 => "::1"]);'],
             'numbers' => ['echo json_encode([127, 1]);'],
             'a list then an error' => ['echo json_encode(["127.0.0.1"]); exit(1);'],
         ];

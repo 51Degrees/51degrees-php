@@ -153,6 +153,20 @@ class ElementTests extends TestCase
         }
     }
 
+    public function testOnlySpacesAndTabsAreTakenOffAHeaderAndTheScheme(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        $headers = Harness::signed(['extra' => [['"@scheme"', 'https'], ['"host"', 'site.example']]]);
+        $results = [];
+        foreach ([" \t", "\x0b", "\0"] as $around) {
+            $protocol = Harness::process($pipeline, $headers, ['header.protocol' => $around . 'https' . $around]);
+            $host = Harness::process($pipeline, $headers, ['header.host' => $around . 'site.example' . $around]);
+            $results[] = [Harness::reason($protocol), Harness::reason($host)];
+        }
+
+        $this->assertSame([['Verified', 'Verified'], ['SignatureMismatch', 'SignatureMismatch'], ['SignatureMismatch', 'SignatureMismatch']], $results);
+    }
+
     public function testAMaximumLifetimeMakesALongSignatureExpired(): void
     {
         $flowData = self::processed(Harness::signed(), ['MaxLifetime' => 1000]);

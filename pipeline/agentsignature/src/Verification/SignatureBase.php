@@ -38,6 +38,14 @@ final class SignatureBase
 {
     public const SIGNATURE_PARAMS = '@signature-params';
 
+    /**
+     * What is taken off the ends of a header value, which RFC 9110 section
+     * 5.6.3 has as spaces and tabs only.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9110#section-5.6.3
+     */
+    public const WHITESPACE = " \t";
+
     /** A base was built. */
     public const BUILT = 0;
 

@@ -616,14 +616,14 @@ class AgentSignatureElement extends FlowElement
             }
         }
 
-        return trim($header);
+        return trim($header, SignatureBase::WHITESPACE);
     }
 
     private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
     {
         $host = self::evidence($flowData, $prefix . Constants::HOST);
         $protocol = self::evidence($flowData, $prefix . Constants::PROTOCOL);
-        $scheme = $protocol === null ? null : strtolower(trim($protocol));
+        $scheme = $protocol === null ? null : strtolower(trim($protocol, SignatureBase::WHITESPACE));
         $line = $prefix === 'header.' ? 'server.' : $prefix;
         switch ($name) {
             case '@authority':

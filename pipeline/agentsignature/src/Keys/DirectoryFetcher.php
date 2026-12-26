@@ -319,7 +319,7 @@ final class DirectoryFetcher
             }
             $value = $response->header($name);
 
-            return $value === null ? null : trim($value);
+            return $value === null ? null : trim($value, SignatureBase::WHITESPACE);
         };
         $base = null;
         if (SignatureBase::build($candidate->coveredComponents, $candidate->signatureParams, $resolve, $base) !== SignatureBase::BUILT) {

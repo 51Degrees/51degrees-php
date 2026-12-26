@@ -1613,7 +1613,7 @@ class DirectoryTests extends TestCase
      * @dataProvider heldAfterACard
      */
     #[DataProvider('heldAfterACard')]
-    public function testTheCardsReadBeforeTheTimeRunsOutAreKept(string $held): void
+    public function testTheCardsReadBeforeTheTimeRunsOutAreKept(string $held, string $cardReason, string $registryReason): void
     {
         $cardUrl = 'https://listed.example/card';
         $second = 'https://second.example/list';
@@ -1630,7 +1630,8 @@ class DirectoryTests extends TestCase
 
         // The first request reads the registries, and the second uses what
         // the element kept of them.
-        $pipeline = self::pipeline($element);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
         foreach (['first', 'second'] as $request) {
             $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
             $this->assertSame('Verified', $data->get('AgentSignature')->value);
@@ -1639,16 +1640,22 @@ class DirectoryTests extends TestCase
         }
         $this->assertContains($held, $client->started);
         $this->assertCount(1, array_keys($client->started, self::REGISTRY, true));
+        // The warnings say what was left out beside the card that was kept.
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(3, $warnings);
+        $this->assertStringContainsString("The agent card at 'https://held.example/card' could not be read because " . $cardReason . '.', $warnings[0]);
+        $this->assertSame("1 of the 2 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        $this->assertStringContainsString("The agent card registry at '" . $second . "' could not be read because " . $registryReason . '.', $warnings[2]);
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string, string}>
      */
     public static function heldAfterACard(): array
     {
         return [
-            'on the registry after it' => ['https://second.example/list'],
-            'on the card after it' => ['https://held.example/card'],
+            'on the registry after it' => ['https://second.example/list', 'the response status was 404', 'the fetch took longer than 1000ms'],
+            'on the card after it' => ['https://held.example/card', 'the fetch took longer than 1000ms', 'the fetch timeout ran out before it was read'],
         ];
     }
 

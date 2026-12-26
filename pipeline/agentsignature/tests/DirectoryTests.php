@@ -29,6 +29,7 @@ use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
@@ -752,6 +753,129 @@ class DirectoryTests extends TestCase
             $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
 
             $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $origin);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: ?string}>
+     */
+    public static function hosts(): array
+    {
+        return [
+            'a name' => ['a.b', 'a.b'],
+            'a dot at the end' => ['a.', 'a.'],
+            'an underscore inside and last' => ['a_b.c_', 'a_b.c_'],
+            'a hyphen inside and last' => ['a-b.c-', 'a-b.c-'],
+            'an encoded name' => ['xn--a', 'xn--a'],
+            'more digits than an address holds' => ['1.2.3.256', '1.2.3.256'],
+            'labels of 63 characters, and a long name' => [
+                str_repeat(str_repeat('a', 63) . '.', 5) . 'b',
+                str_repeat(str_repeat('a', 63) . '.', 5) . 'b',
+            ],
+            'an IPv6 address' => ['[2001:db8::1]', '[2001:db8::1]'],
+            'an IPv6 address holding an IPv4 one' => ['[::ffff:1.2.3.4]', '[::ffff:1.2.3.4]'],
+            'an empty port' => ['a:', 'a'],
+            'the default port with zeros before it' => ['a:0000443', 'a'],
+            'the highest port' => ['a:65535', 'a:65535'],
+            'a port over the highest' => ['a:65536', null],
+            'a port that is not a number' => ['a:1a', null],
+            'a signed port' => ['a:+1', null],
+            'a label of 64 characters' => [str_repeat('a', 64) . '.test', null],
+            'a later label of 64 characters' => ['a.' . str_repeat('a', 64), null],
+            'a hyphen first' => ['-a.parity.test', null],
+            'a hyphen first in a later label' => ['a.-b', null],
+            'an underscore first' => ['_a', null],
+            'an underscore first in a later label' => ['a._b', null],
+            'only a dot' => ['.', null],
+            'an empty label' => ['a..b', null],
+            'an empty label first' => ['.a', null],
+            'an empty label last' => ['a..', null],
+            'an asterisk' => ['*', null],
+            'an encoded letter' => ['a%67ent', null],
+            'a percent sign alone' => ['a%t', null],
+            'a plus sign' => ['a+b', null],
+            'a tilde' => ['a~b', null],
+            'an equals sign' => ['a=b', null],
+            'a less than sign' => ['a<b', null],
+            'a vertical bar' => ['a|b', null],
+            'a caret' => ['a^b', null],
+            'a brace' => ['a{b', null],
+            'a space' => ['a b', null],
+            'a backslash' => ['a\\\\', null],
+            'a backslash before a user part' => ['a\\\\@b', null],
+            'a bracket never closed' => ['[::1', null],
+            'a bracket never opened' => ['::1]', null],
+            'text after a bracket' => ['[::1]a', null],
+            'a zone' => ['[fe80::1%25eth0]', null],
+            'an IPv4 address in brackets' => ['[1.2.3.4]', null],
+            'a later address form' => ['[v1.a]', null],
+            'no host' => ['', null],
+        ];
+    }
+
+    /**
+     * @dataProvider hosts
+     * @param null|string $origin what follows https:// in the address the
+     *   keys are fetched from, or null where the member is not read
+     */
+    #[DataProvider('hosts')]
+    public function testTheHostOfASignatureAgentIsANameOrAnIpv6Address(string $host, ?string $origin): void
+    {
+        foreach (['', ';type=jwks_uri', ';type=cimd'] as $type) {
+            $entries = SignatureAgentEntry::parse('agent1="https://' . $host . '"' . $type, true);
+
+            $this->assertSame($origin === null, $entries === null, $type);
+            if ($entries !== null && $type === '') {
+                $this->assertSame('https://' . $origin . '/.well-known/http-message-signatures-directory', $entries[0]->keyUrl);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function pathsAndQueries(): array
+    {
+        return [
+            'every mark a path holds' => ["/a-._~!$&'()*+,;=:@/%7C//", true],
+            'every mark a query holds' => ["/?a-._~!$&'()*+,;=:@/?%7c", true],
+            'a fragment' => ['/a?b#c/?d', true],
+            'a query with no path' => ['?a', true],
+            'a long path' => ['/' . str_repeat('a%20/', 20000), true],
+            'a vertical bar in the path' => ['/a|b', false],
+            'a percent sign at the end' => ['/%', false],
+            'a percent sign before other letters' => ['/a?b=%zz', false],
+            'a backslash in the path' => ['/a\\\\b', false],
+            'a quote in the query' => ['/?a=\\"b', false],
+            'a bracket in the path' => ['/[a]', false],
+            'a second number sign' => ['/#a#b', false],
+            'a space' => ['/a b', false],
+        ];
+    }
+
+    /**
+     * @dataProvider pathsAndQueries
+     */
+    #[DataProvider('pathsAndQueries')]
+    public function testAKeyOrCardAddressHoldsOnlyWhatAnAddressMay(string $rest, bool $read): void
+    {
+        foreach (['jwks_uri', 'cimd'] as $type) {
+            $entries = SignatureAgentEntry::parse('agent1="https://keys.example' . $rest . '";type=' . $type, true);
+
+            $this->assertSame($read, $entries !== null, $type);
+        }
+    }
+
+    public function testAnAddressThatIsNotOneMakesTheRequestMalformedAndFetchesNothing(): void
+    {
+        foreach (['https://a..b' => '', 'https://[fe80::1%25eth0]' => '', 'https://keys.example/a|b' => ';type=jwks_uri'] as $address => $type) {
+            $client = Harness::answering();
+            $headers = Harness::signed(['signatureAgent' => $address, 'agentParameters' => $type]);
+
+            $flowData = Harness::process(self::pipeline($this->element($client)), $headers);
+
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $address);
+            $this->assertSame([], $client->started);
         }
     }
 

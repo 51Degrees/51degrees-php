@@ -35,6 +35,27 @@ namespace fiftyone\pipeline\agentsignature\Keys;
  */
 final class AddressCheck
 {
+    /** The characters RFC 3986 section 2 allows in any part of an address, and a percent-encoded byte. */
+    private const CHARACTERS = '[A-Za-z0-9._\~!$&\'()*+,;=:-]++|%[0-9A-Fa-f]{2}';
+
+    /** A label of a name: a letter or a digit, then up to 62 of those, hyphens and underscores. */
+    private const LABEL = '[A-Za-z0-9][A-Za-z0-9_-]{0,62}+';
+
+    /**
+     * An absolute address with a host, as RFC 3986 appendix A writes one,
+     * where the host is an address in square brackets or a name made of
+     * LABEL, with one dot between labels and an optional one at the end.
+     */
+    private const ADDRESS = '~^(?<scheme>[A-Za-z][A-Za-z0-9+.-]*+)://' .
+        '(?:(?<user>(?:' . self::CHARACTERS . ')*+)@)?' .
+        '(?<host>\[[0-9A-Fa-f:.]++\]|' . self::LABEL . '(?:\.' . self::LABEL . ')*+\.?+)' .
+        '(?::(?<port>[0-9]*+))?' .
+        '(?<path>(?:/(?:' . self::CHARACTERS . '|@)*+)*+)' .
+        '(?:\?(?<query>(?:' . self::CHARACTERS . '|[@/?])*+))?' .
+        '(?:\#(?<fragment>(?:' . self::CHARACTERS . '|[@/?])*+))?$~D';
+
+    private const MAX_PORT = 65535;
+
     /**
      * The scheme of an absolute address in lower case, or null where the
      * text is not one.
@@ -49,19 +70,36 @@ final class AddressCheck
     }
 
     /**
-     * The parts of an absolute address with a host, or null.
+     * The parts of an absolute address with a host, under the names
+     * parse_url gives them, or null where the text is not one. It is read
+     * here because parse_url takes characters no address holds. An empty
+     * port is read as none.
      *
      * @return null|array<string, int|string>
      */
     public static function parse(string $address): ?array
     {
-        if (preg_match('~[\x00-\x20\x7f]~', $address) === 1) {
+        if (preg_match(self::ADDRESS, $address, $match, PREG_UNMATCHED_AS_NULL) !== 1) {
             return null;
         }
-        $parts = parse_url($address);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) ||
-            $parts['host'] === '') {
+        $parts = [];
+        foreach (['scheme', 'user', 'host', 'path', 'query', 'fragment'] as $name) {
+            if (isset($match[$name])) {
+                $parts[$name] = $match[$name];
+            }
+        }
+        $host = (string) $match['host'];
+        if ($host[0] === '[' &&
+            filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
             return null;
+        }
+        $port = $match['port'] ?? '';
+        if ($port !== '') {
+            $digits = ltrim($port, '0');
+            if (strlen($digits) > 5 || (int) $digits > self::MAX_PORT) {
+                return null;
+            }
+            $parts['port'] = (int) $digits;
         }
 
         return $parts;
@@ -96,8 +134,7 @@ final class AddressCheck
         $parts = self::parse($address);
         if ($parts === null ||
             strtolower((string) $parts['scheme']) !== 'https' ||
-            array_key_exists('user', $parts) ||
-            array_key_exists('pass', $parts)) {
+            array_key_exists('user', $parts)) {
             return false;
         }
         $host = trim((string) $parts['host'], '[]');
@@ -110,15 +147,11 @@ final class AddressCheck
 
     /**
      * Whether a host that is not an IP address in its usual form is refused:
-     * one whose last label is all digits or starts 0x, or that holds a
-     * percent sign or a byte outside ASCII. A host name is ASCII and does
-     * not end in a label of digits.
+     * one whose last label is all digits or starts 0x. A host name does not
+     * end in a label of digits.
      */
     private static function isOtherAddressForm(string $host): bool
     {
-        if (strpos($host, '%') !== false || preg_match('~[\x80-\xff]~', $host) === 1) {
-            return true;
-        }
         $labels = explode('.', rtrim($host, '.'));
         $last = strtolower((string) end($labels));
 

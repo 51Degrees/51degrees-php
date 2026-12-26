@@ -135,8 +135,7 @@ final class SignatureAgentEntry
             if (($path !== '' && $path !== '/') ||
                 array_key_exists('query', $parts) ||
                 array_key_exists('fragment', $parts) ||
-                array_key_exists('user', $parts) ||
-                array_key_exists('pass', $parts)) {
+                array_key_exists('user', $parts)) {
                 return null;
             }
             $keyUrl = AddressCheck::origin($parts) . Constants::DIRECTORY_PATH;

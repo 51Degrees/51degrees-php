@@ -277,8 +277,8 @@ class SignedRequestEvidenceTests extends TestCase
     }
 
     /**
-     * A target in absolute form that names no host gives the request none,
-     * whatever the Host header says.
+     * An http or https target in absolute form that names no host gives the
+     * request none, whatever the Host header says.
      */
     public function testNoHostWhereAnAbsoluteTargetNamesNone(): void
     {
@@ -290,6 +290,7 @@ class SignedRequestEvidenceTests extends TestCase
             'http://:8080/a',
             'http:///a',
             'http://?a@b',
+            'HTTPS://user@/a',
         ] as $target) {
             $flowData = self::flowData([
                 'REQUEST_METHOD' => 'GET',
@@ -301,6 +302,25 @@ class SignedRequestEvidenceTests extends TestCase
             $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
             $this->assertInstanceOf(HttpRequest::class, $request);
             $this->assertArrayNotHasKey('host', $request->getHeaders(), $target);
+        }
+    }
+
+    /**
+     * A target of another scheme that names no host leaves the Host header.
+     */
+    public function testTheHostHeaderStaysWhereATargetOfAnotherSchemeNamesNone(): void
+    {
+        foreach (['file:///a', 'file://user@/a'] as $target) {
+            $flowData = self::flowData([
+                'REQUEST_METHOD' => 'GET',
+                'REQUEST_URI' => $target,
+                'HTTP_HOST' => 'other.example',
+            ]);
+
+            $this->assertSame('other.example', $flowData->evidence->get('header.host'), $target);
+            $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
+            $this->assertInstanceOf(HttpRequest::class, $request);
+            $this->assertSame('other.example', $request->getHeaders()['host'] ?? null, $target);
         }
     }
 }

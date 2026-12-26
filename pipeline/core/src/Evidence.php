@@ -312,18 +312,24 @@ class Evidence
     /**
      * The host and any port of a request target in absolute form, as sent
      * and without any user information, which ends at the last @. It is
-     * empty where the target names no host, and null for any other target.
+     * empty where an http or https target names no host, which RFC 9110
+     * section 4.2.1 does not allow. It is null where a target of another
+     * scheme names none, and for any other target.
      */
     private static function authorityOf(string $target): ?string
     {
-        if (preg_match('~^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]*)~', $target, $match) !== 1) {
+        if (preg_match('~^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)~', $target, $match) !== 1) {
             return null;
         }
-        $userEnd = strrpos($match[1], '@');
-        $authority = $userEnd === false ? $match[1] : substr($match[1], $userEnd + 1);
+        $userEnd = strrpos($match[2], '@');
+        $authority = $userEnd === false ? $match[2] : substr($match[2], $userEnd + 1);
 
         // A port alone names no host.
-        return strncmp($authority, ':', 1) === 0 ? '' : $authority;
+        if ($authority !== '' && $authority[0] !== ':') {
+            return $authority;
+        }
+
+        return in_array(strtolower($match[1]), ['http', 'https'], true) ? '' : null;
     }
 
     /**

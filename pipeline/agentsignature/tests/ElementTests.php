@@ -169,6 +169,28 @@ class ElementTests extends TestCase
     }
 
     /**
+     * A target in absolute form that names no host leaves the authority and
+     * the target URI out of the request, whatever the Host header says.
+     */
+    public function testAnAbsoluteTargetWithNoHostHasNoAuthority(): void
+    {
+        $pipeline = Harness::pipeline([Harness::element(Harness::answering())]);
+        foreach (['http:///a?b=1', 'http://user@/a?b=1'] as $target) {
+            foreach (['"@authority"' => 'other.example', '"@target-uri"' => 'http://other.example/a?b=1'] as $component => $value) {
+                $server = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => $target, 'HTTP_HOST' => 'other.example'];
+                foreach (Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]) as $name => $header) {
+                    $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $header;
+                }
+                $flowData = $pipeline->createFlowData();
+                $flowData->evidence->setFromWebRequest($server, [], []);
+                $flowData->process();
+
+                $this->assertSame(['Unverified', 'ComponentUnavailable'], [Harness::status($flowData), Harness::reason($flowData)], $target . ' with ' . $component);
+            }
+        }
+    }
+
+    /**
      * The base is ASCII, so a value that is not ASCII cannot be rebuilt,
      * whatever text was signed.
      */

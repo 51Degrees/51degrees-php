@@ -730,10 +730,11 @@ class AgentSignatureElement extends FlowElement
 
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
-        if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
-            $this->rememberOnce($this->sharedSecretKeysLogged, $this->sharedSecretKeysSince, (string) $keyId)) {
-            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
+        if ($algorithm !== Constants::ALGORITHM_HMAC_SHA256) {
+            return;
         }
+        $first = $this->rememberOnce($this->sharedSecretKeysLogged, $this->sharedSecretKeysSince, (string) $keyId);
+        $this->log($first ? 'warning' : 'debug', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
     }
 
     private function logPending(string $keyUrl): void

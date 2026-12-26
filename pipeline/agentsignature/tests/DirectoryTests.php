@@ -1007,6 +1007,42 @@ class DirectoryTests extends TestCase
         $this->assertSame(['debug', 'debug', 'warning', 'warning', 'debug'], $levels);
     }
 
+    /**
+     * A key id already warned of, and a new one once 1,000 were, is logged
+     * at debug level.
+     */
+    public function testASharedSecretNotWarnedOfIsLoggedAtDebugLevel(): void
+    {
+        $logger = self::keepingLogger();
+        $client = new FakeHttpClient();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+        $counts = function (int $agent) use ($logger, $client, $pipeline): array {
+            $url = 'https://agent' . $agent . '.example/keys';
+            $client->addDirectory($url, '{"keys":[{"kty":"oct","kid":"key' . $agent . '"}]}', 'application/json');
+            $flowData = Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => $url,
+                'agentParameters' => ';type=jwks_uri',
+                'keyId' => 'key' . $agent,
+                'algorithm' => 'hmac-sha256',
+            ]));
+            $this->assertSame('UnsupportedAlgorithm', Harness::reason($flowData));
+            $result = [];
+            foreach (['warning', 'debug'] as $level) {
+                $result[] = count(array_filter($logger->messages[$level] ?? [], static fn (string $m): bool => strpos($m, 'shared secret algorithm') !== false));
+            }
+
+            return $result;
+        };
+
+        $this->assertSame([1, 0], $counts(0));
+        $this->assertSame([1, 1], $counts(0));
+        for ($i = 1; $i < 1000; ++$i) {
+            $last = $counts($i);
+        }
+        $this->assertSame([1000, 1], $last);
+        $this->assertSame([1000, 2], $counts(1000));
+    }
+
     public function testAKeyIdOfASharedSecretIsForgottenAfterAnHour(): void
     {
         $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');

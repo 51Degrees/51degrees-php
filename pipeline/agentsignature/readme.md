@@ -83,7 +83,7 @@ letter case, as a Pipeline configuration file gives them under
 | CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
 | NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
 | WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. |
-| FetchTimeout | 5000 | The time limit on a fetch, from when it started. A fetch left unfinished past it is started again. |
+| FetchTimeout | 5000 | The time limit on each fetch. For an agent's keys it counts from when the fetch started, and a fetch left unfinished past it is started again. For a registry or one of its cards it counts only the time requests wait on it. |
 | ClockSkew | 60000 | The tolerance on `created` and `expires`. |
 | MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
 | Registry | none | The address of a registry of agent cards, or a list of them. |
@@ -92,7 +92,7 @@ letter case, as a Pipeline configuration file gives them under
 | TrustForwardedEvidence | false | Whether a signature forwarded under the `query.` prefix is checked. Turn it on only in a service that receives forwarded Evidence and that no browser can reach. |
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
-| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
+| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. The time limit it is given counts only the time the element waits on a request. |
 | Clock | the system clock | A callable giving the time in seconds, in code only. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
@@ -165,11 +165,11 @@ signature it checks, and an agent card gets only the time the key
 directories leave. A fetch that has not finished then is left as it is,
 and the next request from that agent that uses the same element carries it
 on. So the first request from an agent can report Timeout, which is not a
-fault. A fetch runs only while a request waits on it, and the fetch
-timeout counts from when it started, so a fetch left for longer than the
-fetch timeout is started again by the next request
-rather than counted as a failure. Where a directory older than the cache
-lifetime is refreshed, the request waits on the refresh for the wait
+fault. A fetch runs only while a request waits on it. For an agent's keys
+the fetch timeout counts from when the fetch started, so one left for longer
+than that is started again by the next request rather than counted as a
+failure. The registries are read as described below. Where a directory older
+than the cache lifetime is refreshed, the request waits on the refresh for the wait
 budget. Where the refresh has not finished by then, or has failed, the
 directory last fetched answers while it is less than twice the cache
 lifetime old. An element holds at most 20 fetches unfinished, each with its
@@ -212,17 +212,16 @@ PHP also does where the request ended with an error.
 The registries are read once for the life of the element. A registry or card
 that counts as failed is not fetched again until the element is built again,
 and only the card properties are affected. A request whose card has been read
-gets it at once, without waiting for the rest of the read. Where one request
-leaves the read unfinished, and it has passed the fetch timeout by the next
-request that waits for a card, that request goes on with it from the registry
-or card it stopped on, which is fetched once more. If that is left past the
-fetch timeout as well, it counts as failed, with its warning, and the read
-goes on with the next one. So where a registry or card takes longer than the
-wait budget, and the requests that wait for a card are further apart than the
-fetch timeout, that registry or card is not read. To avoid that, raise
-`WaitBudget` above the time the slowest of them takes to read, and keep
-`FetchTimeout` above the time they take in all, as a read that passes it while
-a request waits ends there, with a warning for what was not read.
+gets it at once, without waiting for the rest of the read. A read that one
+request leaves unfinished is carried on by the next request that waits for a
+card, however much later, from the fetch it stopped on.
+
+Each registry and each card is a fetch of its own, with a fetch timeout of its
+own. Only the time that requests have waited on it counts, added up over those
+requests. One that uses up its fetch timeout, answers with an error, or loses
+its connection between two requests counts as failed, with its warning, and the
+read goes on with the next one. None is fetched twice. A request whose key
+directories used all of its wait budget leaves the read as it is.
 
 ## Human Confidence on a data file without IsCrawler
 

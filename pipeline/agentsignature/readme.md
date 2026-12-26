@@ -54,6 +54,11 @@ echo $flowData->get('device')->get('IsCrawler')->value ? 'crawler' : 'not a craw
 Where the Pipeline has no device detection, the element writes nothing
 there, adds no error, and still gives its own properties.
 
+Where the request target is in absolute form, such as
+`http://example.com/page`, a signature covers the target's authority rather
+than the `Host` header, so a web server that leaves the authority out of
+`REQUEST_URI`, as NGINX does with PHP-FPM, must pass it as `HTTP_HOST`.
+
 ## Properties
 
 | Name | Description |

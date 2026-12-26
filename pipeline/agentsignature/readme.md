@@ -145,8 +145,10 @@ document choose one. A failure has a warning where its place is empty, and
 then fills it for 60 minutes. Two addresses can share a place, and while it is
 filled a failure of either is logged at debug level only. PSR-16 has no way to
 fill a place and check it in one step, so requests that find the same place
-empty at the same moment each write a warning. A cache that fails leaves each
-element its own limit.
+empty at the same moment each write a warning. PHP processes that share a
+cache therefore share the limit only as closely as the cache allows, and
+together they can write more than 1,000 warnings in an hour. A cache that fails
+leaves each element its own limit.
 
 The warnings of a Timeout and of a shared secret algorithm have the same limit
 for each element, with a supplied cache and without one.

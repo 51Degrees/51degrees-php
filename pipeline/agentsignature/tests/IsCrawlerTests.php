@@ -356,7 +356,8 @@ class IsCrawlerTests extends TestCase
     }
 
     /**
-     * Each Property's value, or its message where it has none.
+     * Each Property's value, with a date as text, or its message where it has
+     * none.
      *
      * @return array<string, mixed>
      */
@@ -366,7 +367,11 @@ class IsCrawlerTests extends TestCase
         $values = [];
         foreach ($flowData->pipeline->getElement('agent-signature')->getProperties() as $property) {
             $value = $data->get($property['name']);
-            $values[$property['name']] = $value->hasValue ? [$value->value] : $value->noValueMessage;
+            $given = $value->hasValue ? $value->value : null;
+            if ($given instanceof \DateTimeInterface) {
+                $given = $given->format(DATE_ATOM);
+            }
+            $values[$property['name']] = $value->hasValue ? [$given] : $value->noValueMessage;
         }
 
         return $values;

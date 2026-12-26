@@ -130,8 +130,8 @@ application that supplies no cache installs nothing more.
 A key directory or agent card that is fetched and cannot be read has one
 warning in the log for each address and kind of document, for up to 1,000 of
 them, and is logged at debug level after that. The kinds are a directory, the
-keys at a `jwks_uri`, and an agent card. An address the element does not fetch
-is logged at debug level only. The addresses are forgotten 60 minutes after
+keys at a `jwks_uri`, and an agent card. An address the element does not fetch,
+or has no time left to fetch, is logged at debug level only. The addresses are forgotten 60 minutes after
 the first of them, so the limit is for each hour, and an address that still
 fails then has a warning again. With an HTTP client of your own, a host name
 that resolves to an address that may not be fetched counts as a failed fetch,

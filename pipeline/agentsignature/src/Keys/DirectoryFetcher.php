@@ -401,7 +401,8 @@ final class DirectoryFetcher
      * Logs that the keys could not be had and gives the entry that says so.
      *
      * @param bool $tried whether a fetch was tried, which it is not where
-     *   the element refuses the address or the keys came in the header
+     *   the element refuses the address, the keys came in the header or no
+     *   time was left for it
      */
     public function failed(string $url, string $type, string $reason, bool $tried = true): DirectoryEntry
     {

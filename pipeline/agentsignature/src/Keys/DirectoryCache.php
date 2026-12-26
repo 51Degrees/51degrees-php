@@ -202,10 +202,11 @@ final class DirectoryCache
                 $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
                     // A card's keys have an address and type of their own.
-                    fn (string $reason, ?FetchRequest $request) => $this->fetcher->failed(
+                    fn (string $reason, ?FetchRequest $request, bool $tried) => $this->fetcher->failed(
                         $request->url ?? $url,
                         $request->type ?? $type,
-                        Messages::loggable($reason)
+                        Messages::loggable($reason),
+                        $tried
                     )
                 );
                 if (!$fetch->isFinished()) {

@@ -58,13 +58,14 @@ final class PendingFetch
     private bool $finished = false;
     /** @var mixed */
     private $result = null;
-    /** @var callable(string, ?FetchRequest): mixed gives the result of a fetch that failed */
+    /** @var callable(string, ?FetchRequest, bool): mixed gives the result of a fetch that failed */
     private $onFailure;
 
     /**
-     * @param callable(string, ?FetchRequest): mixed $onFailure gives the
-     *   result of a fetch that threw or ran out of time, from the reason and
-     *   the request it was on, or null where it had made none
+     * @param callable(string, ?FetchRequest, bool): mixed $onFailure gives
+     *   the result of a fetch that threw or ran out of time, from the reason,
+     *   the request it was on, or null where it had made none, and whether
+     *   that request was tried
      */
     public function __construct(
         \Generator $fetch,
@@ -154,7 +155,7 @@ final class PendingFetch
             }
             if ($response === null) {
                 if (hrtime(true) >= $this->deadline) {
-                    $this->fail(sprintf('the fetch took longer than %dms', $this->timeoutMs));
+                    $this->fail($this->tooLong());
 
                     break;
                 }
@@ -191,7 +192,13 @@ final class PendingFetch
                 return;
             }
             $this->request = $request;
-            $remaining = intdiv(max(1, $this->deadline - hrtime(true)), 1000000);
+            $left = $this->deadline - hrtime(true);
+            if ($left <= 0) {
+                $this->fail($this->tooLong(), false);
+
+                return;
+            }
+            $remaining = intdiv($left, 1000000);
             $this->transfer = $this->client->start(
                 $request->url,
                 ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
@@ -203,10 +210,22 @@ final class PendingFetch
         }
     }
 
-    private function fail(string $reason): void
+    private function tooLong(): string
+    {
+        return sprintf('the fetch took longer than %dms', $this->timeoutMs);
+    }
+
+    /**
+     * Ends the fetch without a response. It is finished before the reason is
+     * given on, so a logger that throws then leaves nothing unfinished.
+     *
+     * @param bool $tried whether the request the fetch was on was tried,
+     *   which it is not where no time was left for it
+     */
+    private function fail(string $reason, bool $tried = true): void
     {
         $this->finished = true;
         $this->transfer = null;
-        $this->result = ($this->onFailure)($reason, $this->request);
+        $this->result = ($this->onFailure)($reason, $this->request, $tried);
     }
 }

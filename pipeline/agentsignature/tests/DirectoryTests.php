@@ -1335,6 +1335,34 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * A fetch is not tried where its time is up before its request is sent,
+     * so it is logged at debug level and the address keeps its warning.
+     */
+    public function testAFetchWithNoTimeLeftWritesNoWarning(): void
+    {
+        $cardUrl = 'https://agent.example/card';
+        $keysUrl = 'https://agent.example/keys';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
+        // The first has no time at all, and the second uses it all to start
+        // the request for the card.
+        foreach ([[0, 0, $cardUrl, []], [150, 100, $keysUrl, [$cardUrl]]] as [$startMs, $timeout, $url, $started]) {
+            $logger = self::keepingLogger();
+            $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
+            $client->startMs = $startMs;
+            $element = $this->element($client, ['WaitBudget' => 1000, 'FetchTimeout' => $timeout]);
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $cardUrl, 'agentParameters' => ';type=cimd']));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame([], $logger->messages['warning'] ?? []);
+            $this->assertCount(1, $logger->messages['debug'] ?? []);
+            $this->assertStringContainsString("'" . $url . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages['debug'][0]);
+            $this->assertSame($started, $client->started);
+        }
+    }
+
     public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
     {
         foreach (['', ';type=cimd'] as $type) {

@@ -153,7 +153,8 @@ final class Constants
 
     // How long the addresses and the key ids warned of are kept, from the
     // first of each kind of warning. They are then forgotten, so each can
-    // have a warning again.
+    // have a warning again. An element measures it with hrtime, which setting
+    // the system clock does not change.
     public const WARNED_RESET_MINUTES = 60;
 
     // A key time above this is in milliseconds, not seconds.

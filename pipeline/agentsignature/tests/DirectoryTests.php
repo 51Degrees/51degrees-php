@@ -32,6 +32,7 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+use fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
@@ -41,6 +42,8 @@ use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/classes/ElapsedTime.php';
 
 /**
  * Fetching, checking and caching key directories.
@@ -993,10 +996,10 @@ class DirectoryTests extends TestCase
         $this->assertSame(['warning' => 1000], array_count_values($levels));
 
         $levels = [];
-        $this->now += 60 * 60 - 1;
+        $this->pass(60 * 60 - 1);
         $fail('https://agent0.example');
         $fail('https://new.example');
-        $this->now += 1;
+        $this->pass(1);
         $fail('https://agent0.example');
         $fail('https://new.example');
         $fail('https://agent0.example');
@@ -1016,34 +1019,93 @@ class DirectoryTests extends TestCase
         ));
     }
 
+    public function testASystemClockSetBackKeepsNoWarningOfASharedSecretBack(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client),
+            ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'],
+            'UnsupportedAlgorithm',
+            'shared secret',
+            24 * 60 * 60
+        ));
+    }
+
     public function testADirectoryWithATimeoutIsForgottenAfterAnHour(): void
     {
         $client = Harness::answering();
         $client->held = true;
 
         $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
-            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]),
+            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 2 * 60 * 60 * 1000]),
             [],
             'DirectoryPending',
             'had not been fetched'
         ));
     }
 
+    public function testASystemClockSetBackKeepsNoWarningOfATimeoutBack(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 2 * 60 * 60 * 1000]),
+            [],
+            'DirectoryPending',
+            'had not been fetched',
+            24 * 60 * 60
+        ));
+    }
+
+    public function testASystemClockSetBackKeepsNoWarningOfAFailedFetchBack(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        foreach ([0, 60 * 60 - 1, 1] as $i => $seconds) {
+            $this->pass($seconds);
+            $fetch = $fetcher->fetch('https://agent.example', 'jwks_uri');
+            $fetch->current();
+            $fetch->send(new HttpResponse(500, [], '', 'https://agent.example'));
+            if ($i === 0) {
+                $this->now -= 24 * 60 * 60;
+            }
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning'], $levels);
+    }
+
+    /**
+     * Moves both the system clock and the time hrtime gives.
+     */
+    private function pass(int $seconds): void
+    {
+        $this->now += $seconds;
+        ElapsedTime::advance($seconds);
+    }
+
     /**
      * How many warnings with the text there are after a request, after
      * another a second before the hour ends, and after each of two at its
-     * end.
+     * end. The system clock is set back by the seconds given after the first.
      *
      * @param array<string, mixed> $options
      * @return array<int>
      */
-    private function warningsAcrossAnHour(AgentSignatureElement $element, array $options, string $reason, string $text): array
+    private function warningsAcrossAnHour(AgentSignatureElement $element, array $options, string $reason, string $text, int $setBack = 0): array
     {
         $logger = self::keepingLogger();
         $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
         $counts = [];
-        foreach ([0, 60 * 60 - 1, 1, 0] as $seconds) {
-            $this->now += $seconds;
+        foreach ([0, 60 * 60 - 1, 1, 0] as $i => $seconds) {
+            $this->now -= $i === 1 ? $setBack : 0;
+            $this->pass($seconds);
             $flowData = Harness::process($pipeline, Harness::signed($options + [
                 'created' => (string) (int) $this->now,
                 'expires' => (string) (int) ($this->now + 60),

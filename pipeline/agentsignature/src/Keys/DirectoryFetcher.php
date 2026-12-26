@@ -57,7 +57,7 @@ final class DirectoryFetcher
     /** @var array<string, bool> The addresses a warning was written for */
     private array $failuresLogged = [];
 
-    /** When the first of those addresses was added, in seconds */
+    /** When the first of those addresses was added, from hrtime in nanoseconds */
     private int $failuresSince = 0;
 
     /** Holds the addresses warned of, and how many, between requests */
@@ -436,18 +436,18 @@ final class DirectoryFetcher
     {
         // A hash holds the address in few bytes, however long it is.
         $address = substr(hash('sha256', $url), 0, 40);
-        $now = (int) ($this->clock)();
         $period = Constants::WARNED_RESET_MINUTES * 60;
-        if ($now - $this->failuresSince >= $period) {
+        $elapsed = hrtime(true);
+        if ($this->failuresLogged === [] || $elapsed - $this->failuresSince >= $period * 1000000000) {
             $this->failuresLogged = [];
-            $this->failuresSince = $now;
+            $this->failuresSince = $elapsed;
         }
         if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$address])) {
             return false;
         }
         if ($this->shared !== null) {
             try {
-                [$since, $count] = self::sharedCount($this->shared->get(self::WARNED), $now, $period);
+                [$since, $count] = self::sharedCount($this->shared->get(self::WARNED), (int) ($this->clock)(), $period);
                 // An address is kept with the start of the period it was
                 // warned of in, so one from an earlier period does not count.
                 if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $address) === $since) {

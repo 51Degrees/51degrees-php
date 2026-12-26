@@ -123,11 +123,11 @@ class AgentSignatureElement extends FlowElement
     private array $ignoredRegistries = [];
     /** @var array<string, bool> */
     private array $sharedSecretKeysLogged = [];
-    /** When the first of those key ids was added, in seconds */
+    /** When the first of those key ids was added, from hrtime in nanoseconds */
     private int $sharedSecretKeysSince = 0;
     /** @var array<string, bool> */
     private array $pendingLogged = [];
-    /** When the first of those directories was added, in seconds */
+    /** When the first of those directories was added, from hrtime in nanoseconds */
     private int $pendingSince = 0;
     /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
     private array $dictionaries = [];
@@ -752,8 +752,8 @@ class AgentSignatureElement extends FlowElement
      */
     private function rememberOnce(array &$keys, int &$since, string $key): bool
     {
-        $now = (int) ($this->clock)();
-        if ($now - $since >= Constants::WARNED_RESET_MINUTES * 60) {
+        $now = hrtime(true);
+        if ($keys === [] || $now - $since >= Constants::WARNED_RESET_MINUTES * 60 * 1000000000) {
             $keys = [];
             $since = $now;
         }

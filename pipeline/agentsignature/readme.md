@@ -210,17 +210,19 @@ still running when PHP runs its shutdown functions is stopped then, which
 PHP also does where the request ended with an error.
 
 The registries are read once for the life of the element. A registry or card
-that cannot be fetched then is not fetched again until the element is built
-again, and only the card properties are affected. A read that one request
-leaves unfinished, and that has passed the fetch timeout by the next, is
-started again by that request rather than counted as a failure. The cards it
-had read answer until the new read ends. So where the registries take longer
-than the wait budget, and the requests that need a card are further apart than
-the fetch timeout, the read does not finish, and the card properties of the
-cards not yet read have no value. Each request that needs a card then waits up
-to its wait budget. To avoid that, raise `WaitBudget` above the time the
-registries and their cards take to read, and keep `FetchTimeout` above that
-time too.
+that counts as failed is not fetched again until the element is built again,
+and only the card properties are affected. A request whose card has been read
+gets it at once, without waiting for the rest of the read. Where one request
+leaves the read unfinished, and it has passed the fetch timeout by the next
+request that waits for a card, that request goes on with it from the registry
+or card it stopped on, which is fetched once more. If that is left past the
+fetch timeout as well, it counts as failed, with its warning, and the read
+goes on with the next one. So where a registry or card takes longer than the
+wait budget, and the requests that wait for a card are further apart than the
+fetch timeout, that registry or card is not read. To avoid that, raise
+`WaitBudget` above the time the slowest of them takes to read, and keep
+`FetchTimeout` above the time they take in all, as a read that passes it while
+a request waits ends there, with a warning for what was not read.
 
 ## Human Confidence on a data file without IsCrawler
 

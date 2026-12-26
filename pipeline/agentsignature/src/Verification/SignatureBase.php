@@ -141,10 +141,10 @@ final class SignatureBase
      */
     public static function authority(?string $host, ?string $scheme): ?string
     {
-        if ($host === null || trim($host) === '') {
+        $authority = $host === null ? '' : strtolower(trim($host, self::WHITESPACE));
+        if ($authority === '') {
             return null;
         }
-        $authority = strtolower(trim($host));
         // A value that starts with a colon has no host before the port.
         if ($authority[0] === ':') {
             return null;

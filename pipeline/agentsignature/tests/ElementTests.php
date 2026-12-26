@@ -154,6 +154,21 @@ class ElementTests extends TestCase
     }
 
     /**
+     * Any other character stays part of the authority, so the base differs
+     * from the one signed.
+     */
+    public function testOnlySpacesAndTabsAreTakenOffTheHostForTheAuthority(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        $results = [];
+        foreach ([" \t", "\n", "\r", "\x0b", "\0"] as $after) {
+            $results[] = Harness::reason(Harness::process($pipeline, Harness::signed(), [], 'site.example' . $after));
+        }
+
+        $this->assertSame(['Verified', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch'], $results);
+    }
+
+    /**
      * A Host header that starts with a colon names no host. Each component
      * is signed over the value with the default port removed and over the
      * value as sent.

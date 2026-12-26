@@ -41,8 +41,8 @@ use fiftyone\pipeline\engines\Engine;
  */
 class CloudRequestEngine extends Engine
 {
-    // Joins license keys in one license key setting.
-    private const LICENSE_KEY_SEPARATOR = '|';
+    // Join license keys in one license key setting.
+    private const LICENSE_KEY_SEPARATORS = '/[,|]/';
 
     // Written in place of a value no message may hold.
     private const WITHHELD = '[withheld]';
@@ -392,6 +392,10 @@ class CloudRequestEngine extends Engine
         } finally {
             $this->secretsInFlight = [];
         }
+
+        // An answer can repeat the key in a value or in the reason a
+        // property has none, and either can be sent to the page.
+        $result = $this->hideLicenseKeysInAnswer($result);
 
         $data = new CloudRequestData(
             $this,
@@ -1432,9 +1436,9 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * The text with this engine's License Key hidden whole, and each part
-     * of the key between vertical bars, so that text naming one of several
-     * joined keys is hidden too. Every humanconfidence the request carries,
+     * The text with this engine's License Key hidden whole, and each of
+     * several keys joined in it, so that text naming one of them is hidden
+     * too. Every humanconfidence the request carries,
      * under any key, and the transaction of the call being made are
      * withheld.
      *
@@ -1442,54 +1446,212 @@ class CloudRequestEngine extends Engine
      * replaced outright rather than masked to its last characters, as it
      * is and as it would be sent in a form body or address, or written in
      * JSON. A key the HTTP client already masked to its last characters, as
-     * it masks a license= value, is hidden the same way. The longest value
-     * is replaced first, and nothing replaced is looked at again, so a
-     * sealed result that is part of the key can't stop the key being
-     * hidden. Then any run of PART_LENGTH or more characters taken from one
-     * of them, such as a cut short copy in a cloud service message, is
-     * replaced too.
+     * it masks a license= value, is hidden the same way. Any run of
+     * PART_LENGTH or more characters taken from one of them, such as a cut
+     * short copy in a cloud service message, is replaced too, in any letter
+     * case. Each is looked for in the text as it came, and those that
+     * overlap or touch are replaced as one, so a sealed result that shares
+     * characters with the key can't leave part of it.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
      */
     private function maskLicenseKeys(string $text): string
     {
-        $hidden = [];
-        foreach ($this->secretsInFlight as $secret) {
-            foreach (self::writtenForms($secret) as $form) {
-                $hidden[$form] = self::WITHHELD;
-            }
+        $secretForms = array_merge(
+            [],
+            ...array_map([self::class, 'writtenForms'], array_values($this->secretsInFlight))
+        );
+        $keys = $this->licenseKeys();
+        $keyForms = array_merge([], ...array_map([self::class, 'writtenForms'], $keys));
+
+        return self::hideForms(
+            $text,
+            $keyForms,
+            $secretForms,
+            // Mostly asterisks, so these are hidden only whole.
+            array_map([LicenseKey::class, 'mask'], $keys)
+        );
+    }
+
+    /**
+     * The text with each form replaced, the License Key's by (hidden) and
+     * in any letter case, and the other values' by [withheld]. Every form
+     * is looked for in the text as it came, and those that overlap or touch
+     * are replaced as one, by (hidden) where a License Key is among them.
+     *
+     * @param array<int, string> $keyForms The License Key's forms
+     * @param array<int, string> $secretForms The other values' forms
+     * @param array<int, string> $wholeOnly Other text to hide as the
+     *   License Key is, of which no part is looked for. Null looks for no
+     *   part of anything
+     */
+    private static function hideForms(
+        string $text,
+        array $keyForms,
+        array $secretForms = [],
+        ?array $wholeOnly = null
+    ): string {
+        $lower = strtolower($text);
+        $keyRanges = [];
+        foreach (array_unique(array_map('strtolower', array_merge($keyForms, $wholeOnly ?? []))) as $form) {
+            self::addMatches($lower, $form, $keyRanges);
         }
-        if ($this->licenseKey !== '') {
-            $keys = array_merge(
-                [$this->licenseKey],
-                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
-            );
-            foreach ($keys as $key) {
-                foreach (self::writtenForms($key) as $form) {
-                    $hidden[$form] = self::HIDDEN;
-                }
-            }
+        $secretRanges = [];
+        foreach (array_unique($secretForms) as $form) {
+            self::addMatches($text, $form, $secretRanges);
         }
-        if (count($hidden) === 0) {
-            return $text;
+        if ($wholeOnly !== null) {
+            $covered = self::joined($keyRanges, $secretRanges);
+            self::addParts($lower, $keyForms, $covered, $keyRanges);
+            self::addParts($lower, $secretForms, $covered, $secretRanges);
         }
-        // The masked form is mostly asterisks, so it's hidden only whole.
-        $whole = $hidden;
-        if ($this->licenseKey !== '') {
-            $keys = array_merge(
-                [$this->licenseKey],
-                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
-            );
-            foreach ($keys as $key) {
-                if ($key !== '') {
-                    $whole[LicenseKey::mask($key)] = self::HIDDEN;
-                }
+        $result = '';
+        $from = 0;
+        foreach (self::joined($keyRanges, $secretRanges) as [$start, $end, $isKey]) {
+            $result .= substr($text, $from, $start - $from) . ($isKey ? self::HIDDEN : self::WITHHELD);
+            $from = $end;
+        }
+
+        return $from === 0 ? $text : $result . substr($text, $from);
+    }
+
+    /**
+     * The ranges in order, those that overlap or touch joined, each with its
+     * start, its end, and whether a License Key is in it.
+     *
+     * @param array<int, int> $keyRanges
+     * @param array<int, int> $secretRanges
+     * @return array<int, array{int, int, bool}>
+     */
+    private static function joined(array $keyRanges, array $secretRanges): array
+    {
+        $starts = $keyRanges + $secretRanges;
+        ksort($starts);
+        $joined = [];
+        $last = -1;
+        foreach (array_keys($starts) as $start) {
+            $end = max($keyRanges[$start] ?? 0, $secretRanges[$start] ?? 0);
+            $isKey = isset($keyRanges[$start]);
+            if ($last >= 0 && $start <= $joined[$last][1]) {
+                $joined[$last][1] = max($joined[$last][1], $end);
+                $joined[$last][2] = $joined[$last][2] || $isKey;
+            } else {
+                $joined[++$last] = [$start, $end, $isKey];
             }
         }
 
-        // strtr tries the longest value first at each place in the text, and
-        // never looks again at what it has written.
-        return self::hideParts(strtr($text, $whole), $hidden);
+        return $joined;
+    }
+
+    /**
+     * Adds to the ranges where the value is in the text, each by its start
+     * with its end, the matches that overlap included. A sealed result
+     * comes from the browser and can be any length, so no expression is
+     * made from a value, and the text is never gone back over after a part
+     * match, so no value can make this slow (the Knuth-Morris-Pratt search).
+     *
+     * @param array<int, int> $ranges
+     */
+    private static function addMatches(string $text, string $value, array &$ranges): void
+    {
+        $length = strlen($value);
+        $end = strlen($text);
+        if ($length === 0 || $length > $end) {
+            return;
+        }
+        // For each part match, the longest shorter one that ends at the same
+        // place.
+        $shorter = [0];
+        for ($i = 1, $matched = 0; $i < $length; ++$i) {
+            while ($matched > 0 && $value[$matched] !== $value[$i]) {
+                $matched = $shorter[$matched - 1];
+            }
+            if ($value[$matched] === $value[$i]) {
+                ++$matched;
+            }
+            $shorter[] = $matched;
+        }
+        $first = -1;
+        $last = -1;
+        for ($i = 0, $matched = 0; $i < $end; ++$i) {
+            while ($matched > 0 && $value[$matched] !== $text[$i]) {
+                $matched = $shorter[$matched - 1];
+            }
+            if ($value[$matched] === $text[$i]) {
+                ++$matched;
+            }
+            if ($matched === $length) {
+                $start = $i + 1 - $length;
+                if ($start > $last) {
+                    $first = $start;
+                }
+                $last = $i + 1;
+                $ranges[$first] = max($ranges[$first] ?? 0, $last);
+                $matched = $shorter[$matched - 1];
+            }
+        }
+    }
+
+    /**
+     * The license key setting whole and, where it joins several keys, each
+     * of them, because an answer can repeat just one. Empty where there is
+     * no license key.
+     *
+     * @return array<string>
+     */
+    private function licenseKeys(): array
+    {
+        $parts = preg_split(self::LICENSE_KEY_SEPARATORS, $this->licenseKey);
+        $keys = array_merge([$this->licenseKey], array_map('trim', $parts ?: []));
+
+        return array_values(array_unique(
+            array_filter($keys, static fn (string $key): bool => $key !== '')
+        ));
+    }
+
+    /**
+     * The JSON answer with the License Key, and each key of several, left
+     * out of every string in it, at any depth and in any letter case. Only a
+     * string that holds a key is written again, so everything else stays as
+     * the cloud service sent it.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+     */
+    private function hideLicenseKeysInAnswer(string $json): string
+    {
+        // JSON escapes symbols and not letters or digits, so each key is
+        // looked for by its longest run of those before anything is parsed.
+        $forms = [];
+        $found = false;
+        foreach ($this->licenseKeys() as $key) {
+            $forms = array_merge($forms, self::writtenForms($key));
+            $runs = preg_split('/[^a-z0-9]+/i', $key) ?: [];
+            usort($runs, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+            $run = $runs[0] ?? '';
+            $found = $found || ($run !== '' && stripos($json, $run) !== false);
+        }
+        if (!$found) {
+            return $json;
+        }
+
+        $hidden = preg_replace_callback(
+            '/"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"/s',
+            static function (array $match) use ($forms): string {
+                $text = json_decode($match[0]);
+                if (!is_string($text)) {
+                    return $match[0];
+                }
+                $safe = self::hideForms($text, $forms);
+
+                return $safe === $text
+                    ? $match[0]
+                    : (string) json_encode($safe, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            },
+            $json
+        );
+
+        // Where the expression can't run, the key still can't stay.
+        return $hidden ?? self::hideForms($json, $forms);
     }
 
     /**
@@ -1511,68 +1673,66 @@ class CloudRequestEngine extends Engine
                 $forms[] = substr($json, 1, -1);
             }
         }
+        // Some JSON writers escape these too, such as + as \u002B.
+        $forms[] = (string) preg_replace_callback(
+            '/[+&<>\'"`]/',
+            static fn (array $match): string => sprintf('\\u%04x', ord($match[0])),
+            $value
+        );
 
         return array_values(array_unique($forms));
     }
 
     /**
-     * The text with each run of characters that holds PART_LENGTH or more
-     * characters in a row from one of the values replaced by that value's
-     * token, so a part of a value is hidden as the whole is. A value
-     * shorter than PART_LENGTH is hidden only whole.
+     * Adds to the ranges each run of PART_LENGTH characters of the text that
+     * one of the forms holds, in any letter case, so a part of a value is
+     * hidden as the whole is. A form shorter than PART_LENGTH is hidden only
+     * whole. Text already covered is not looked at again.
      *
-     * @param array<string, string> $tokens Each value and its token, the
-     *   License Key's (hidden) taking precedence
+     * @param string $lower The text in lower case
+     * @param array<int, string> $forms
+     * @param array<int, array{int, int, bool}> $covered
+     * @param array<int, int> $ranges
      */
-    private static function hideParts(string $text, array $tokens): string
+    private static function addParts(string $lower, array $forms, array $covered, array &$ranges): void
     {
-        $windows = [];
-        foreach ([self::WITHHELD, self::HIDDEN] as $token) {
-            foreach ($tokens as $value => $valueToken) {
-                $value = (string) $value;
-                if ($valueToken !== $token || strlen($value) < self::PART_LENGTH) {
-                    continue;
-                }
-                for ($i = 0; $i + self::PART_LENGTH <= strlen($value); ++$i) {
-                    $windows[substr($value, $i, self::PART_LENGTH)] = $token;
-                }
+        // Where each part of the text that is left starts. A form can be far
+        // longer than that is, so the parts of the text are the ones kept.
+        $starts = [];
+        $at = 0;
+        $next = 0;
+        $last = strlen($lower) - self::PART_LENGTH;
+        while ($at <= $last) {
+            while (isset($covered[$next]) && $covered[$next][1] < $at + self::PART_LENGTH) {
+                ++$next;
             }
-        }
-        $length = strlen($text);
-        if (count($windows) === 0 || $length < self::PART_LENGTH) {
-            return $text;
-        }
-
-        // The token covering each character, where one does.
-        $covered = [];
-        for ($i = 0; $i + self::PART_LENGTH <= $length; ++$i) {
-            $token = $windows[substr($text, $i, self::PART_LENGTH)] ?? null;
-            if ($token === null) {
+            if (isset($covered[$next]) && $covered[$next][0] <= $at) {
+                $at = $covered[$next][1] - self::PART_LENGTH + 1;
+                ++$next;
                 continue;
             }
-            for ($j = $i; $j < $i + self::PART_LENGTH; ++$j) {
-                if (!isset($covered[$j]) || $token === self::HIDDEN) {
-                    $covered[$j] = $token;
+            $starts[] = $at++;
+        }
+        $parts = [];
+        foreach ($starts as $start) {
+            $parts[substr($lower, $start, self::PART_LENGTH)] = false;
+        }
+        if (count($parts) === 0) {
+            return;
+        }
+        foreach (array_unique(array_map('strtolower', $forms)) as $form) {
+            for ($i = strlen($form) - self::PART_LENGTH; $i >= 0; --$i) {
+                $part = substr($form, $i, self::PART_LENGTH);
+                if (isset($parts[$part])) {
+                    $parts[$part] = true;
                 }
             }
         }
-        if (count($covered) === 0) {
-            return $text;
-        }
-
-        $result = '';
-        $last = null;
-        for ($i = 0; $i < $length; ++$i) {
-            $token = $covered[$i] ?? null;
-            if ($token === null) {
-                $result .= $text[$i];
-            } elseif ($token !== $last) {
-                $result .= $token;
+        foreach ($starts as $start) {
+            if ($parts[substr($lower, $start, self::PART_LENGTH)]) {
+                $ranges[$start] = max($ranges[$start] ?? 0, $start + self::PART_LENGTH);
             }
-            $last = $token;
         }
-
-        return $result;
     }
 
     /**

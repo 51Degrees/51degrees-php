@@ -511,6 +511,77 @@ class CredentialsTests extends TestCase
         }
     }
 
+    /**
+     * The key as written, in lower case, and escaped for a URL and by JSON,
+     * and one key of several joined in the setting.
+     */
+    public function testNoValueAndNoReasonHoldsTheLicenseKey(): void
+    {
+        foreach ([
+            ['SECRET+KEY123', 'SECRET+KEY123'],
+            ['SECRET+KEY123', 'secret+key123'],
+            ['SECRET+KEY123', 'SECRET\u002BKEY123'],
+            ['SECRET+KEY123', 'SECRET%2bKEY123'],
+            ['SECRET+KEY123|OTHER+KEY456', 'other+key456'],
+            ['SECRET+KEY123, OTHER+KEY456', 'OTHER+KEY456'],
+        ] as [$setting, $sent]) {
+            $answer = '{"device": {"ismobile": null, "ismobilenullreason": "Not with KEY.", ' .
+                '"name": "Is \"KEY\"", "id": 12345678901234567890, "price": 51.50, "none": {}, "names": ["KEY"]}}';
+            $engine = new CloudRequestEngine([
+                'licenseKey' => $setting,
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $this->recordingClient(null, str_replace('KEY"', $sent . '"', str_replace(
+                    ['KEY.', 'KEY\\"'],
+                    [$sent . '.', $sent . '\\"'],
+                    $answer
+                ))),
+            ]);
+            $device = new CloudEngine();
+            $device->dataKey = 'device';
+            $data = (new PipelineBuilder())->add($engine)->add($device)->build()->createFlowData();
+            $data->process();
+
+            $this->assertSame('Not with (hidden).', $data->device->ismobile->noValueMessage, $sent);
+            // Everything else stays as the cloud service sent it.
+            $this->assertSame(
+                str_replace(['KEY.', 'KEY'], ['(hidden).', '(hidden)'], $answer),
+                $data->getFromElement($engine)->cloud,
+                $sent
+            );
+        }
+    }
+
+    public function testAnAnswerWithoutTheLicenseKeyIsUnchanged(): void
+    {
+        foreach (['No match', 'SECRET'] as $name) {
+            $answer = '{ "device": {"ismobile": true, "price": 51.50, "name": "' . $name . '"} }';
+            $engine = new CloudRequestEngine([
+                'licenseKey' => 'SECRET+KEY1',
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $this->recordingClient(null, $answer),
+            ]);
+            $data = (new PipelineBuilder())->add($engine)->build()->createFlowData();
+            $data->process();
+
+            $this->assertSame($answer, $data->getFromElement($engine)->cloud);
+        }
+    }
+
+    public function testAnErrorHidesTheLicenseKeyInAnyLetterCase(): void
+    {
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willThrowException(
+            new CloudRequestException('Refused ' . strtolower(self::licenseKey), 403, [])
+        );
+        $this->expectException(CloudRequestException::class);
+        $this->expectExceptionMessage('Refused ' . self::maskedLicenseKey);
+        new CloudRequestEngine([
+            'licenseKey' => self::licenseKey,
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $client,
+        ]);
+    }
+
     public function testNothingIsLoggedWhenEveryPropertyCameBackOrNoneWasNamed(): void
     {
         foreach ([

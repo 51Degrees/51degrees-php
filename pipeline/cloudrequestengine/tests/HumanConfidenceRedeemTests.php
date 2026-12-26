@@ -1478,7 +1478,7 @@ PHP
 
     /**
      * A sealed result that is part of the License Key doesn't stop the key
-     * being hidden, as the longest value is hidden first.
+     * being hidden, as each is looked for in the message as it came.
      */
     public function testASealedResultThatIsPartOfTheLicenseKeyDoesNotUncoverIt(): void
     {
@@ -1492,6 +1492,62 @@ PHP
         foreach ($texts as $text) {
             $this->assertStringNotContainsString('456789ABCDEF', $text);
             $this->assertStringNotContainsString(substr(self::LICENSE, -4), $text);
+        }
+    }
+
+    /**
+     * A page can guess the words around the License Key in the cloud's
+     * answer, and send them with part of the key as its sealed result. No
+     * part of the key is left where the two overlap or touch.
+     */
+    public function testASealedResultThatOverlapsTheLicenseKeyLeavesNoPartOfIt(): void
+    {
+        $after = ' for this account of yours, sorry';
+        foreach ([
+            [substr(self::LICENSE, -1) . $after, 'The license key (hidden)'],
+            ['The license key ' . substr(self::LICENSE, 0, 1), '(hidden)' . $after],
+            [$after, 'The license key (hidden)'],
+        ] as [$sealed, $shown]) {
+            $pipeline = $this->pipeline(static function (array $fields) use ($after): string {
+                throw new CloudRequestException('The license key ' . $fields['license'] . $after, 400);
+            });
+            $texts = $this->messages($this->process($pipeline, ['query.humanconfidence' => $sealed]));
+            $this->assertStringContainsString($shown, implode("\n", $texts));
+            foreach ($texts as $text) {
+                $this->assertStringNotContainsString(substr(self::LICENSE, 0, 5), $text);
+                $this->assertStringNotContainsString(substr(self::LICENSE, -5, 4), $text);
+            }
+        }
+    }
+
+    /**
+     * A sealed result comes from the browser, so it can be anything. A
+     * million characters are hidden with the key, in good time. The limit
+     * leaves room for a busy machine.
+     */
+    public function testASealedResultOfAMillionCharactersIsHiddenSoon(): void
+    {
+        $engine = new CloudRequestEngine([
+            'licenseKey' => self::LICENSE,
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $this->createStub(HttpClient::class),
+        ]);
+        $hide = \Closure::bind(static function (string $text, string $sealed) use ($engine): string {
+            $engine->secretsInFlight = [$sealed];
+
+            return $engine->maskLicenseKeys($text);
+        }, null, CloudRequestEngine::class);
+        $almost = str_repeat('a', 1000000);
+        foreach ([
+            str_repeat('Ab1.', 250000),
+            str_repeat('+', 1000000),
+            str_repeat('b', 500000) . 'c' . str_repeat('b', 499999),
+        ] as $sealed) {
+            $started = microtime(true);
+            $text = $hide('Refused ' . strtolower(self::LICENSE) . ' and ' . $sealed . ' ' . $almost, $sealed);
+            $this->assertLessThan(10, microtime(true) - $started);
+            // Compared first, so a failure doesn't print the whole text.
+            $this->assertTrue($text === 'Refused (hidden) and [withheld] ' . $almost);
         }
     }
 

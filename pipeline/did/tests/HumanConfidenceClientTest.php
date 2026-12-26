@@ -422,6 +422,79 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
         }
     }
 
+    /**
+     * A page can guess the words around the License Key in an answer, and
+     * send them with part of the key as its sealed result. No part of the
+     * key is left where the two overlap or touch.
+     */
+    public function testASealedResultThatOverlapsTheLicenseKeyLeavesNoPartOfIt(): void
+    {
+        $after = ' for this account of yours, sorry';
+        foreach ([
+            [substr(self::LICENSE, -1) . $after, 'The license key (hidden)'],
+            ['The license key ' . substr(self::LICENSE, 0, 1), '(hidden)' . $after],
+            ['KEY-0123', 'The license key (hidden)' . $after],
+            [$after, 'The license key (hidden)'],
+        ] as [$sealed, $shown]) {
+            $this->assertSame($shown, $this->errorFor($sealed, 'The license key ' . self::LICENSE . $after));
+        }
+        $this->assertSame('is (hidden).', $this->errorFor('abcabc', 'is abcabcabc.'));
+    }
+
+    /**
+     * A sealed result comes from the browser, so it can be anything. A
+     * million characters are hidden with the key, in good time. The limit
+     * leaves room for a busy machine.
+     */
+    public function testASealedResultOfAMillionCharactersIsHiddenSoon(): void
+    {
+        $almost = str_repeat('a', 1000000);
+        foreach ([
+            str_repeat('Ab1.', 250000),
+            str_repeat('+', 1000000),
+            str_repeat('a', 500000) . 'b' . str_repeat('a', 499999),
+        ] as $sealed) {
+            $started = microtime(true);
+            $text = $this->errorFor($sealed, 'Refused ' . strtolower(self::LICENSE) . " and {$sealed} {$almost}");
+            $this->assertLessThan(10, microtime(true) - $started);
+            // Compared first, so a failure doesn't print the whole text.
+            $this->assertTrue($text === "Refused (hidden) and (hidden) {$almost}");
+        }
+    }
+
+    /** The message of the error for a refusal that gives the reason. */
+    private function errorFor(string $sealed, string $reason): string
+    {
+        $client = new HumanConfidenceClient(
+            self::LICENSE,
+            self::ENDPOINT,
+            static fn (): array => ['status' => 400, 'body' => (string) json_encode(['errors' => [$reason]])]
+        );
+        try {
+            $client->redeem($sealed, self::TRANSACTION);
+        } catch (InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('A 400 gave a result.');
+    }
+
+    public function testEachLicenseKeyOfSeveralIsHiddenInAnyLetterCase(): void
+    {
+        foreach ([400, 500] as $status) {
+            $client = new HumanConfidenceClient(
+                'FIRSTKEY1|SECONDKEY2',
+                self::ENDPOINT,
+                static fn (): array => ['status' => $status, 'body' => 'Refused secondkey2.']
+            );
+            try {
+                $client->redeem(self::SEALED, self::TRANSACTION);
+                $this->fail("A {$status} gave a result.");
+            } catch (RuntimeException | InvalidArgumentException $e) {
+                $this->assertStringContainsString('Refused (hidden).', $e->getMessage());
+            }
+        }
+    }
+
     public function testTheEndpointIsTheOneGivenThenTheEnvironmentThenTheDefault(): void
     {
         $previous = getenv(HumanConfidenceClient::CLOUD_ENDPOINT_VARIABLE);

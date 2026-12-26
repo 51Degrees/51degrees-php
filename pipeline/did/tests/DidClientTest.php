@@ -3389,6 +3389,35 @@ class DidClientTest extends TestCase
         }
     }
 
+    /**
+     * The key as written, in lower case, and escaped for a URL and by JSON,
+     * and each key of two joined in the setting.
+     */
+    public function testErrorMessagesHoldNoFormOfTheLicenceKey(): void
+    {
+        $client = $this->client('SECRET+KEY1,OTHER+KEY2');
+        foreach ([400, 500] as $status) {
+            foreach (['SECRET+KEY1', 'other+key2', 'SECRET%2BKEY1', 'other%2bkey2', 'SECRET\u002BKEY1'] as $form) {
+                foreach (['{"errors":["Refused ' . $form . '."]}', 'Refused ' . $form . '.'] as $body) {
+                    foreach ([
+                        fn () => $client->redeem($this->someId(), 'SEALED', ''),
+                        fn () => $client->verifyDetailed($this->someId()),
+                    ] as $call) {
+                        $this->queue($status, $body);
+                        try {
+                            $call();
+                            $this->fail("A {$status} gave a result.");
+                        } catch (InvalidArgumentException | CloudException $e) {
+                            $text = $e->getMessage() . ($e instanceof CloudException ? $e->getBody() : '');
+                            $this->assertStringContainsString('Refused (hidden).', $text);
+                            $this->assertDoesNotMatchRegularExpression('/key[12]/i', $text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public function testTransportFailureMessagesHoldNoPartOfTheLicenceKey(): void
     {
         $transport = function (): array {

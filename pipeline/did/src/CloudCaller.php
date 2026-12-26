@@ -393,36 +393,110 @@ final class CloudCaller
     }
 
     /**
-     * The text with the license key, if one was given, the unnamed path
+     * The text with the license key, if one was given, each key of several
+     * joined in it with a comma or a vertical bar, the unnamed path
      * segments such as the resource key, and the sealed result and
      * transaction of the redeem call being made, each replaced whole by
      * {@see CloudCaller::HIDDEN}. Each is replaced as it is, as
      * rawurlencode() and urlencode() write it, and as JSON writes it, with
-     * and without escaped slashes and Unicode. The longest form is replaced
-     * first, so a value that is part of another can't leave the rest of
-     * that one in the text.
+     * and without escaped slashes and Unicode, the license key in any
+     * letter case. Each form is looked for in the text as it came, and
+     * matches that overlap or touch are replaced as one, so hiding one
+     * value can't leave part of another.
      */
     public function hide(string $text): string
     {
-        $values = [...$this->sentSecrets, ...$this->unnamed];
-        if ($this->licenseKey !== null) {
-            $values[] = $this->licenseKey;
-        }
+        // Each form, and whether it is found in any letter case.
         $forms = [];
-        foreach ($values as $value) {
+        foreach ([...$this->sentSecrets, ...$this->unnamed] as $value) {
             foreach (self::writtenForms($value) as $form) {
-                if ($form !== '') {
-                    $forms[] = $form;
+                $forms[$form] = false;
+            }
+        }
+        if ($this->licenseKey !== null) {
+            $keys = preg_split('/[,|]/', $this->licenseKey) ?: [];
+            foreach ([$this->licenseKey, ...array_map('trim', $keys)] as $key) {
+                foreach (self::writtenForms($key) as $form) {
+                    $forms[$form] = true;
                 }
             }
         }
-        $forms = array_values(array_unique($forms));
-        usort(
-            $forms,
-            static fn (string $a, string $b): int => strlen($b) <=> strlen($a)
-        );
+        $lower = strtolower($text);
+        $ranges = [];
+        foreach ($forms as $form => $anyCase) {
+            $form = (string) $form;
+            self::addMatches(
+                $anyCase ? $lower : $text,
+                $anyCase ? strtolower($form) : $form,
+                $ranges
+            );
+        }
+        if (count($ranges) === 0) {
+            return $text;
+        }
+        // Matches that overlap or touch are replaced as one, so hiding one
+        // value can't leave part of another.
+        ksort($ranges);
+        $result = '';
+        $covered = -1;
+        foreach ($ranges as $start => $end) {
+            if ($start > $covered) {
+                $from = max($covered, 0);
+                $result .= substr($text, $from, $start - $from) . self::HIDDEN;
+            }
+            $covered = max($covered, $end);
+        }
 
-        return str_replace($forms, self::HIDDEN, $text);
+        return $result . substr($text, $covered);
+    }
+
+    /**
+     * Adds to the ranges where the value is in the text, each by its start
+     * with its end, the matches that overlap included. A sealed result
+     * comes from the browser and can be any length, so no expression is
+     * made from a value, and the text is never gone back over after a part
+     * match, so no value can make this slow (the Knuth-Morris-Pratt search).
+     *
+     * @param array<int, int> $ranges
+     */
+    private static function addMatches(string $text, string $value, array &$ranges): void
+    {
+        $length = strlen($value);
+        $end = strlen($text);
+        if ($length === 0 || $length > $end) {
+            return;
+        }
+        // For each part match, the longest shorter one that ends at the same
+        // place.
+        $shorter = [0];
+        for ($i = 1, $matched = 0; $i < $length; ++$i) {
+            while ($matched > 0 && $value[$matched] !== $value[$i]) {
+                $matched = $shorter[$matched - 1];
+            }
+            if ($value[$matched] === $value[$i]) {
+                ++$matched;
+            }
+            $shorter[] = $matched;
+        }
+        $first = -1;
+        $last = -1;
+        for ($i = 0, $matched = 0; $i < $end; ++$i) {
+            while ($matched > 0 && $value[$matched] !== $text[$i]) {
+                $matched = $shorter[$matched - 1];
+            }
+            if ($value[$matched] === $text[$i]) {
+                ++$matched;
+            }
+            if ($matched === $length) {
+                $start = $i + 1 - $length;
+                if ($start > $last) {
+                    $first = $start;
+                }
+                $last = $i + 1;
+                $ranges[$first] = max($ranges[$first] ?? 0, $last);
+                $matched = $shorter[$matched - 1];
+            }
+        }
     }
 
     /**
@@ -447,6 +521,13 @@ final class CloudCaller
                 $forms[] = substr($json, 1, -1);
             }
         }
+        // Some JSON writers escape these too, such as + as \u002B.
+        $forms[] = (string) preg_replace_callback(
+            '/[+&<>\'"`]/',
+            static fn (array $match): string => sprintf('\\u%04x', ord($match[0])),
+            $value
+        );
+
         return $forms;
     }
 

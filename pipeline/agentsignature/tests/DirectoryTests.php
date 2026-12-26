@@ -1619,6 +1619,128 @@ class DirectoryTests extends TestCase
         return Harness::reason(Harness::process(self::pipeline($this->element($client)), Harness::signed()));
     }
 
+    /**
+     * A logger that throws on every message leaves the request the answer it
+     * has with one that works, whichever message it is, and leaves no fetch
+     * unfinished.
+     *
+     * @dataProvider messagesOfARequest
+     * @param array<string, mixed> $settings
+     * @param array<string, mixed> $options
+     * @param array<string> $texts what each message holds, in order
+     */
+    #[DataProvider('messagesOfARequest')]
+    public function testALoggerThatThrowsLeavesTheRequestItsAnswer(\Closure $client, array $settings, array $options, string $status, string $reason, array $texts, int $unfinished = 0): void
+    {
+        $logger = self::throwingLogger();
+        $element = $this->element($client(), $settings);
+
+        $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed($options));
+
+        $this->assertSame([], array_map(static fn (\Throwable $e): string => $e->getMessage(), $flowData->errors));
+        $this->assertSame([$status, $reason], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertCount(count($texts), $logger->given);
+        foreach ($texts as $i => $text) {
+            $this->assertStringContainsString($text, $logger->given[$i]);
+        }
+        $this->assertSame($unfinished, $element->unfinishedFetchCount());
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    public static function messagesOfARequest(): array
+    {
+        $held = static function (): FakeHttpClient {
+            $client = Harness::answering();
+            $client->held = true;
+
+            return $client;
+        };
+        $secret = static fn (): FakeHttpClient => (new FakeHttpClient())
+            ->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+        $milliseconds = static function (): FakeHttpClient {
+            $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+            $key['nbf'] = (RequestSigner::CREATED - 10) * 1000;
+
+            return (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [$key]]));
+        };
+        $slow = ['WaitBudget' => 1, 'FetchTimeout' => 60000];
+        $inline = 'data:application/http-message-signatures-directory+json;base64,' . base64_encode('{');
+
+        return [
+            'a failed fetch' => [static fn (): FakeHttpClient => new FakeHttpClient(), [], [], 'Unverified', 'DirectoryUnavailable', ['the response status was 404']],
+            'a fetch out of time' => [$held, ['WaitBudget' => 5000, 'FetchTimeout' => 100], [], 'Unverified', 'DirectoryUnavailable', ['could not be read because']],
+            'an unreadable directory in the header' => [static fn (): FakeHttpClient => new FakeHttpClient(), ['AllowInlineDirectory' => true], ['signatureAgent' => $inline], 'Unverified', 'DirectoryUnavailable', ['the directory could not be read']],
+            'a Timeout' => [$held, $slow, [], 'Timeout', 'DirectoryPending', ['had not been fetched'], 1],
+            'a shared secret' => [$secret, [], ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'], 'Unverified', 'UnsupportedAlgorithm', ['shared secret algorithm']],
+            'key times in milliseconds' => [$milliseconds, [], [], 'Verified', 'Verified', ['key times in milliseconds']],
+            'a registry that fails' => [static fn (): FakeHttpClient => Harness::answering(), ['Registry' => self::REGISTRY], [], 'Verified', 'Verified', ['The agent card registry at']],
+            'a registry card that fails' => [static fn (): FakeHttpClient => self::registry(['bad'], []), ['Registry' => self::REGISTRY], [], 'Verified', 'Verified', ['The agent card at', '1 of the 1 agent cards']],
+        ];
+    }
+
+    public function testALoggerThatThrowsLeavesTheAnswerWhereNoMoreFetchesCanStart(): void
+    {
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+        $client = Harness::answering();
+        $client->held = true;
+        $logger = self::throwingLogger();
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        for ($i = 0; $i <= $limit; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame('Timeout', Harness::status($flowData));
+        }
+
+        $this->assertStringContainsString('already holds ' . $limit . ' fetches unfinished', $logger->given[$limit]);
+    }
+
+    /**
+     * The messages written as the Pipeline is built leave it built, with a
+     * logger that throws, and its requests answered.
+     */
+    public function testALoggerThatThrowsLeavesThePipelineBuilt(): void
+    {
+        $logger = self::throwingLogger();
+        $element = $this->element(Harness::answering(), ['Registry' => 'http://registry.example/']);
+        $thrown = null;
+        $status = null;
+        try {
+            $status = Harness::status(Harness::process(Harness::pipeline([$element, SourceEngine::desktopChrome()], $logger), Harness::signed()));
+        } catch (\RuntimeException $e) {
+            $thrown = $e->getMessage();
+        }
+
+        $this->assertNull($thrown);
+        $this->assertSame('Verified', $status);
+        $this->assertCount(2, $logger->given);
+        $this->assertStringContainsString('is ignored', $logger->given[0]);
+        $this->assertSame(Messages::LOG_IS_CRAWLER_POSITION, $logger->given[1]);
+    }
+
+    /**
+     * A logger that keeps the element's messages and throws on each.
+     */
+    private static function throwingLogger(): Logger
+    {
+        return new class ('debug') extends Logger {
+            /** @var array<string> The messages given */
+            public array $given = [];
+
+            public function log(string $level, string $message): void
+            {
+                // The element writes no errors, so an error is the Pipeline's.
+                if ($level !== 'error') {
+                    $this->given[] = $message;
+                    throw new \RuntimeException('the logger failed');
+                }
+            }
+        };
+    }
+
     private static function keepingLogger(): Logger
     {
         return new class ('debug') extends Logger {

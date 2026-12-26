@@ -309,14 +309,14 @@ class AgentSignatureElement extends FlowElement
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
-            $pipeline->log('warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
+            self::write($pipeline, 'warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
         }
         $at = null;
         foreach (array_values($pipeline->flowElements) as $index => $element) {
             if ($element === $this) {
                 $at = $index;
             } elseif ($at !== null && strcasecmp($element->dataKey, Constants::DEVICE_DATA_KEY) === 0) {
-                $pipeline->log('warning', Messages::LOG_IS_CRAWLER_POSITION);
+                self::write($pipeline, 'warning', Messages::LOG_IS_CRAWLER_POSITION);
 
                 return;
             }
@@ -775,7 +775,21 @@ class AgentSignatureElement extends FlowElement
     private function log(string $level, string $message): void
     {
         foreach ($this->pipelines as $pipeline) {
+            self::write($pipeline, $level, $message);
+        }
+    }
+
+    /**
+     * Writes a message to a Pipeline's log. Every message of the element is
+     * written here. The application supplies the logger, and one that throws
+     * leaves the request its answer and the Pipeline built.
+     */
+    private static function write(Pipeline $pipeline, string $level, string $message): void
+    {
+        try {
             $pipeline->log($level, $message);
+        } catch (\Throwable $e) {
+            // The logger failed, so there is nowhere to log it.
         }
     }
 

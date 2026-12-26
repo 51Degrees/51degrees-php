@@ -147,14 +147,15 @@ final class Constants
     public const MAX_UNFINISHED_FETCHES = 20;
 
     // The most addresses, and the most key ids, an element writes a warning
-    // for. Once it has written that many, it writes the rest at debug level
-    // or not at all.
+    // for in WARNED_RESET_MINUTES. It writes the rest at debug level. A
+    // supplied cache has this many places for the addresses.
     public const MAX_LOGGED_KEYS = 1000;
 
     // How long the addresses and the key ids warned of are kept, from the
     // first of each kind of warning. They are then forgotten, so each can
     // have a warning again. An element measures it with hrtime, which setting
-    // the system clock does not change.
+    // the system clock does not change. A supplied cache is shared between
+    // processes, so its places are measured with the system clock.
     public const WARNED_RESET_MINUTES = 60;
 
     // A key time above this is in milliseconds, not seconds.

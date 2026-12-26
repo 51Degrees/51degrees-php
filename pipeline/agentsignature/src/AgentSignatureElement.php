@@ -715,9 +715,7 @@ class AgentSignatureElement extends FlowElement
             $this->cards = $this->cache->start(
                 $this->registryFetcher->fetchCards($this->registries),
                 function (string $reason, ?FetchRequest $request, bool $tried): array {
-                    $this->registryFetcher->cardsFailed($reason, $request, $tried);
-
-                    return [];
+                    return $this->registryFetcher->cardsFailed($reason, $request, $tried);
                 }
             );
         }

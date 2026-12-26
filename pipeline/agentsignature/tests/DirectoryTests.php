@@ -1531,6 +1531,52 @@ class DirectoryTests extends TestCase
     }
 
     /**
+     * Where the time runs out on a registry, or on a card, the cards already
+     * read still describe the agents they name.
+     *
+     * @dataProvider heldAfterACard
+     */
+    #[DataProvider('heldAfterACard')]
+    public function testTheCardsReadBeforeTheTimeRunsOutAreKept(string $held): void
+    {
+        $cardUrl = 'https://listed.example/card';
+        $second = 'https://second.example/list';
+        $client = Harness::answering();
+        $client->add(self::REGISTRY, new HttpResponse(200, ['content-type' => ['text/plain']], $cardUrl . "\nhttps://held.example/card", self::REGISTRY));
+        $client->addDirectory($cardUrl, (string) json_encode([
+            'client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]), 'application/json');
+        $client->heldUrls = [$held];
+        // Starting the requests uses some of the fetch's time, so it ends
+        // before the time limit of the request it is on.
+        $client->startMs = 20;
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second], 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+
+        // The first request reads the registries, and the second uses what
+        // the element kept of them.
+        $pipeline = self::pipeline($element);
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame('Verified', $data->get('AgentSignature')->value);
+            $this->assertTrue($data->get('AgentSignatureName')->hasValue, "The $request request has no card.");
+            $this->assertSame('Listed Agent', $data->get('AgentSignatureName')->value);
+        }
+        $this->assertContains($held, $client->started);
+        $this->assertCount(1, array_keys($client->started, self::REGISTRY, true));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function heldAfterACard(): array
+    {
+        return [
+            'on the registry after it' => ['https://second.example/list'],
+            'on the card after it' => ['https://held.example/card'],
+        ];
+    }
+
+    /**
      * A client that fails in any way on the first registry, or on a card it
      * lists, leaves the registry after it to be read, with a warning that
      * names what failed and why.

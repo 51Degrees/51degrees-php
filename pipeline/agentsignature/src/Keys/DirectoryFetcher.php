@@ -83,6 +83,9 @@ final class DirectoryFetcher
      */
     private ?array $cardsOf = null;
 
+    /** @var array<string, AgentCard> The cards read so far, by the address of their keys */
+    private array $cardsRead = [];
+
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
@@ -197,7 +200,7 @@ final class DirectoryFetcher
      */
     public function fetchCards(array $registries): \Generator
     {
-        $cards = [];
+        $this->cardsRead = [];
         $this->registriesLeft = $registries;
         foreach ($registries as $registry) {
             $response = yield new FetchRequest($registry, 'text/plain');
@@ -218,23 +221,25 @@ final class DirectoryFetcher
                 }
                 $this->cardsOf = [$registry, count($listed), --$notRead];
                 if ($card->jwksUri !== null && $card->jwksUri !== '') {
-                    $cards[$card->jwksUri] = $card;
+                    $this->cardsRead[$card->jwksUri] = $card;
                 }
             }
             $this->logCardsNotRead();
         }
 
-        return $cards;
+        return $this->cardsRead;
     }
 
     /**
      * Logs what a read of the registries that ended early left unread, which
      * is the card it was on, how many cards of that registry could not be
-     * read, and each registry it had not read.
+     * read, and each registry it had not read. The cards it did read are its
+     * result.
      *
      * @param bool $tried whether the request it was on was tried
+     * @return array<string, AgentCard> by the address of their keys
      */
-    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): void
+    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): array
     {
         $reason = Messages::loggable($reason);
         if ($tried && $request !== null && $request->type === Constants::AGENT_TYPE_CIMD) {
@@ -245,6 +250,8 @@ final class DirectoryFetcher
             $reached = $tried && $request !== null && $request->url === $registry;
             ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
         }
+
+        return $this->cardsRead;
     }
 
     /**

@@ -25,7 +25,9 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\core\tests;
 
+use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\HttpRequest;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\tests\classes\ListedEvidenceElement;
 use fiftyone\pipeline\tests\PhpMessage;
@@ -173,6 +175,59 @@ class SignedRequestEvidenceTests extends TestCase
             $this->assertSame($expected, self::flowData([
                 'HTTP_' . strtoupper(str_replace('-', '_', $name)) => $expected,
             ])->evidence->getAllIncludingUnaccepted()['header.' . strtolower($name)] ?? null, $name);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function provider_absoluteTargets(): array
+    {
+        return [
+            'the same host' => ['http://target.example/a?b', 'target.example', 'target.example'],
+            'a different host' => ['http://target.example/a?b', 'other.example', 'target.example'],
+            'a different host and a port' => ['http://target.example:8080/a?b', 'other.example', 'target.example:8080'],
+            'the default port' => ['http://target.example:80/a?b', 'other.example', 'target.example:80'],
+            'the same host and port' => ['http://target.example:8080/a?b', 'target.example:8080', 'target.example:8080'],
+            'an empty host' => ['http://target.example/a?b', '', 'target.example'],
+        ];
+    }
+
+    /**
+     * Where the request target is in absolute form, its authority is the
+     * host Evidence, whatever the Host header says, with the port as sent.
+     *
+     * @dataProvider provider_absoluteTargets
+     */
+    #[DataProvider('provider_absoluteTargets')]
+    public function testTheAuthorityOfAnAbsoluteTargetIsTheHost(string $target, string $host, string $expected): void
+    {
+        $evidence = self::send(["GET $target HTTP/1.1", "Host: $host"]);
+
+        $this->assertSame($expected, $evidence['header.host'] ?? null);
+        $this->assertSame('/a', $evidence['server.request-path'] ?? null);
+    }
+
+    /**
+     * The web request's own view has the same host, any user information in
+     * the target is left out, and a target with no path ends at its query.
+     */
+    public function testTheWebRequestHasTheAuthorityOfTheTarget(): void
+    {
+        foreach ([
+            'HTTPS://user@Example.com:8443/a%20b/c%2F?q=%2F' => 'Example.com:8443',
+            'http://[2001:db8::1]:8080?x=1' => '[2001:db8::1]:8080',
+        ] as $target => $expected) {
+            $flowData = self::flowData([
+                'REQUEST_METHOD' => 'GET',
+                'REQUEST_URI' => $target,
+                'HTTP_HOST' => 'other.example',
+            ]);
+
+            $this->assertSame($expected, $flowData->evidence->get('header.host'));
+            $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
+            $this->assertInstanceOf(HttpRequest::class, $request);
+            $this->assertSame($expected, $request->getHeaders()['host'] ?? null);
         }
     }
 

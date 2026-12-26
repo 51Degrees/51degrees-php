@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use Psr\SimpleCache\CacheInterface;
 
@@ -150,7 +151,7 @@ final class DirectoryCache
         if ($this->shared === null || !$entry->success || $agent->inlineDirectory !== null) {
             return;
         }
-        $key = $agent->type . ' ' . (string) $agent->keyUrl;
+        $key = DirectoryFetcher::documentKey($agent->type, (string) $agent->keyUrl);
         $slot = $this->slots[$key] ?? null;
         if ($slot === null || $slot->sharedFetchedAt === $entry->fetchedAt) {
             return;
@@ -182,7 +183,7 @@ final class DirectoryCache
 
     private function slot(string $url, string $type): DirectorySlot
     {
-        $key = $type . ' ' . $url;
+        $key = DirectoryFetcher::documentKey($type, $url);
         if (isset($this->slots[$key])) {
             $slot = $this->slots[$key];
             unset($this->slots[$key]);
@@ -200,7 +201,13 @@ final class DirectoryCache
                 ++$this->fetchCount;
                 $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
-                    fn (string $reason) => DirectoryEntry::failed(($this->clock)(), $reason)
+                    // A card's keys have an address and type of their own.
+                    fn (string $reason, ?FetchRequest $request, bool $tried) => $this->fetcher->failed(
+                        $request->url ?? $url,
+                        $request->type ?? $type,
+                        Messages::loggable($reason),
+                        $tried
+                    )
                 );
                 if (!$fetch->isFinished()) {
                     $this->unfinished[spl_object_id($fetch)] = $fetch;

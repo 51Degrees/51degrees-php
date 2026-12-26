@@ -42,7 +42,8 @@ class AgentSignatureElementBuilder
     /**
      * A PSR-16 cache (Psr\SimpleCache\CacheInterface) that holds key
      * directories as well as the element's own cache, so they last across
-     * requests and across elements that share it.
+     * requests and across elements that share it. It also holds which failed
+     * fetches were warned of.
      */
     public function setCache(object $cache): self
     {

@@ -31,6 +31,7 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
 use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
@@ -117,14 +118,25 @@ class AgentSignatureElement extends FlowElement
     private $clock;
     private DirectoryCache $cache;
     private DirectoryFetcher $fetcher;
+
+    /**
+     * Reads the registries and their cards, and remembers the cards it
+     * warned of apart from the addresses that requests name.
+     */
+    private DirectoryFetcher $registryFetcher;
+
     private EvidenceKeyFilter $evidenceKeyFilter;
     private ?PendingFetch $cards = null;
     /** @var array<string> Registries named in the settings that are not read */
     private array $ignoredRegistries = [];
     /** @var array<string, bool> */
     private array $sharedSecretKeysLogged = [];
+    /** When the first of those key ids was added, from hrtime in nanoseconds */
+    private int $sharedSecretKeysSince = 0;
     /** @var array<string, bool> */
     private array $pendingLogged = [];
+    /** When the first of those directories was added, from hrtime in nanoseconds */
+    private int $pendingSince = 0;
     /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
     private array $dictionaries = [];
     /** @var null|array<string, AspectPropertyValue> */
@@ -206,7 +218,9 @@ class AgentSignatureElement extends FlowElement
             }
         }
 
-        $this->fetcher = new DirectoryFetcher($this->clock, fn (string $level, string $message) => $this->log($level, $message));
+        $log = fn (string $level, string $message) => $this->log($level, $message);
+        $this->fetcher = new DirectoryFetcher($this->clock, $log, $shared);
+        $this->registryFetcher = new DirectoryFetcher($this->clock, $log, $shared, DirectoryFetcher::WARNED_REGISTRY_CARDS);
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,
@@ -295,14 +309,14 @@ class AgentSignatureElement extends FlowElement
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
-            $pipeline->log('warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
+            self::write($pipeline, 'warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
         }
         $at = null;
         foreach (array_values($pipeline->flowElements) as $index => $element) {
             if ($element === $this) {
                 $at = $index;
             } elseif ($at !== null && strcasecmp($element->dataKey, Constants::DEVICE_DATA_KEY) === 0) {
-                $pipeline->log('warning', Messages::LOG_IS_CRAWLER_POSITION);
+                self::write($pipeline, 'warning', Messages::LOG_IS_CRAWLER_POSITION);
 
                 return;
             }
@@ -699,8 +713,12 @@ class AgentSignatureElement extends FlowElement
         }
         if ($this->cards === null) {
             $this->cards = $this->cache->start(
-                $this->fetcher->fetchCards($this->registries),
-                fn (string $reason): array => $this->registriesFailed($reason)
+                $this->registryFetcher->fetchCards($this->registries),
+                function (string $reason, ?FetchRequest $request, bool $tried): array {
+                    $this->registryFetcher->cardsFailed($reason, $request, $tried);
+
+                    return [];
+                }
             );
         }
         // The card gets only what is left of the request's wait budget,
@@ -714,42 +732,64 @@ class AgentSignatureElement extends FlowElement
         return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
     }
 
-    /**
-     * @return array<string, AgentCard>
-     */
-    private function registriesFailed(string $reason): array
-    {
-        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), Messages::loggable($reason)));
-
-        return [];
-    }
-
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
-        if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
-            count($this->sharedSecretKeysLogged) < Constants::MAX_LOGGED_KEYS &&
-            !isset($this->sharedSecretKeysLogged[(string) $keyId])) {
-            $this->sharedSecretKeysLogged[(string) $keyId] = true;
-            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
+        if ($algorithm !== Constants::ALGORITHM_HMAC_SHA256) {
+            return;
         }
+        $first = $this->rememberOnce($this->sharedSecretKeysLogged, $this->sharedSecretKeysSince, (string) $keyId);
+        $this->log($first ? 'warning' : 'debug', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
     }
 
     private function logPending(string $keyUrl): void
     {
         $message = sprintf(Messages::LOG_DIRECTORY_PENDING, Messages::loggable($keyUrl), $this->waitBudgetMs);
-        if (count($this->pendingLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
-            $this->pendingLogged[$keyUrl] = true;
-            $this->log('warning', $message);
+        $first = $this->rememberOnce($this->pendingLogged, $this->pendingSince, $keyUrl);
+        $this->log($first ? 'warning' : 'debug', $message);
+    }
 
-            return;
+    /**
+     * Adds a key to those warned of, giving true the first time and false
+     * afterwards, or once there are MAX_LOGGED_KEYS of them. They are
+     * forgotten WARNED_RESET_MINUTES after the first of them. A digest of
+     * each is kept, which has one size however long the key is.
+     *
+     * @param array<string, bool> $keys
+     */
+    private function rememberOnce(array &$keys, int &$since, string $key): bool
+    {
+        $now = hrtime(true);
+        if ($keys === [] || $now - $since >= Constants::WARNED_RESET_MINUTES * 60 * 1000000000) {
+            $keys = [];
+            $since = $now;
         }
-        $this->log('debug', $message);
+        $digest = hash('sha256', $key);
+        if (count($keys) >= Constants::MAX_LOGGED_KEYS || isset($keys[$digest])) {
+            return false;
+        }
+        $keys[$digest] = true;
+
+        return true;
     }
 
     private function log(string $level, string $message): void
     {
         foreach ($this->pipelines as $pipeline) {
+            self::write($pipeline, $level, $message);
+        }
+    }
+
+    /**
+     * Writes a message to a Pipeline's log. Every message of the element is
+     * written here. The application supplies the logger, and one that throws
+     * leaves the request its answer and the Pipeline built.
+     */
+    private static function write(Pipeline $pipeline, string $level, string $message): void
+    {
+        try {
             $pipeline->log($level, $message);
+        } catch (\Throwable $e) {
+            // The logger failed, so there is nowhere to log it.
         }
     }
 

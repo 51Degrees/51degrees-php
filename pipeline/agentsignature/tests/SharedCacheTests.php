@@ -27,6 +27,8 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
@@ -94,7 +96,190 @@ class SharedCacheTests extends TestCase
         $this->assertSame('DirectoryUnavailable', Harness::reason($first));
         $this->assertSame('Verified', Harness::status($second));
         $this->assertCount(1, $answering->started);
-        $this->assertSame(1, $cache->writes);
+        $this->assertCount(1, array_filter($cache->values, static fn ($value): bool => isset($value['success'])));
+    }
+
+    /**
+     * Each request builds an element of its own, as under PHP-FPM. Each
+     * warning fills one of 1,000 places, and a failure whose place is filled
+     * is logged at debug level.
+     */
+    public function testEachWarningOfAFailedFetchFillsAPlaceInTheSuppliedCache(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        for ($i = 0; $i < 12000; ++$i) {
+            $levels[] = $this->levelOfAFailure('https://agent' . $i . '.example', $cache);
+        }
+
+        $this->assertCount(1000, $cache->values);
+        $this->assertSame(1000, $cache->writes);
+        $this->assertSame(['warning' => 1000, 'debug' => 11000], array_count_values($levels));
+        foreach (array_keys($cache->values) as $key) {
+            $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
+            $this->assertSame(60 * 60, $cache->ttls[$key]);
+        }
+    }
+
+    /**
+     * Sixteen requests at a time read the cache before any of them writes to
+     * it, so only those that share an empty place each write its warning.
+     */
+    public function testTheLimitHoldsForRequestsThatRunTogether(): void
+    {
+        $cache = new class () extends ArrayCache {
+            /** @var array<string, mixed> */
+            public array $waiting = [];
+
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                $this->waiting[$key] = $value;
+
+                return true;
+            }
+        };
+        $levels = [];
+        for ($i = 0; $i < 12000; ++$i) {
+            $levels[] = $this->levelOfAFailure('https://agent' . $i . '.example', $cache);
+            if ($i % 16 === 15) {
+                $cache->values = $cache->waiting + $cache->values;
+                $cache->waiting = [];
+            }
+        }
+
+        $this->assertLessThanOrEqual(1020, array_count_values($levels)['warning']);
+        $this->assertCount(1000, $cache->values);
+    }
+
+    /**
+     * Two requests find the same place empty, and the second writes to it
+     * before the first reads back what it wrote, so only the second has the
+     * warning.
+     */
+    public function testARequestThatLosesItsPlaceToAnotherIsLoggedAtDebugLevel(): void
+    {
+        $cache = new class () extends ArrayCache {
+            public ?\Closure $other = null;
+
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                $other = $this->other;
+                $this->other = null;
+                if ($other !== null) {
+                    // The other request has already found the place empty.
+                    $other();
+
+                    return true;
+                }
+
+                return parent::set($key, $value, $ttl);
+            }
+        };
+        $second = null;
+        $cache->other = function () use ($cache, &$second): void {
+            $second = $this->levelOfAFailure('https://agent.example', $cache);
+        };
+
+        $first = $this->levelOfAFailure('https://agent.example', $cache);
+
+        $this->assertSame(['debug', 'warning'], [$first, $second]);
+        $this->assertCount(1, $cache->values);
+    }
+
+    public function testACacheThatFailsAsAPlaceIsReadBackLeavesTheWarning(): void
+    {
+        $cache = new class () extends ArrayCache {
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                parent::set($key, $value, $ttl);
+                $this->broken = true;
+
+                return true;
+            }
+        };
+
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame(2, $cache->writes + $cache->reads);
+    }
+
+    public function testAnAddressWhosePlaceIsTakenIsLoggedAtDebugLevel(): void
+    {
+        $cache = new ArrayCache();
+        for ($i = 0; $i < 500; ++$i) {
+            $url = 'https://agent' . $i . '.example';
+            if ($this->levelOfAFailure($url, $cache) === 'debug') {
+                $this->assertSame('warning', $this->levelOfAFailure($url, new ArrayCache()));
+
+                return;
+            }
+        }
+        $this->fail('No two of 500 addresses share a place.');
+    }
+
+    /**
+     * The cache here drops nothing, so it is the clock that ends the hour.
+     */
+    public function testAPlaceInTheSuppliedCacheIsEmptyAgainAfterAnHour(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        foreach ([0, 60 * 60 - 1, 1, 0] as $seconds) {
+            $this->now += $seconds;
+            $levels[] = $this->levelOfAFailure('https://agent.example', $cache);
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning', 'debug'], $levels);
+    }
+
+    public function testAnAddressInTheSuppliedCacheHasAWarningForEachKindOfDocument(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        foreach (['directory', 'directory', 'jwks_uri', 'jwks_uri', 'cimd', 'cimd', 'directory'] as $type) {
+            $levels[] = $this->levelOfAFailure('https://agent.example', $cache, $type);
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning', 'debug', 'warning', 'debug', 'debug'], $levels);
+    }
+
+    public function testAnAddressIsWarnedOfOnceAcrossElementsThatShareACache(): void
+    {
+        $cache = new ArrayCache();
+
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame('debug', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', new ArrayCache()));
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', null));
+    }
+
+    public function testACacheThatFailsOrHoldsSomethingElseStillHasTheWarningAndTheAnswer(): void
+    {
+        $broken = new ArrayCache();
+        $broken->broken = true;
+        $caches = [$broken];
+        foreach (['text', -5, 1.5, null, [], PHP_INT_MAX, new \stdClass()] as $value) {
+            $cache = new class ($value) extends ArrayCache {
+                private mixed $value;
+
+                public function __construct(mixed $value)
+                {
+                    $this->value = $value;
+                }
+
+                public function get(string $key, mixed $default = null): mixed
+                {
+                    return $this->value;
+                }
+            };
+            $caches[] = $cache;
+        }
+        foreach ($caches as $cache) {
+            $flowData = self::processed($this->element(new FakeHttpClient(), $cache));
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        }
     }
 
     /**
@@ -259,6 +444,28 @@ class SharedCacheTests extends TestCase
         }
 
         return $builder->build();
+    }
+
+    /**
+     * The level at which a fetcher made for this one fetch logs that it
+     * failed.
+     */
+    private function levelOfAFailure(string $url, ?ArrayCache $cache, string $type = 'jwks_uri'): string
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            },
+            $cache
+        );
+        $fetch = $fetcher->fetch($url, $type);
+        $fetch->current();
+        $fetch->send(new HttpResponse(500, [], '', $url));
+        $this->assertCount(1, $levels);
+
+        return $levels[0];
     }
 
     private static function processed(AgentSignatureElement $element): FlowData

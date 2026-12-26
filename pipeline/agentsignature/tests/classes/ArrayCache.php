@@ -32,7 +32,7 @@ use Psr\SimpleCache\CacheInterface;
  * be made to throw on every call, standing in for the shared cache an
  * application supplies.
  */
-final class ArrayCache implements CacheInterface
+class ArrayCache implements CacheInterface
 {
     /** @var array<string, mixed> */
     public array $values = [];

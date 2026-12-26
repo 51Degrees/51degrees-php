@@ -153,6 +153,42 @@ class ElementTests extends TestCase
         }
     }
 
+    /**
+     * Any other character stays part of the authority, so the base differs
+     * from the one signed.
+     */
+    public function testOnlySpacesAndTabsAreTakenOffTheHostForTheAuthority(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        $results = [];
+        foreach ([" \t", "\n", "\r", "\x0b", "\0"] as $after) {
+            $results[] = Harness::reason(Harness::process($pipeline, Harness::signed(), [], 'site.example' . $after));
+        }
+
+        $this->assertSame(['Verified', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch'], $results);
+    }
+
+    /**
+     * A Host header that starts with a colon names no host. Each component
+     * is signed over the value with the default port removed and over the
+     * value as sent.
+     */
+    public function testAHostThatStartsWithAColonGivesNoAuthorityAndNoTargetUri(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        foreach ([':443' => '', ':' => ':', ':8443' => ':8443', ' :443' => '', '::1' => '::1'] as $host => $rebuilt) {
+            foreach ([$rebuilt, trim($host)] as $authority) {
+                foreach (['"@authority"' => $authority, '"@target-uri"' => 'https://' . $authority . '/p'] as $component => $value) {
+                    $headers = Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]);
+
+                    $flowData = Harness::process($pipeline, $headers, ['server.request-path' => '/p', 'server.request-query' => ''], $host);
+
+                    $this->assertSame(['Unverified', 'ComponentUnavailable'], [Harness::status($flowData), Harness::reason($flowData)], $component . ' from "' . $host . '"');
+                }
+            }
+        }
+    }
+
     public function testOnlySpacesAndTabsAreTakenOffAHeaderAndTheScheme(): void
     {
         $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);

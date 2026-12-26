@@ -49,6 +49,7 @@ final class Messages
     public const LOG_FETCH_LIMIT = "The key directory at '%s' was not fetched, because this element already holds %d fetches unfinished, so this request reports the Timeout status.";
     public const LOG_CARD_FETCH_FAILED = "The agent card at '%s' could not be read because %s. The signature status is unaffected.";
     public const LOG_REGISTRY_FETCH_FAILED = "The agent card registry at '%s' could not be read because %s. The signature status is unaffected.";
+    public const LOG_REGISTRY_CARDS_NOT_READ = "%d of the %d agent cards in the registry at '%s' could not be read.";
     public const LOG_REGISTRY_IGNORED = "The agent card registry at '%s' is ignored. The element reads a registry only at an HTTPS address that carries no user information and is not written as an address that is not globally reachable. The signature status is unaffected.";
     public const LOG_MILLISECOND_KEY_TIMES = "The key directory at '%s' carried key times in milliseconds where the standard uses seconds, so the times were divided by 1,000.";
     public const LOG_SHARED_SECRET = "A request was signed with the shared secret algorithm '%s' using key id '%s'. The Web Bot Auth protocol forbids shared secrets, so the signature was not verified. This points at a misconfigured agent and is worth an operator's attention.";
@@ -67,20 +68,27 @@ final class Messages
      * the message stays on one line and the text ends where the message's
      * own quote does. Each byte that is not a printable ASCII character is
      * written as an escape, as is the quote mark, and a backslash as two, so
-     * an escape and the same characters sent as text read apart.
+     * an escape and the same characters sent as text read apart. The text
+     * is written one byte at a time, and ends with "..." before the first
+     * one that would pass the limit, so an escape is never cut.
      */
     public static function loggable(string $text): string
     {
-        // Every character is written as at least one, so those past the
-        // limit are not needed.
-        $written = (string) preg_replace_callback(
-            '~[^\x20-\x7e]|[\'\\\\]~',
-            static fn (array $match): string => $match[0] === '\\' ? '\\\\' : sprintf('\\x%02x', ord($match[0])),
-            substr($text, 0, self::MAX_LOGGED_CHARACTERS + 1)
-        );
+        $written = '';
+        $length = strlen($text);
+        for ($i = 0; $i < $length; ++$i) {
+            $next = $text[$i];
+            if ($next === '\\') {
+                $next = '\\\\';
+            } elseif ($next < ' ' || $next > '~' || $next === "'") {
+                $next = sprintf('\\x%02x', ord($next));
+            }
+            if (strlen($written) + strlen($next) > self::MAX_LOGGED_CHARACTERS) {
+                return $written . '...';
+            }
+            $written .= $next;
+        }
 
-        return strlen($written) > self::MAX_LOGGED_CHARACTERS
-            ? substr($written, 0, self::MAX_LOGGED_CHARACTERS) . '...'
-            : $written;
+        return $written;
     }
 }

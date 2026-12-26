@@ -157,6 +157,36 @@ class VerificationTests extends TestCase
         $this->assertSame(['ecdsa-p256-sha256', 'ed25519', 'rsa-pss-sha512'], array_keys($checked));
     }
 
+    /**
+     * A key on another curve is for another algorithm than the one the
+     * signature names, so the algorithm is unsupported.
+     */
+    public function testAnEcKeyWithItsCurveInAnotherCaseGivesAMismatchAndOneOnAnotherCurveIsUnsupported(): void
+    {
+        $results = [];
+        foreach (['p-256', 'P-384'] as $curve) {
+            $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [[
+                'kty' => 'EC',
+                'crv' => $curve,
+                'x' => 'DIbIFztEMPD1C7DV2C-ACWnA_qELyoQZi8wj7r1dUUk',
+                'y' => '6OvRC6QScFkweId2jgM8dI5S4mo6l6VTxY0VyC3l6gA',
+                'kid' => 'k',
+            ]]]));
+
+            $flowData = Harness::process(
+                Harness::pipeline([SourceEngine::desktopChrome(), Harness::element($client)]),
+                Harness::signed(['keyId' => 'k', 'algorithm' => 'ecdsa-p256-sha256'])
+            );
+
+            $results[$curve] = [Harness::status($flowData), Harness::reason($flowData)];
+        }
+
+        $this->assertSame([
+            'p-256' => ['Invalid', 'SignatureMismatch'],
+            'P-384' => ['Unverified', 'UnsupportedAlgorithm'],
+        ], $results);
+    }
+
     public function testAKeyWithNoCurveOrOneInAnotherCaseGivesAMismatchAndTheAlgorithmSigned(): void
     {
         $key = json_decode(RequestSigner::directory(), true)['keys'][0];

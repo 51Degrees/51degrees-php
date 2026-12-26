@@ -27,11 +27,15 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
+use fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
@@ -42,6 +46,8 @@ use fiftyone\pipeline\core\Pipeline;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/classes/ElapsedTime.php';
+
 /**
  * Fetching, checking and caching key directories.
  *
@@ -49,6 +55,8 @@ use PHPUnit\Framework\TestCase;
  */
 class DirectoryTests extends TestCase
 {
+    private const REGISTRY = 'https://registry.example/list';
+
     private float $now = Harness::NOW;
 
     public function testManyRequestsForOneAgentMakeOneFetch(): void
@@ -540,6 +548,31 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * The same header with no parameter is rebuilt.
+     */
+    public function testAResponseSignatureOverAComponentWithSfBsOrTrMakesTheDirectoryUnavailable(): void
+    {
+        $this->assertSame('Verified', $this->reasonWithAResponseSignedOver('"x-note"', 'a=1'));
+        foreach (['sf', 'bs', 'tr'] as $flag) {
+            foreach (['"x-note"' => 'a=1', '"@authority";req' => 'signature-agent.example'] as $component => $value) {
+                $component .= ';' . $flag;
+                $this->assertSame('DirectoryUnavailable', $this->reasonWithAResponseSignedOver($component, $value), $component);
+            }
+        }
+    }
+
+    /**
+     * The key names one member of the header, which is not rebuilt, whether
+     * the signature is over the whole header or over the member.
+     */
+    public function testAResponseSignatureOverAComponentWithKeyMakesTheDirectoryUnavailable(): void
+    {
+        foreach (['a=1', '1'] as $value) {
+            $this->assertSame('DirectoryUnavailable', $this->reasonWithAResponseSignedOver('"x-note";key="a"', $value), $value);
+        }
+    }
+
     public function testAResponseSignatureOverAValueThatIsNotAsciiMakesTheDirectoryUnavailable(): void
     {
         $url = RequestSigner::DIRECTORY_URL;
@@ -944,6 +977,397 @@ class DirectoryTests extends TestCase
         $this->assertCount(10, $logger->messages['debug'] ?? []);
     }
 
+    /**
+     * An address already warned of has a warning again after an hour, and
+     * so does a new one after the limit was reached.
+     */
+    public function testTheAddressesWarnedOfAreForgottenAfterAnHour(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        $fail = static function (string $url) use ($fetcher): void {
+            $fetch = $fetcher->fetch($url, 'jwks_uri');
+            $fetch->current();
+            $fetch->send(new HttpResponse(500, [], '', $url));
+        };
+        for ($i = 0; $i < 1000; ++$i) {
+            $fail('https://agent' . $i . '.example');
+        }
+        $this->assertSame(['warning' => 1000], array_count_values($levels));
+
+        $levels = [];
+        $this->pass(60 * 60 - 60);
+        $fail('https://agent0.example');
+        $fail('https://new.example');
+        $this->pass(60);
+        $fail('https://agent0.example');
+        $fail('https://new.example');
+        $fail('https://agent0.example');
+
+        $this->assertSame(['debug', 'debug', 'warning', 'warning', 'debug'], $levels);
+    }
+
+    /**
+     * A key id already warned of, and a new one once 1,000 were, is logged
+     * at debug level.
+     */
+    public function testASharedSecretNotWarnedOfIsLoggedAtDebugLevel(): void
+    {
+        $logger = self::keepingLogger();
+        $client = new FakeHttpClient();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+        $counts = function (int $agent) use ($logger, $client, $pipeline): array {
+            $url = 'https://agent' . $agent . '.example/keys';
+            $client->addDirectory($url, '{"keys":[{"kty":"oct","kid":"key' . $agent . '"}]}', 'application/json');
+            $flowData = Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => $url,
+                'agentParameters' => ';type=jwks_uri',
+                'keyId' => 'key' . $agent,
+                'algorithm' => 'hmac-sha256',
+            ]));
+            $this->assertSame('UnsupportedAlgorithm', Harness::reason($flowData));
+            $result = [];
+            foreach (['warning', 'debug'] as $level) {
+                $result[] = count(array_filter($logger->messages[$level] ?? [], static fn (string $m): bool => strpos($m, 'shared secret algorithm') !== false));
+            }
+
+            return $result;
+        };
+
+        $this->assertSame([1, 0], $counts(0));
+        $this->assertSame([1, 1], $counts(0));
+        for ($i = 1; $i < 1000; ++$i) {
+            $last = $counts($i);
+        }
+        $this->assertSame([1000, 1], $last);
+        $this->assertSame([1000, 2], $counts(1000));
+    }
+
+    /**
+     * Each key is kept in one size, however long the address or the key id
+     * is, and two that differ only at the end stay apart.
+     */
+    public function testTheKeysWarnedOfAreKeptAsDigests(): void
+    {
+        $keys = (function (): array {
+            foreach (['1', '2'] as $end) {
+                $key = 'https://agent.example/' . str_repeat('a', 5000) . $end;
+                $this->fetcher->failed($key, 'directory', 'the request was redirected');
+                $this->logPending($key);
+                $this->reportUnsupportedAlgorithm('hmac-sha256', $key);
+            }
+            $failures = (fn (): array => $this->failuresLogged)->call($this->fetcher);
+
+            return array_map('array_keys', [$failures, $this->pendingLogged, $this->sharedSecretKeysLogged]);
+        })->call($this->element(new FakeHttpClient()));
+
+        $lengths = array_map(static fn (array $set): array => array_map('strlen', $set), $keys);
+        $this->assertSame([[40, 40], [64, 64], [64, 64]], $lengths);
+    }
+
+    /**
+     * A redirected fetch was tried, so it has a warning. No fetch is tried
+     * for a directory carried in the header, so it is logged at debug level.
+     */
+    public function testTheLevelOfAFailureFollowsWhetherAFetchWasTried(): void
+    {
+        $redirected = new HttpResponse(
+            200,
+            ['content-type' => ['application/http-message-signatures-directory+json']],
+            RequestSigner::directory(),
+            'https://elsewhere.example/keys'
+        );
+        $inline = 'data:application/http-message-signatures-directory+json;base64,' . base64_encode('{');
+        foreach ([
+            ['warning', [], 'the request was redirected'],
+            ['debug', ['signatureAgent' => $inline], 'the directory could not be read'],
+        ] as [$level, $options, $reason]) {
+            $logger = self::keepingLogger();
+            $client = (new FakeHttpClient())->add(RequestSigner::DIRECTORY_URL, $redirected);
+            $element = $this->element($client, ['AllowInlineDirectory' => true]);
+
+            $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed($options));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame([$level], array_keys($logger->messages));
+            $this->assertCount(1, $logger->messages[$level]);
+            $this->assertStringContainsString($reason, $logger->messages[$level][0]);
+        }
+    }
+
+    public function testAKeyIdOfASharedSecretIsForgottenAfterAnHour(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client),
+            ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'],
+            'UnsupportedAlgorithm',
+            'shared secret'
+        ));
+    }
+
+    public function testASystemClockSetBackKeepsNoWarningOfASharedSecretBack(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client),
+            ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'],
+            'UnsupportedAlgorithm',
+            'shared secret',
+            24 * 60 * 60
+        ));
+    }
+
+    public function testADirectoryWithATimeoutIsForgottenAfterAnHour(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 2 * 60 * 60 * 1000]),
+            [],
+            'DirectoryPending',
+            'had not been fetched'
+        ));
+    }
+
+    public function testASystemClockSetBackKeepsNoWarningOfATimeoutBack(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 2 * 60 * 60 * 1000]),
+            [],
+            'DirectoryPending',
+            'had not been fetched',
+            24 * 60 * 60
+        ));
+    }
+
+    public function testASystemClockSetBackKeepsNoWarningOfAFailedFetchBack(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        foreach ([0, 60 * 60 - 60, 60] as $i => $seconds) {
+            $this->pass($seconds);
+            $fetch = $fetcher->fetch('https://agent.example', 'jwks_uri');
+            $fetch->current();
+            $fetch->send(new HttpResponse(500, [], '', 'https://agent.example'));
+            if ($i === 0) {
+                $this->now -= 24 * 60 * 60;
+            }
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning'], $levels);
+    }
+
+    /**
+     * Whether a request or an agent card names the address, it has a
+     * warning for each kind of document it is fetched as, and none when it
+     * fails as the same kind again.
+     */
+    public function testAnAddressHasAWarningForEachKindOfDocument(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        $address = 'https://agent.example/a';
+        $cardUrl = 'https://agent.example/card';
+        $card = (string) json_encode(['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $address]);
+        $level = static function (\Generator $fetch) use (&$levels, $cardUrl, $card): string {
+            $levels = [];
+            while ($fetch->valid()) {
+                $url = $fetch->current()->url;
+                $fetch->send($url === $cardUrl
+                    ? new HttpResponse(200, ['content-type' => ['application/json']], $card, $url)
+                    : new HttpResponse(500, [], '', $url));
+            }
+
+            return implode(' ', $levels);
+        };
+
+        $this->assertSame(
+            ['warning', 'debug', 'warning', 'debug', 'warning', 'debug', 'debug'],
+            [
+                $level($fetcher->fetch($address, 'directory')),
+                $level($fetcher->fetch($address, 'directory')),
+                $level($fetcher->fetch($cardUrl, 'cimd')),
+                $level($fetcher->fetch($address, 'jwks_uri')),
+                $level($fetcher->fetch($address, 'cimd')),
+                $level($fetcher->fetch($address, 'cimd')),
+                $level($fetcher->fetch($address, 'directory')),
+            ]
+        );
+    }
+
+    /**
+     * Moves both the system clock and the time hrtime gives.
+     */
+    private function pass(int $seconds): void
+    {
+        $this->now += $seconds;
+        ElapsedTime::advance($seconds);
+    }
+
+    /**
+     * How many warnings with the text there are after a request, after
+     * another a minute before the hour ends, and after each of two at its
+     * end. The system clock is set back by the seconds given after the first.
+     *
+     * @param array<string, mixed> $options
+     * @return array<int>
+     */
+    private function warningsAcrossAnHour(AgentSignatureElement $element, array $options, string $reason, string $text, int $setBack = 0): array
+    {
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        $counts = [];
+        foreach ([0, 60 * 60 - 60, 60, 0] as $i => $seconds) {
+            $this->now -= $i === 1 ? $setBack : 0;
+            $this->pass($seconds);
+            $flowData = Harness::process($pipeline, Harness::signed($options + [
+                'created' => (string) (int) $this->now,
+                'expires' => (string) (int) ($this->now + 60),
+            ]));
+            $this->assertSame($reason, Harness::reason($flowData));
+            $counts[] = count(array_filter($logger->messages['warning'] ?? [], static fn (string $m): bool => strpos($m, $text) !== false));
+        }
+
+        return $counts;
+    }
+
+    /**
+     * A refused address takes no place among those warned of, so a fetch
+     * that is tried and fails after many of them still has a warning.
+     */
+    public function testAnAddressTheElementRefusesWritesNoWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $client = new FakeHttpClient();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+        for ($i = 0; $i < 1010; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => sprintf('https://10.0.%d.%d', intdiv($i, 256), $i % 256),
+                'agentParameters' => $i % 2 === 0 ? '' : ';type=cimd',
+            ]));
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        }
+
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+        $this->assertCount(1010, $logger->messages['debug'] ?? []);
+        $this->assertSame([], $client->started);
+
+        Harness::process($pipeline, Harness::signed());
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * The client gives the reason for a name whose addresses are all
+     * refused. Any other reason is a fetch that was tried.
+     */
+    public function testANameWithOnlyRefusedAddressesWritesNoWarning(): void
+    {
+        foreach (['', ';type=cimd'] as $type) {
+            foreach ([CurlHttpClient::REFUSED_ADDRESS => 0, 'the connection failed' => 1] as $reason => $warnings) {
+                $logger = self::keepingLogger();
+                $client = new FakeHttpClient();
+                $client->startFails = $reason;
+                $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+
+                Harness::process($pipeline, Harness::signed(['agentParameters' => $type]));
+
+                $this->assertCount($warnings, $logger->messages['warning'] ?? [], $reason . $type);
+                $this->assertCount(1 - $warnings, $logger->messages['debug'] ?? [], $reason . $type);
+            }
+        }
+    }
+
+    public function testAFetchThatRunsOutOfTimeWritesAWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $client = Harness::answering();
+        $client->startMs = 300;
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 3000, 'FetchTimeout' => 500]);
+
+        $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed());
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than 500ms", $logger->messages['warning'][0]);
+    }
+
+    public function testACardWhoseKeysRunOutOfTimeWritesTheWarningOfTheKeys(): void
+    {
+        $logger = self::keepingLogger();
+        $cardUrl = 'https://agent.example/card';
+        $keysUrl = 'https://agent.example/keys';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
+        $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
+        $client->heldUrls = [$keysUrl];
+        // Starting the requests uses up the fetch's time, so it ends before
+        // the time limit of the request it is on.
+        $client->startMs = 600;
+        $element = $this->element($client, ['WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        // A request that names the keys itself fetches them as the same type,
+        // so it has no warning of its own.
+        foreach ([$cardUrl => ';type=cimd', $keysUrl => ';type=jwks_uri'] as $url => $type) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $url, 'agentParameters' => $type]));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString("'" . $keysUrl . "' could not be read because the fetch took longer than 1000ms", $logger->messages['warning'][0]);
+        }
+    }
+
+    /**
+     * A fetch is not tried where its time is up before its request is sent,
+     * so it is logged at debug level and the address keeps its warning.
+     */
+    public function testAFetchWithNoTimeLeftWritesNoWarning(): void
+    {
+        $cardUrl = 'https://agent.example/card';
+        $keysUrl = 'https://agent.example/keys';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
+        // The first has no time at all, and the second uses it all to start
+        // the request for the card.
+        foreach ([[0, 0, $cardUrl, []], [150, 100, $keysUrl, [$cardUrl]]] as [$startMs, $timeout, $url, $started]) {
+            $logger = self::keepingLogger();
+            $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
+            $client->startMs = $startMs;
+            $element = $this->element($client, ['WaitBudget' => 1000, 'FetchTimeout' => $timeout]);
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $cardUrl, 'agentParameters' => ';type=cimd']));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame([], $logger->messages['warning'] ?? []);
+            $this->assertCount(1, $logger->messages['debug'] ?? []);
+            $this->assertStringContainsString("'" . $url . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages['debug'][0]);
+            $this->assertSame($started, $client->started);
+        }
+    }
+
     public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
     {
         foreach (['', ';type=cimd'] as $type) {
@@ -996,7 +1420,7 @@ class DirectoryTests extends TestCase
             $this->assertFalse($fetcher->fetch($address, 'jwks_uri')->valid());
         }
 
-        $this->assertSame(['warning', 'debug'], array_column($messages, 0));
+        $this->assertSame(['debug', 'debug'], array_column($messages, 0));
         $this->assertStringStartsWith(
             "The key directory at 'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' could not be read because ",
             $messages[0][1]
@@ -1015,6 +1439,245 @@ class DirectoryTests extends TestCase
         $this->assertStringContainsString("'https://registry.example/list'", $logger->messages['warning'][0]);
     }
 
+    /**
+     * Each card a registry lists that can't be read has a warning once an
+     * hour, and each read of the registry ends with one that gives how many
+     * there were.
+     */
+    public function testARegistryReadEndsWithTheNumberOfCardsNotRead(): void
+    {
+        $client = self::registry(['good1', 'good2', 'bad1', 'bad2', 'bad3'], ['good1', 'good2']);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        $closing = "3 of the 5 agent cards in the registry at '" . self::REGISTRY . "' could not be read.";
+        foreach ([[3, 0, 1], [3, 3, 2]] as [$warned, $debug, $closed]) {
+            self::readRegistries($element, $pipeline);
+
+            $this->assertCount($warned, self::cardLines($logger, 'warning'));
+            $this->assertCount($debug, self::cardLines($logger, 'debug'));
+            $this->assertSame($closed, count(array_keys($logger->messages['warning'] ?? [], $closing, true)));
+            $this->assertCount($warned + $closed, $logger->messages['warning'] ?? []);
+        }
+    }
+
+    public function testARegistryWithEveryCardReadHasNoWarning(): void
+    {
+        $client = self::registry(['good1', 'good2'], ['good1', 'good2']);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $this->assertContains('https://good2.example/card', $client->started);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A registry with a line of each kind. A card counts where it was read,
+     * where its name has only addresses the element refuses, where its fetch
+     * was tried and failed, and where the time ran out before it. An address
+     * refused as it is written and a comment do not count. The cards are read
+     * one after another, so none can fail to start because too many fetches
+     * are running.
+     */
+    public function testTheCardsNotReadAreCountedByKindOfLine(): void
+    {
+        $card = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $client = self::registry(['good', 'refused', 'failed', 'skipped'], ['good'], "# cards\n\nhttps://10.0.0.1/card\n");
+        $client->add($card('refused'), HttpResponse::failed($card('refused'), CurlHttpClient::REFUSED_ADDRESS));
+        $client->heldUrls = [$card('failed')];
+        // Starting the requests uses some of the fetch's time, so it ends
+        // before the time limit of the request it is on.
+        $client->startMs = 20;
+        $later = 'https://registry.example/later';
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $later], 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(3, $warnings);
+        $this->assertStringContainsString("The agent card at '" . $card('failed') . "' could not be read because the fetch took longer than 1000ms", $warnings[0]);
+        $this->assertSame("3 of the 4 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        $this->assertStringContainsString("The agent card registry at '" . $later . "' could not be read because the fetch timeout ran out before it was read.", $warnings[2]);
+        $this->assertCount(1, self::cardLines($logger, 'debug'));
+        $this->assertStringContainsString("'" . $card('refused') . "'", self::cardLines($logger, 'debug')[0]);
+        $this->assertNotContains($card('skipped'), $client->started);
+    }
+
+    /**
+     * Where the time runs out on a registry, it and each one after it have a
+     * warning of their own.
+     */
+    public function testEachRegistryNotReadInTimeHasItsOwnWarning(): void
+    {
+        $registries = [self::REGISTRY, 'https://second.example/list', 'https://third.example/list'];
+        $client = Harness::answering();
+        $client->heldUrls = [self::REGISTRY];
+        // Starting the request uses some of the fetch's time, so it ends
+        // before the time limit of the request it is on.
+        $client->startMs = 20;
+        $element = $this->element($client, ['Registry' => $registries, 'WaitBudget' => 5000, 'FetchTimeout' => 500]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(3, $warnings);
+        foreach ($registries as $i => $registry) {
+            $this->assertStringContainsString("The agent card registry at '" . $registry . "' could not be read because " . ($i === 0 ? 'the fetch took longer than 500ms.' : 'the fetch timeout ran out before it was read.'), $warnings[$i]);
+        }
+    }
+
+    /**
+     * A client that fails in any way on the first registry, or on a card it
+     * lists, leaves the registry after it to be read, with a warning that
+     * names what failed and why.
+     *
+     * @dataProvider clientFailures
+     */
+    #[DataProvider('clientFailures')]
+    public function testARegistryIsReadWhereTheClientFailsOnTheOneBefore(string $failing, string $how, string $cause): void
+    {
+        $second = 'https://second.example/list';
+        $answering = self::registry(['bad'], ['good']);
+        $answering->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], 'https://good.example/card', $second));
+        $client = new class ($answering, $failing, $how) implements HttpClient {
+            private FakeHttpClient $answering;
+            private string $failing;
+            private string $how;
+
+            public function __construct(FakeHttpClient $answering, string $failing, string $how)
+            {
+                $this->answering = $answering;
+                $this->failing = $failing;
+                $this->how = $how;
+            }
+
+            public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
+            {
+                if ($url !== $this->failing) {
+                    return $this->answering->start($url, $headers, $maxBytes, $timeoutMs);
+                }
+                if ($this->how === 'start') {
+                    throw new \RuntimeException('the client failed');
+                }
+
+                return new class () implements HttpTransfer {
+                    public function wait(int $milliseconds): ?HttpResponse
+                    {
+                        throw new \RuntimeException('the client failed');
+                    }
+                };
+            }
+        };
+        $element = $this->element($answering, ['HttpClient' => $client, 'Registry' => [self::REGISTRY, $second], 'WaitBudget' => 5000]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $this->assertContains('https://good.example/card', $answering->started);
+        $warnings = $logger->messages['warning'] ?? [];
+        // The registry of the card has a line that gives how many were not read.
+        $this->assertCount($failing === self::REGISTRY ? 1 : 2, $warnings);
+        $this->assertStringContainsString("'" . $failing . "' could not be read because " . $cause . '.', $warnings[0]);
+        $this->assertStringNotContainsString($second, implode(' ', $warnings));
+    }
+
+    /**
+     * @return array<string, array<string>>
+     */
+    public static function clientFailures(): array
+    {
+        $card = 'https://bad.example/card';
+
+        return [
+            'a registry it throws on as it starts' => [self::REGISTRY, 'start', 'the client failed'],
+            'a registry it throws on as it waits' => [self::REGISTRY, 'wait', 'the client failed'],
+            'a card it throws on as it starts' => [$card, 'start', 'the client failed'],
+            'a card it throws on as it waits' => [$card, 'wait', 'the client failed'],
+        ];
+    }
+
+    /**
+     * More than 1,000 cards of a registry that can't be read leave the
+     * warning of a card that a request names, and that warning leaves
+     * theirs, with a supplied cache and without one.
+     */
+    public function testRegistryCardsHaveALimitOfTheirOwn(): void
+    {
+        foreach ([null, new ArrayCache()] as $cache) {
+            $client = self::registry(array_map(static fn (int $i): string => 'bad' . $i, range(0, 1009)), []);
+            $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 10000, 'FetchTimeout' => 10000, 'Cache' => $cache]);
+            $logger = self::keepingLogger();
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+            $request = static fn (string $name) => Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => 'https://' . $name . '.example/card', 'agentParameters' => ';type=cimd',
+            ]));
+
+            $request('bad0');
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+
+            self::readRegistries($element, $pipeline);
+            // In a supplied cache some of the cards share a place.
+            $cards = $cache === null ? 1000 : count(preg_grep('~^agentsignature\.cards\.[0-9]{1,3}$~', array_keys($cache->values)) ?: []);
+            $this->assertGreaterThan(600, $cards);
+            $this->assertCount($cards + 2, $logger->messages['warning'] ?? []);
+            $this->assertCount(1010 - $cards, self::cardLines($logger, 'debug'));
+            $this->assertStringStartsWith('1010 of the 1010 agent cards', $logger->messages['warning'][$cards + 1]);
+
+            $request('bad1');
+            $this->assertCount($cards + 3, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString("'https://bad1.example/card'", $logger->messages['warning'][$cards + 2]);
+            foreach (array_keys($cache->values ?? []) as $key) {
+                $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
+            }
+        }
+    }
+
+    /**
+     * A client that serves a registry of the cards with these names, and
+     * those of them to be read, with the test directory.
+     *
+     * @param array<string> $listed
+     * @param array<string> $read
+     */
+    private static function registry(array $listed, array $read, string $before = ''): FakeHttpClient
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $client = Harness::answering();
+        $client->add(self::REGISTRY, new HttpResponse(200, ['content-type' => ['text/plain']], $before . implode("\n", array_map($url, $listed)), self::REGISTRY));
+        foreach ($read as $name) {
+            $client->addDirectory($url($name), (string) json_encode([
+                'client_id' => $url($name), 'client_name' => 'Agent', 'jwks_uri' => 'https://' . $name . '.example/keys',
+            ]), 'application/json');
+        }
+
+        return $client;
+    }
+
+    /**
+     * Reads the registries with a request, as though none had yet.
+     */
+    private static function readRegistries(AgentSignatureElement $element, Pipeline $pipeline): void
+    {
+        (function (): void {
+            $this->cards = null;
+        })->call($element);
+        Harness::process($pipeline, Harness::signed());
+    }
+
+    /**
+     * The messages at a level about one agent card.
+     *
+     * @return array<string>
+     */
+    private static function cardLines(Logger $logger, string $level): array
+    {
+        return array_values(array_filter($logger->messages[$level] ?? [], static fn (string $m): bool => strpos($m, 'The agent card at') === 0));
+    }
+
     public function testTextIsLoggedAsPrintableCharactersCutTo200(): void
     {
         $this->assertSame('a "b" ~', Messages::loggable('a "b" ~'));
@@ -1022,6 +1685,159 @@ class DirectoryTests extends TestCase
         $this->assertSame('\\\\x0a \\x0a\\x7f\\xc3\\xa9', Messages::loggable("\\x0a \n\x7f\u{e9}"));
         $this->assertSame(str_repeat('a', 200), Messages::loggable(str_repeat('a', 200)));
         $this->assertSame(str_repeat('a', 200) . '...', Messages::loggable(str_repeat('a', 201)));
+        $this->assertSame('019 ', Messages::loggable('019 '));
+    }
+
+    public function testAnEscapeIsNeverCut(): void
+    {
+        $letters = str_repeat('a', 199);
+        foreach (["\n", '\\', "\nb", "'"] as $after) {
+            $this->assertSame($letters . '...', Messages::loggable($letters . $after));
+        }
+        $this->assertSame(str_repeat('a', 196) . '\\x0a', Messages::loggable(str_repeat('a', 196) . "\n"));
+    }
+
+    /**
+     * The reason for a request whose key directory response is signed over
+     * the request's authority and one more component, whose line in the
+     * signature base holds $value. The response has an X-Note header of
+     * "a=1".
+     */
+    private function reasonWithAResponseSignedOver(string $component, string $value): string
+    {
+        $params = '("@authority";req ' . $component . ');created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $base = '"@authority";req: signature-agent.example' . "\n" . $component . ': ' . $value . "\n" .
+            '"@signature-params": ' . $params;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directory(), 'application/http-message-signatures-directory+json', [
+            'x-note' => ['a=1'],
+            'signature' => ['d=:' . base64_encode(RequestSigner::signBytes($base)) . ':'],
+            'signature-input' => ['d=' . $params],
+        ]);
+
+        return Harness::reason(Harness::process(self::pipeline($this->element($client)), Harness::signed()));
+    }
+
+    /**
+     * A logger that throws on every message leaves the request the answer it
+     * has with one that works, whichever message it is, and leaves no fetch
+     * unfinished.
+     *
+     * @dataProvider messagesOfARequest
+     * @param array<string, mixed> $settings
+     * @param array<string, mixed> $options
+     * @param array<string> $texts what each message holds, in order
+     */
+    #[DataProvider('messagesOfARequest')]
+    public function testALoggerThatThrowsLeavesTheRequestItsAnswer(\Closure $client, array $settings, array $options, string $status, string $reason, array $texts, int $unfinished = 0): void
+    {
+        $logger = self::throwingLogger();
+        $element = $this->element($client(), $settings);
+
+        $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed($options));
+
+        $this->assertSame([], array_map(static fn (\Throwable $e): string => $e->getMessage(), $flowData->errors));
+        $this->assertSame([$status, $reason], [Harness::status($flowData), Harness::reason($flowData)]);
+        $this->assertCount(count($texts), $logger->given);
+        foreach ($texts as $i => $text) {
+            $this->assertStringContainsString($text, $logger->given[$i]);
+        }
+        $this->assertSame($unfinished, $element->unfinishedFetchCount());
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    public static function messagesOfARequest(): array
+    {
+        $held = static function (): FakeHttpClient {
+            $client = Harness::answering();
+            $client->held = true;
+
+            return $client;
+        };
+        $secret = static fn (): FakeHttpClient => (new FakeHttpClient())
+            ->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+        $milliseconds = static function (): FakeHttpClient {
+            $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+            $key['nbf'] = (RequestSigner::CREATED - 10) * 1000;
+
+            return (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => [$key]]));
+        };
+        $slow = ['WaitBudget' => 1, 'FetchTimeout' => 60000];
+        $inline = 'data:application/http-message-signatures-directory+json;base64,' . base64_encode('{');
+
+        return [
+            'a failed fetch' => [static fn (): FakeHttpClient => new FakeHttpClient(), [], [], 'Unverified', 'DirectoryUnavailable', ['the response status was 404']],
+            'a fetch out of time' => [$held, ['WaitBudget' => 5000, 'FetchTimeout' => 100], [], 'Unverified', 'DirectoryUnavailable', ['could not be read because']],
+            'an unreadable directory in the header' => [static fn (): FakeHttpClient => new FakeHttpClient(), ['AllowInlineDirectory' => true], ['signatureAgent' => $inline], 'Unverified', 'DirectoryUnavailable', ['the directory could not be read']],
+            'a Timeout' => [$held, $slow, [], 'Timeout', 'DirectoryPending', ['had not been fetched'], 1],
+            'a shared secret' => [$secret, [], ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'], 'Unverified', 'UnsupportedAlgorithm', ['shared secret algorithm']],
+            'key times in milliseconds' => [$milliseconds, [], [], 'Verified', 'Verified', ['key times in milliseconds']],
+            'a registry that fails' => [static fn (): FakeHttpClient => Harness::answering(), ['Registry' => self::REGISTRY], [], 'Verified', 'Verified', ['The agent card registry at']],
+            'a registry card that fails' => [static fn (): FakeHttpClient => self::registry(['bad'], []), ['Registry' => self::REGISTRY], [], 'Verified', 'Verified', ['The agent card at', '1 of the 1 agent cards']],
+        ];
+    }
+
+    public function testALoggerThatThrowsLeavesTheAnswerWhereNoMoreFetchesCanStart(): void
+    {
+        $limit = \fiftyone\pipeline\agentsignature\Constants::MAX_UNFINISHED_FETCHES;
+        $client = Harness::answering();
+        $client->held = true;
+        $logger = self::throwingLogger();
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        for ($i = 0; $i <= $limit; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame('Timeout', Harness::status($flowData));
+        }
+
+        $this->assertStringContainsString('already holds ' . $limit . ' fetches unfinished', $logger->given[$limit]);
+    }
+
+    /**
+     * The messages written as the Pipeline is built leave it built, with a
+     * logger that throws, and its requests answered.
+     */
+    public function testALoggerThatThrowsLeavesThePipelineBuilt(): void
+    {
+        $logger = self::throwingLogger();
+        $element = $this->element(Harness::answering(), ['Registry' => 'http://registry.example/']);
+        $thrown = null;
+        $status = null;
+        try {
+            $status = Harness::status(Harness::process(Harness::pipeline([$element, SourceEngine::desktopChrome()], $logger), Harness::signed()));
+        } catch (\RuntimeException $e) {
+            $thrown = $e->getMessage();
+        }
+
+        $this->assertNull($thrown);
+        $this->assertSame('Verified', $status);
+        $this->assertCount(2, $logger->given);
+        $this->assertStringContainsString('is ignored', $logger->given[0]);
+        $this->assertSame(Messages::LOG_IS_CRAWLER_POSITION, $logger->given[1]);
+    }
+
+    /**
+     * A logger that keeps the element's messages and throws on each.
+     */
+    private static function throwingLogger(): Logger
+    {
+        return new class ('debug') extends Logger {
+            /** @var array<string> The messages given */
+            public array $given = [];
+
+            public function log(string $level, string $message): void
+            {
+                // The element writes no errors, so an error is the Pipeline's.
+                if ($level !== 'error') {
+                    $this->given[] = $message;
+                    throw new \RuntimeException('the logger failed');
+                }
+            }
+        };
     }
 
     private static function keepingLogger(): Logger

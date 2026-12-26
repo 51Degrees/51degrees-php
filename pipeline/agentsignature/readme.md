@@ -94,7 +94,7 @@ letter case, as a Pipeline configuration file gives them under
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
 | Clock | the system clock | A callable giving the time in seconds, in code only. |
-| Cache | none | A PSR-16 cache that keeps key directories between requests, in code only. See below. |
+| Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
 ## Keys and caching in PHP
 
@@ -117,15 +117,47 @@ $element = (new AgentSignatureElementBuilder())
 The element writes a directory to that cache, as plain values, once a
 signature has verified with it, and an element built for a later request
 uses it while it is younger than the cache lifetime, without fetching it
-again. A failed fetch, or a directory no signature has verified with, is
-not written. The cache receives one entry for each key address a signature
-has verified with, each up to the maximum response size, so give it a size
+again. A directory that could not be read, or that no signature has verified
+with, is not written. The cache receives one entry for each key address a
+signature has verified with, each up to the maximum response size, and up to
+2,000 small entries for the warnings of failed fetches, so give it a size
 limit of its own rather than sharing a store the application needs. Each
 entry is written with a time to live of twice the cache lifetime, as keys
 already held answer for one more lifetime while refreshes fail. A cache that
 fails to read or write is left out, and the element's own cache answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
+
+A key directory or agent card that is fetched and cannot be read has one
+warning in the log for each address and kind of document, for up to 1,000 of
+them, and is logged at debug level after that. The kinds are a directory, the
+keys at a `jwks_uri`, and an agent card. An address the element does not fetch,
+or has no time left to fetch, is logged at debug level only. The addresses are
+forgotten 60 minutes after the first of them, so the limit is for each hour,
+and an address that still fails then has a warning again. With an HTTP client
+of your own, a host name that resolves to an address that may not be fetched
+counts as a failed fetch, so it is logged as a warning. The limit is for each
+element in each PHP process.
+
+Where a PSR-16 cache is supplied, every request that shares the cache also
+shares one limit. The cache has 1,000 places, and the address and kind of
+document choose one. A failure has a warning where its place is empty, and
+then fills it for 60 minutes. Two addresses can share a place, and while it is
+filled a failure of either is logged at debug level only. PSR-16 has no way to
+fill a place and check it in one step, so a request reads back what it wrote,
+and one whose place another request has filled since is logged at debug level.
+Requests that fill the same place at almost the same moment can still each
+write a warning. PHP processes that share a cache therefore share the limit
+only as closely as the cache allows, and the most is 1,000 warnings an hour
+for each process. A cache that fails leaves each element its own limit.
+
+The warnings of a Timeout and of a shared secret algorithm have the same limit
+for each element, with a supplied cache and without one.
+
+The agent cards a registry names follow the same rules with a count of their
+own, so they take no place among the 1,000 that requests name. Each read of a
+registry ends with one warning that gives how many of its cards could not be
+read, if any.
 
 A request waits for its fetches for one wait budget in all, across every
 signature it checks, and an agent card gets only the time the key

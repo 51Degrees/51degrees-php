@@ -159,14 +159,14 @@ final class SignatureAgentEntry
         if ($isBase64) {
             $metadata = substr($metadata, 0, -7);
         }
-        if (strncasecmp($metadata, Constants::DIRECTORY_MEDIA_TYPE, strlen(Constants::DIRECTORY_MEDIA_TYPE)) !== 0) {
+        // The media type ends the metadata, or a parameter follows it.
+        if (strcasecmp(explode(';', $metadata, 2)[0], Constants::DIRECTORY_MEDIA_TYPE) !== 0) {
             return null;
         }
         if ($isBase64) {
-            // Padded, with spaces, tabs and line breaks left out, as .NET
-            // reads base64.
-            $payload = str_replace([' ', "\t", "\r", "\n"], '', $payload);
-            if (strlen($payload) % 4 !== 0) {
+            // Padded, and with no spaces, which a URI does not hold and
+            // base64_decode leaves out.
+            if (strlen($payload) % 4 !== 0 || strpos($payload, ' ') !== false) {
                 return null;
             }
             $decoded = base64_decode($payload, true);

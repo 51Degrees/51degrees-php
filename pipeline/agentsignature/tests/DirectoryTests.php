@@ -599,15 +599,32 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
-    public function testSpacesInAnInlineDirectoryInBase64AreLeftOut(): void
+    public function testAnInlineDirectoryInBase64WithSpacesCannotBeRead(): void
     {
         $encoded = base64_encode(RequestSigner::directory());
-        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
-            substr($encoded, 0, 10) . ' ' . substr($encoded, 10)]);
+        foreach ([' ', '    '] as $spaces) {
+            $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
+                substr($encoded, 0, 10) . $spaces . substr($encoded, 10)]);
 
-        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
 
-        $this->assertSame('Verified', Harness::status($flowData));
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
+        }
+    }
+
+    public function testAnInlineDirectoryStatesTheDirectoryMediaTypeAndNoOther(): void
+    {
+        $type = 'application/http-message-signatures-directory+json';
+        $results = [];
+        foreach ([$type, strtoupper($type), $type . ';charset=utf-8', $type . 'x', $type . ' ', ' ' . $type, ''] as $stated) {
+            $headers = Harness::signed(['signatureAgent' => 'data:' . $stated . ';base64,' . base64_encode(RequestSigner::directory())]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+            $results[] = Harness::reason($flowData);
+        }
+
+        $this->assertSame(['Verified', 'Verified', 'Verified', 'Malformed', 'Malformed', 'Malformed', 'Malformed'], $results);
     }
 
     public function testAnInlineDirectoryInUnpaddedBase64CannotBeRead(): void

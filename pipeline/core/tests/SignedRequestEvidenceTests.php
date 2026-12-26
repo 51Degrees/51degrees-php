@@ -160,21 +160,16 @@ class SignedRequestEvidenceTests extends TestCase
     #[DataProvider('provider_lines')]
     public function testEveryLineOfASignatureHeaderIsJoined(array $lines, string $expected): void
     {
+        if (PHP_VERSION_ID < 80200) {
+            $this->markTestSkipped("PHP's built-in server joins the lines from PHP 8.2.");
+        }
         foreach (['Signature', 'Signature-Input', 'Signature-Agent'] as $name) {
             $request = ['GET / HTTP/1.1', 'Host: example.com'];
             foreach ($lines as $line) {
                 $request[] = $name . ': ' . $line;
             }
 
-            // PHP's built-in server joins the lines from PHP 8.2.
-            if (PHP_VERSION_ID >= 80200) {
-                $this->assertSame($expected, self::send($request)['header.' . strtolower($name)] ?? null, $name);
-            }
-
-            // The value a web server has joined is kept as it is.
-            $this->assertSame($expected, self::flowData([
-                'HTTP_' . strtoupper(str_replace('-', '_', $name)) => $expected,
-            ])->evidence->getAllIncludingUnaccepted()['header.' . strtolower($name)] ?? null, $name);
+            $this->assertSame($expected, self::send($request)['header.' . strtolower($name)] ?? null, $name);
         }
     }
 

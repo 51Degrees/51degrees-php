@@ -31,7 +31,7 @@ The examples and tests are in the [51degrees-php repository](https://github.com/
 
 To run the examples, you will need PHP and composer installed.
 Once these are available, install (or update) the dependencies required by the examples. 
-Navigate to the repository root and execute:
+Navigate to the folder that holds this readme, `device-detection/cloud` in the 51degrees-php repository, and execute:
 
 ```sh
 composer install
@@ -47,6 +47,7 @@ if dependencies were install previously.
 This will create the vendor directory containing autoload.php.
 
 Ensure the `_51DEGREES_RESOURCE_KEY` environment variable is set to your resource key prior to running the example scripts.
+The humanConfidenceWeb example also reads `_51DEGREES_LICENSE_KEY`, a License Key valid for Human Confidence, which its server needs to redeem the sealed value.
 Now navigate to the examples directory and start a PHP server with the relevant file. 
 For example:
 
@@ -68,7 +69,8 @@ The table below describes the examples that are available.
 | Example                                | Description |
 |----------------------------------------|-------------|
 | gettingStartedConsole                  | How to use the 51Degrees Cloud service to determine details about a device based on its User-Agent and User-Agent Client Hints HTTP header values. |
-| gettingStartedWeb                      | How to use the 51Degrees Cloud service to determine details about a device as part of a simple ASP.NET website. |
+| gettingStartedWeb                      | How to use the 51Degrees Cloud service to determine details about a device as part of a simple PHP website. |
+| humanConfidenceWeb                     | How to get Human Confidence for a visit. The page holds it only as a sealed value, which the server redeems with a License Key. |
 | tacLookupConsole                       | How to get device details from a TAC (Type Allocation Code) using the 51Degrees cloud service. |
 | nativeModelLookupConsole               | How to get device details from a native model name using the 51Degrees cloud service. |
 | metaDataConsole                        | Demonstrates how to access meta-data relating to the properties that device detection can populate. |
@@ -77,7 +79,7 @@ The table below describes the examples that are available.
 
 ## Tests
 This repo has tests for the examples. To run the tests, make sure PHPUnit 9.6 is installed then,
-in the root of this repo, call:
+in the folder that holds this readme, call:
 
 ```
 phpunit --fail-on-warning --log-junit test-results.xml

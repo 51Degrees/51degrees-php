@@ -576,7 +576,11 @@ class AgentSignatureElement extends FlowElement
      */
     private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component): ?string
     {
-        if ($name === '' || $component->hasParameter('req')) {
+        // The element rewrites no value, as sf, bs and tr ask, and a request
+        // is signed without a related request, which req names.
+        if ($name === '' || $component->hasParameter('req') ||
+            $component->hasParameter('sf') || $component->hasParameter('bs') ||
+            $component->hasParameter('tr')) {
             return null;
         }
         if ($name[0] === '@') {
@@ -610,10 +614,6 @@ class AgentSignatureElement extends FlowElement
             } catch (\InvalidArgumentException $e) {
                 return null;
             }
-        }
-        if ($component->hasParameter('sf') || $component->hasParameter('bs') ||
-            $component->hasParameter('tr')) {
-            return null;
         }
 
         return trim($header);

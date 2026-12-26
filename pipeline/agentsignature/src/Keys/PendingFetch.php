@@ -58,12 +58,13 @@ final class PendingFetch
     private bool $finished = false;
     /** @var mixed */
     private $result = null;
-    /** @var callable(string): mixed gives the result of a fetch that failed */
+    /** @var callable(string, ?FetchRequest): mixed gives the result of a fetch that failed */
     private $onFailure;
 
     /**
-     * @param callable(string): mixed $onFailure gives the result of a
-     *   fetch that threw or ran out of time, from the reason
+     * @param callable(string, ?FetchRequest): mixed $onFailure gives the
+     *   result of a fetch that threw or ran out of time, from the reason and
+     *   the request it was on, or null where it had made none
      */
     public function __construct(
         \Generator $fetch,
@@ -206,6 +207,6 @@ final class PendingFetch
     {
         $this->finished = true;
         $this->transfer = null;
-        $this->result = ($this->onFailure)($reason);
+        $this->result = ($this->onFailure)($reason, $this->request);
     }
 }

@@ -35,9 +35,13 @@ final class FetchRequest
     public string $url;
     public string $accept;
 
-    public function __construct(string $url, string $accept)
+    /** The type the address is fetched as, or null for a registry. */
+    public ?string $type;
+
+    public function __construct(string $url, string $accept, ?string $type = null)
     {
         $this->url = $url;
         $this->accept = $accept;
+        $this->type = $type;
     }
 }

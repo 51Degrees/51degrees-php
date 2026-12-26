@@ -149,7 +149,7 @@ final class DirectoryFetcher
 
             return null;
         }
-        $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE);
+        $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE, Constants::AGENT_TYPE_CIMD);
         $responseFailure = self::responseFailure($response, $url, 'the card');
         if ($responseFailure !== null) {
             $failure = $responseFailure;
@@ -221,7 +221,7 @@ final class DirectoryFetcher
      */
     private function fetchDirectory(string $url, string $type, ?AgentCard $card): \Generator
     {
-        $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE);
+        $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE, $type);
         $failure = self::responseFailure($response, $url, 'the document', false);
         if ($failure !== null) {
             return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);

@@ -201,7 +201,12 @@ final class DirectoryCache
                 ++$this->fetchCount;
                 $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
-                    fn (string $reason) => $this->fetcher->failed($url, $type, Messages::loggable($reason))
+                    // A card's keys have an address and type of their own.
+                    fn (string $reason, ?FetchRequest $request) => $this->fetcher->failed(
+                        $request->url ?? $url,
+                        $request->type ?? $type,
+                        Messages::loggable($reason)
+                    )
                 );
                 if (!$fetch->isFinished()) {
                     $this->unfinished[spl_object_id($fetch)] = $fetch;

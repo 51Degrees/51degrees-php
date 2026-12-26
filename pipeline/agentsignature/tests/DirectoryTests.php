@@ -1222,6 +1222,31 @@ class DirectoryTests extends TestCase
         $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than 100ms", $logger->messages['warning'][0]);
     }
 
+    public function testACardWhoseKeysRunOutOfTimeWritesTheWarningOfTheKeys(): void
+    {
+        $logger = self::keepingLogger();
+        $cardUrl = 'https://agent.example/card';
+        $keysUrl = 'https://agent.example/keys';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
+        $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
+        $client->heldUrls = [$keysUrl];
+        // Starting the requests uses up the fetch's time, so it ends before
+        // the time limit of the request it is on.
+        $client->startMs = 150;
+        $element = $this->element($client, ['WaitBudget' => 1000, 'FetchTimeout' => 250]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        // A request that names the keys itself fetches them as the same type,
+        // so it has no warning of its own.
+        foreach ([$cardUrl => ';type=cimd', $keysUrl => ';type=jwks_uri'] as $url => $type) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $url, 'agentParameters' => $type]));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString("'" . $keysUrl . "' could not be read because the fetch took longer than 250ms", $logger->messages['warning'][0]);
+        }
+    }
+
     public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
     {
         foreach (['', ';type=cimd'] as $type) {

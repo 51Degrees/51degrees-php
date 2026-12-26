@@ -39,8 +39,6 @@ final class Messages
     public const NO_VALUE_UNBOUND = 'The signature covered nothing that ties it to this request, so it was not checked.';
     public const NO_VALUE_INLINE_DIRECTORY = 'The agent sent its key with the request rather than publishing it, which this element does not accept.';
     public const NO_VALUE_NOT_SENT = 'The signature did not carry this information';
-    public const NO_VALUE_REPEATED_COMPONENT = 'The signature listed one part of the request more than once, so it was not checked.';
-    public const NO_VALUE_BASE_TOO_LARGE = 'The signature covered more of the request than this element checks, so it was not checked.';
     public const NO_VALUE_PURPOSE_NOT_READ = 'The signature was not verified so the directory was not read';
     public const NO_VALUE_PURPOSE_NOT_STATED = 'The agent does not say what its keys are for';
     public const NO_VALUE_NO_CARD = 'No agent card available';
@@ -60,4 +58,29 @@ final class Messages
     public const SETTING_COUNT = "The agent signature setting '%s' must be a whole number of at least 1.";
     public const SETTING_BOOLEAN = "The agent signature setting '%s' must be true or false.";
     public const SETTING_TYPE = "The agent signature setting '%s' must be %s.";
+
+    /** The most characters of one text a request or a response carried that a message holds. */
+    private const MAX_LOGGED_CHARACTERS = 200;
+
+    /**
+     * Text that a request or a response carried, as a message holds it, so
+     * the message stays on one line and the text ends where the message's
+     * own quote does. Each byte that is not a printable ASCII character is
+     * written as an escape, as is the quote mark, and a backslash as two, so
+     * an escape and the same characters sent as text read apart.
+     */
+    public static function loggable(string $text): string
+    {
+        // Every character is written as at least one, so those past the
+        // limit are not needed.
+        $written = (string) preg_replace_callback(
+            '~[^\x20-\x7e]|[\'\\\\]~',
+            static fn (array $match): string => $match[0] === '\\' ? '\\\\' : sprintf('\\x%02x', ord($match[0])),
+            substr($text, 0, self::MAX_LOGGED_CHARACTERS + 1)
+        );
+
+        return strlen($written) > self::MAX_LOGGED_CHARACTERS
+            ? substr($written, 0, self::MAX_LOGGED_CHARACTERS) . '...'
+            : $written;
+    }
 }

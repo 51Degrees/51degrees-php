@@ -100,7 +100,11 @@ final class SignatureAgentEntry
             return null;
         }
         $value = $item->value;
-        $type = $item->stringOrTokenParameter('type') ?? Constants::AGENT_TYPE_DIRECTORY;
+        // A type that is neither a String nor a Token is no type, and only a
+        // member with no type at all is a directory.
+        $type = $item->hasParameter('type')
+            ? $item->stringOrTokenParameter('type')
+            : Constants::AGENT_TYPE_DIRECTORY;
         if ($type !== Constants::AGENT_TYPE_DIRECTORY &&
             $type !== Constants::AGENT_TYPE_JWKS_URI &&
             $type !== Constants::AGENT_TYPE_CIMD) {
@@ -131,8 +135,7 @@ final class SignatureAgentEntry
             if (($path !== '' && $path !== '/') ||
                 array_key_exists('query', $parts) ||
                 array_key_exists('fragment', $parts) ||
-                array_key_exists('user', $parts) ||
-                array_key_exists('pass', $parts)) {
+                array_key_exists('user', $parts)) {
                 return null;
             }
             $keyUrl = AddressCheck::origin($parts) . Constants::DIRECTORY_PATH;
@@ -156,14 +159,14 @@ final class SignatureAgentEntry
         if ($isBase64) {
             $metadata = substr($metadata, 0, -7);
         }
-        if (strncasecmp($metadata, Constants::DIRECTORY_MEDIA_TYPE, strlen(Constants::DIRECTORY_MEDIA_TYPE)) !== 0) {
+        // The media type ends the metadata, or a parameter follows it.
+        if (strcasecmp(explode(';', $metadata, 2)[0], Constants::DIRECTORY_MEDIA_TYPE) !== 0) {
             return null;
         }
         if ($isBase64) {
-            // Padded, with spaces, tabs and line breaks left out, as .NET
-            // reads base64.
-            $payload = str_replace([' ', "\t", "\r", "\n"], '', $payload);
-            if (strlen($payload) % 4 !== 0) {
+            // Padded, and with no spaces, which a URI does not hold and
+            // base64_decode leaves out.
+            if (strlen($payload) % 4 !== 0 || strpos($payload, ' ') !== false) {
                 return null;
             }
             $decoded = base64_decode($payload, true);

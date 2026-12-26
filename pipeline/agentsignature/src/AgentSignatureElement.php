@@ -97,8 +97,6 @@ class AgentSignatureElement extends FlowElement
         Constants::PROTOCOL,
     ];
 
-    private const MAX_LOGGED_KEYS = 1000;
-
     public string $dataKey = Constants::ELEMENT_DATA_KEY;
 
     private bool $trustForwardedEvidence;
@@ -416,7 +414,7 @@ class AgentSignatureElement extends FlowElement
         $outcome->algorithm = $candidate->algorithm;
 
         if (SignatureBase::hasRepeatedIdentifier($candidate->coveredComponents)) {
-            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_REPEATED_COMPONENT);
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
         }
         foreach (['created', 'expires'] as $name) {
             $time = $candidate->{$name};
@@ -454,7 +452,7 @@ class AgentSignatureElement extends FlowElement
             $base
         );
         if ($built === SignatureBase::TOO_LARGE) {
-            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_BASE_TOO_LARGE);
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_NOT_SENT);
         }
         if ($built !== SignatureBase::BUILT) {
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_COMPONENT_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);
@@ -463,7 +461,7 @@ class AgentSignatureElement extends FlowElement
         $entry = $this->cache->lookup($agent, $this->waitEnd);
         if ($entry === null) {
             if ($this->cache->lastLookupRefused()) {
-                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, (string) $agent->keyUrl, Constants::MAX_UNFINISHED_FETCHES));
+                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, Messages::loggable((string) $agent->keyUrl), Constants::MAX_UNFINISHED_FETCHES));
             } else {
                 $this->logPending((string) $agent->keyUrl);
             }
@@ -576,7 +574,11 @@ class AgentSignatureElement extends FlowElement
      */
     private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component): ?string
     {
-        if ($name === '' || $component->hasParameter('req')) {
+        // The element rewrites no value, as sf, bs and tr ask, and a request
+        // is signed without a related request, which req names.
+        if ($name === '' || $component->hasParameter('req') ||
+            $component->hasParameter('sf') || $component->hasParameter('bs') ||
+            $component->hasParameter('tr')) {
             return null;
         }
         if ($name[0] === '@') {
@@ -611,19 +613,15 @@ class AgentSignatureElement extends FlowElement
                 return null;
             }
         }
-        if ($component->hasParameter('sf') || $component->hasParameter('bs') ||
-            $component->hasParameter('tr')) {
-            return null;
-        }
 
-        return trim($header);
+        return trim($header, SignatureBase::WHITESPACE);
     }
 
     private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
     {
         $host = self::evidence($flowData, $prefix . Constants::HOST);
         $protocol = self::evidence($flowData, $prefix . Constants::PROTOCOL);
-        $scheme = $protocol === null ? null : strtolower(trim($protocol));
+        $scheme = $protocol === null ? null : strtolower(trim($protocol, SignatureBase::WHITESPACE));
         $line = $prefix === 'header.' ? 'server.' : $prefix;
         switch ($name) {
             case '@authority':
@@ -721,7 +719,7 @@ class AgentSignatureElement extends FlowElement
      */
     private function registriesFailed(string $reason): array
     {
-        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), $reason));
+        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), Messages::loggable($reason)));
 
         return [];
     }
@@ -729,17 +727,17 @@ class AgentSignatureElement extends FlowElement
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
         if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
-            count($this->sharedSecretKeysLogged) < self::MAX_LOGGED_KEYS &&
+            count($this->sharedSecretKeysLogged) < Constants::MAX_LOGGED_KEYS &&
             !isset($this->sharedSecretKeysLogged[(string) $keyId])) {
             $this->sharedSecretKeysLogged[(string) $keyId] = true;
-            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, (string) $keyId));
+            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
         }
     }
 
     private function logPending(string $keyUrl): void
     {
-        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, $keyUrl, $this->waitBudgetMs);
-        if (count($this->pendingLogged) < self::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
+        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, Messages::loggable($keyUrl), $this->waitBudgetMs);
+        if (count($this->pendingLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
             $this->pendingLogged[$keyUrl] = true;
             $this->log('warning', $message);
 

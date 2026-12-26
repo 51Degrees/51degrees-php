@@ -99,6 +99,12 @@ class ElementTests extends TestCase
             'the keyid as a Token' => [['asToken' => ['keyid']], 'Invalid', 'MissingParameter'],
             'an algorithm the key does not have, as a Token' => [['algorithm' => 'rsa-pss-sha512', 'asToken' => ['alg']], 'Verified', 'Verified'],
             'the agent key as a Token' => [['agentKeyAsToken' => true], 'Unverified', 'NoAgent'],
+            'sf on the authority' => [['extra' => [['"@authority";sf', 'site.example']]], 'Unverified', 'ComponentUnavailable'],
+            'bs on the authority' => [['extra' => [['"@authority";bs', 'site.example']]], 'Unverified', 'ComponentUnavailable'],
+            'tr on the scheme' => [['extra' => [['"@scheme";tr', 'https']]], 'Unverified', 'ComponentUnavailable'],
+            'sf set to false on the scheme' => [['extra' => [['"@scheme";sf=?0', 'https']]], 'Unverified', 'ComponentUnavailable'],
+            'sf after a key' => [['extra' => [['"signature-agent";key="agent1";sf', '"https://signature-agent.example"']]], 'Unverified', 'ComponentUnavailable'],
+            'bs before a key' => [['extra' => [['"signature-agent";bs;key="agent1"', '"https://signature-agent.example"']]], 'Unverified', 'ComponentUnavailable'],
             'a Signature key as a Token' => [['extra' => [['"signature";key=sig1', 'x']]], 'Unverified', 'ComponentUnavailable'],
             'a Signature-Input key as a Token' => [['extra' => [['"signature-input";key=sig1', 'x']]], 'Unverified', 'ComponentUnavailable'],
             'a Signature key as a String, rebuilt' => [['extra' => [['"signature";key="sig1"', 'x']]], 'Invalid', 'SignatureMismatch'],
@@ -129,6 +135,36 @@ class ElementTests extends TestCase
         );
 
         $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    /**
+     * The base is ASCII, so a value that is not ASCII cannot be rebuilt,
+     * whatever text was signed.
+     */
+    public function testAComponentWhoseValueIsNotAsciiCannotBeRebuilt(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        foreach (["/caf\u{e9}", '/caf?'] as $signed) {
+            $headers = Harness::signed(['extra' => [['"@path"', $signed]]]);
+
+            $flowData = Harness::process($pipeline, $headers, ['server.request-path' => "/caf\u{e9}"]);
+
+            $this->assertSame(['Unverified', 'ComponentUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
+        }
+    }
+
+    public function testOnlySpacesAndTabsAreTakenOffAHeaderAndTheScheme(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        $headers = Harness::signed(['extra' => [['"@scheme"', 'https'], ['"host"', 'site.example']]]);
+        $results = [];
+        foreach ([" \t", "\x0b", "\0"] as $around) {
+            $protocol = Harness::process($pipeline, $headers, ['header.protocol' => $around . 'https' . $around]);
+            $host = Harness::process($pipeline, $headers, ['header.host' => $around . 'site.example' . $around]);
+            $results[] = [Harness::reason($protocol), Harness::reason($host)];
+        }
+
+        $this->assertSame([['Verified', 'Verified'], ['SignatureMismatch', 'SignatureMismatch'], ['SignatureMismatch', 'SignatureMismatch']], $results);
     }
 
     public function testAMaximumLifetimeMakesALongSignatureExpired(): void

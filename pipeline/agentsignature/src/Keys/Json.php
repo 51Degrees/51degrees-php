@@ -32,16 +32,21 @@ namespace fiftyone\pipeline\agentsignature\Keys;
  */
 final class Json
 {
+    /** The most objects and lists a document may have one inside another, the outermost included. */
+    private const MAX_LEVELS = 64;
+
     /**
-     * The document as an object, or null where it is not JSON or not an
-     * object.
+     * The document as an object, or null where it is not JSON, is not an
+     * object, or has more than MAX_LEVELS levels.
      *
      * @return null|array<string, mixed>
      */
     public static function object(string $json): ?array
     {
         try {
-            $value = json_decode($json, false, 64, JSON_THROW_ON_ERROR);
+            // json_decode counts a value inside the innermost level as one
+            // more, even where that level is empty.
+            $value = json_decode($json, false, self::MAX_LEVELS + 1, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
             return null;
         }

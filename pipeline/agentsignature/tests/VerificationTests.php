@@ -27,6 +27,11 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\Keys\JsonWebKey;
 use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
+use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
+use fiftyone\pipeline\agentsignature\tests\classes\Harness;
+use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
+use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
+use fiftyone\pipeline\agentsignature\Verification\Base64Url;
 use fiftyone\pipeline\agentsignature\Verification\JwkThumbprint;
 use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -103,6 +108,76 @@ class VerificationTests extends TestCase
         }
 
         $this->assertSame([1536 => false, 2047 => false, 2048 => true], $results);
+    }
+
+    public function testAnRsaModulusThatStartsWithAZeroOctetIsNotRead(): void
+    {
+        $fixture = json_decode((string) file_get_contents(__DIR__ . '/fixtures/rsapss-minimum.json'), true);
+        $entry = array_values(array_filter($fixture['keys'], static fn (array $entry): bool => $entry['bits'] === 2048))[0];
+        $results = [];
+        foreach (['', "\0"] as $before) {
+            $jwk = $entry['key'];
+            $jwk['n'] = Base64Url::encode($before . Base64Url::decode($jwk['n']));
+            $results[] = SignatureVerifier::verify(
+                'rsa-pss-sha512',
+                JsonWebKey::parse($jwk),
+                $fixture['base'],
+                (string) base64_decode($entry['signature'])
+            );
+        }
+
+        $this->assertSame([true, false], $results);
+    }
+
+    public function testAKeyIsOfATypeOnlyWhereItsKtyAndCrvSaySoExactly(): void
+    {
+        $checked = [];
+        foreach (self::examples() as $name => [$example]) {
+            if (!$example['supported']) {
+                continue;
+            }
+            $signature = (string) StructuredFieldParser::parseDictionary($example['signature_header'])[$example['label']]->bytes();
+            $changes = [['kty' => strtolower($example['key']['kty'])], ['kty' => 'oct']];
+            if (isset($example['key']['crv'])) {
+                $changes[] = ['crv' => null];
+                $changes[] = ['crv' => strtolower($example['key']['crv'])];
+            }
+            foreach ($changes as $change) {
+                $key = JsonWebKey::parse(array_merge($example['key'], $change));
+
+                $this->assertFalse(
+                    SignatureVerifier::verify($example['algorithm'], $key, $example['signature_base'], $signature),
+                    $name . ' ' . json_encode($change)
+                );
+            }
+            $checked[$example['algorithm']] = true;
+        }
+        ksort($checked);
+
+        $this->assertSame(['ecdsa-p256-sha256', 'ed25519', 'rsa-pss-sha512'], array_keys($checked));
+    }
+
+    public function testAKeyWithNoCurveOrOneInAnotherCaseGivesAMismatchAndTheAlgorithmSigned(): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        $key['kid'] = 'k';
+        foreach ([['crv' => null], ['crv' => 'ed25519'], ['kty' => 'okp']] as $change) {
+            $client = (new FakeHttpClient())->addDirectory(
+                RequestSigner::DIRECTORY_URL,
+                (string) json_encode(['keys' => [array_merge($key, $change)]])
+            );
+
+            $flowData = Harness::process(
+                Harness::pipeline([SourceEngine::desktopChrome(), Harness::element($client)]),
+                Harness::signed(['keyId' => 'k'])
+            );
+
+            $this->assertSame(
+                ['Invalid', 'SignatureMismatch', 'ed25519'],
+                [Harness::status($flowData), Harness::reason($flowData), $flowData->get('agent-signature')->get('AgentSignatureAlgorithm')->value],
+                (string) json_encode($change)
+            );
+        }
     }
 
     /**

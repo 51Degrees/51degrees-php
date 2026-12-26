@@ -29,11 +29,15 @@ use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Messages;
+use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
 use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -536,6 +540,41 @@ class DirectoryTests extends TestCase
         }
     }
 
+    public function testAResponseSignatureOverAValueThatIsNotAsciiMakesTheDirectoryUnavailable(): void
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $params = '("@authority";req "x-note");created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $results = [];
+        foreach (['cafe', "caf\u{e9}"] as $note) {
+            $base = '"@authority";req: signature-agent.example' . "\n" . '"x-note": ' . $note . "\n" .
+                '"@signature-params": ' . $params;
+            $client = (new FakeHttpClient())->addDirectory($url, RequestSigner::directory(), 'application/http-message-signatures-directory+json', [
+                'x-note' => [$note],
+                'signature' => ['d=:' . base64_encode(RequestSigner::signBytes($base)) . ':'],
+                'signature-input' => ['d=' . $params],
+            ]);
+
+            $results[] = Harness::reason(Harness::process(self::pipeline($this->element($client)), Harness::signed()));
+        }
+
+        $this->assertSame(['Verified', 'DirectoryUnavailable'], $results);
+    }
+
+    public function testADocumentOfUpTo64LevelsIsRead(): void
+    {
+        foreach ([64 => 'Verified', 65 => 'DirectoryUnavailable'] as $levels => $reason) {
+            // The object is the outermost level.
+            $json = substr(RequestSigner::directory(), 0, -1) . ',"x":' .
+                str_repeat('[', $levels - 1) . str_repeat(']', $levels - 1) . '}';
+            $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, $json);
+
+            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+            $this->assertSame($reason, Harness::reason($flowData), $levels . ' levels');
+        }
+    }
+
     public function testKeyTimesInMillisecondsAreReadAsSeconds(): void
     {
         $key = json_decode(RequestSigner::directory(), true)['keys'][0];
@@ -577,15 +616,32 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
-    public function testSpacesInAnInlineDirectoryInBase64AreLeftOut(): void
+    public function testAnInlineDirectoryInBase64WithSpacesCannotBeRead(): void
     {
         $encoded = base64_encode(RequestSigner::directory());
-        $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
-            substr($encoded, 0, 10) . ' ' . substr($encoded, 10)]);
+        foreach ([' ', '    '] as $spaces) {
+            $headers = Harness::signed(['signatureAgent' => 'data:application/http-message-signatures-directory+json;base64,' .
+                substr($encoded, 0, 10) . $spaces . substr($encoded, 10)]);
 
-        $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
 
-        $this->assertSame('Verified', Harness::status($flowData));
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
+        }
+    }
+
+    public function testAnInlineDirectoryStatesTheDirectoryMediaTypeAndNoOther(): void
+    {
+        $type = 'application/http-message-signatures-directory+json';
+        $results = [];
+        foreach ([$type, strtoupper($type), $type . ';charset=utf-8', $type . 'x', $type . ' ', ' ' . $type, ''] as $stated) {
+            $headers = Harness::signed(['signatureAgent' => 'data:' . $stated . ';base64,' . base64_encode(RequestSigner::directory())]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering(), ['AllowInlineDirectory' => true])), $headers);
+
+            $results[] = Harness::reason($flowData);
+        }
+
+        $this->assertSame(['Verified', 'Verified', 'Verified', 'Malformed', 'Malformed', 'Malformed', 'Malformed'], $results);
     }
 
     public function testAnInlineDirectoryInUnpaddedBase64CannotBeRead(): void
@@ -732,6 +788,253 @@ class DirectoryTests extends TestCase
 
             $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $origin);
         }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: ?string}>
+     */
+    public static function hosts(): array
+    {
+        return [
+            'a name' => ['a.b', 'a.b'],
+            'a dot at the end' => ['a.', 'a.'],
+            'an underscore inside and last' => ['a_b.c_', 'a_b.c_'],
+            'a hyphen inside and last' => ['a-b.c-', 'a-b.c-'],
+            'an encoded name' => ['xn--a', 'xn--a'],
+            'more digits than an address holds' => ['1.2.3.256', '1.2.3.256'],
+            'labels of 63 characters, and a long name' => [
+                str_repeat(str_repeat('a', 63) . '.', 5) . 'b',
+                str_repeat(str_repeat('a', 63) . '.', 5) . 'b',
+            ],
+            'an IPv6 address' => ['[2001:db8::1]', '[2001:db8::1]'],
+            'an IPv6 address holding an IPv4 one' => ['[::ffff:1.2.3.4]', '[::ffff:1.2.3.4]'],
+            'an empty port' => ['a:', 'a'],
+            'the default port with zeros before it' => ['a:0000443', 'a'],
+            'the highest port' => ['a:65535', 'a:65535'],
+            'a port over the highest' => ['a:65536', null],
+            'a port that is not a number' => ['a:1a', null],
+            'a signed port' => ['a:+1', null],
+            'a label of 64 characters' => [str_repeat('a', 64) . '.test', null],
+            'a later label of 64 characters' => ['a.' . str_repeat('a', 64), null],
+            'a hyphen first' => ['-a.parity.test', null],
+            'a hyphen first in a later label' => ['a.-b', null],
+            'an underscore first' => ['_a', null],
+            'an underscore first in a later label' => ['a._b', null],
+            'only a dot' => ['.', null],
+            'an empty label' => ['a..b', null],
+            'an empty label first' => ['.a', null],
+            'an empty label last' => ['a..', null],
+            'an asterisk' => ['*', null],
+            'an encoded letter' => ['a%67ent', null],
+            'a percent sign alone' => ['a%t', null],
+            'a plus sign' => ['a+b', null],
+            'a tilde' => ['a~b', null],
+            'an equals sign' => ['a=b', null],
+            'a less than sign' => ['a<b', null],
+            'a vertical bar' => ['a|b', null],
+            'a caret' => ['a^b', null],
+            'a brace' => ['a{b', null],
+            'a space' => ['a b', null],
+            'a backslash' => ['a\\\\', null],
+            'a backslash before a user part' => ['a\\\\@b', null],
+            'a bracket never closed' => ['[::1', null],
+            'a bracket never opened' => ['::1]', null],
+            'text after a bracket' => ['[::1]a', null],
+            'a zone' => ['[fe80::1%25eth0]', null],
+            'an IPv4 address in brackets' => ['[1.2.3.4]', null],
+            'a later address form' => ['[v1.a]', null],
+            'no host' => ['', null],
+        ];
+    }
+
+    /**
+     * @dataProvider hosts
+     * @param null|string $origin what follows https:// in the address the
+     *   keys are fetched from, or null where the member is not read
+     */
+    #[DataProvider('hosts')]
+    public function testTheHostOfASignatureAgentIsANameOrAnIpv6Address(string $host, ?string $origin): void
+    {
+        foreach (['', ';type=jwks_uri', ';type=cimd'] as $type) {
+            $entries = SignatureAgentEntry::parse('agent1="https://' . $host . '"' . $type, true);
+
+            $this->assertSame($origin === null, $entries === null, $type);
+            if ($entries !== null && $type === '') {
+                $this->assertSame('https://' . $origin . '/.well-known/http-message-signatures-directory', $entries[0]->keyUrl);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function pathsAndQueries(): array
+    {
+        return [
+            'every mark a path holds' => ["/a-._~!$&'()*+,;=:@/%7C//", true],
+            'every mark a query holds' => ["/?a-._~!$&'()*+,;=:@/?%7c", true],
+            'a fragment' => ['/a?b#c/?d', true],
+            'a query with no path' => ['?a', true],
+            'a long path' => ['/' . str_repeat('a%20/', 20000), true],
+            'a vertical bar in the path' => ['/a|b', false],
+            'a percent sign at the end' => ['/%', false],
+            'a percent sign before other letters' => ['/a?b=%zz', false],
+            'a backslash in the path' => ['/a\\\\b', false],
+            'a quote in the query' => ['/?a=\\"b', false],
+            'a bracket in the path' => ['/[a]', false],
+            'a second number sign' => ['/#a#b', false],
+            'a space' => ['/a b', false],
+        ];
+    }
+
+    /**
+     * @dataProvider pathsAndQueries
+     */
+    #[DataProvider('pathsAndQueries')]
+    public function testAKeyOrCardAddressHoldsOnlyWhatAnAddressMay(string $rest, bool $read): void
+    {
+        foreach (['jwks_uri', 'cimd'] as $type) {
+            $entries = SignatureAgentEntry::parse('agent1="https://keys.example' . $rest . '";type=' . $type, true);
+
+            $this->assertSame($read, $entries !== null, $type);
+        }
+    }
+
+    public function testAnAddressThatIsNotOneMakesTheRequestMalformedAndFetchesNothing(): void
+    {
+        foreach (['https://a..b' => '', 'https://[fe80::1%25eth0]' => '', 'https://keys.example/a|b' => ';type=jwks_uri'] as $address => $type) {
+            $client = Harness::answering();
+            $headers = Harness::signed(['signatureAgent' => $address, 'agentParameters' => $type]);
+
+            $flowData = Harness::process(self::pipeline($this->element($client)), $headers);
+
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $address);
+            $this->assertSame([], $client->started);
+        }
+    }
+
+    public function testATypeThatIsNeitherAStringNorATokenIsMalformed(): void
+    {
+        foreach ([';type', ';type=1', ';type=1.5', ';type=?0', ';type=:YWJj:', ';type=""'] as $parameters) {
+            $headers = Harness::signed(['agentParameters' => $parameters]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
+
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $parameters);
+        }
+        foreach (['', ';type=directory', ';type="directory"'] as $parameters) {
+            $headers = Harness::signed(['agentParameters' => $parameters]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
+
+            $this->assertSame('Verified', Harness::status($flowData), $parameters);
+        }
+    }
+
+    public function testRequestsNamingManyAddressesWriteNoMoreThanTheLimitOfWarnings(): void
+    {
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element(new FakeHttpClient())], $logger);
+        for ($i = 0; $i < 1010; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        }
+
+        $this->assertCount(1000, $logger->messages['warning'] ?? []);
+        $this->assertCount(10, $logger->messages['debug'] ?? []);
+    }
+
+    public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
+    {
+        foreach (['', ';type=cimd'] as $type) {
+            $logger = self::keepingLogger();
+            $client = new FakeHttpClient();
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, ['NegativeCacheLifetime' => 0])], $logger);
+            $headers = Harness::signed(['agentParameters' => $type]);
+
+            Harness::process($pipeline, $headers);
+            $this->now += 1;
+            Harness::process($pipeline, $headers);
+
+            $this->assertCount(2, $client->started);
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString('The key directory at', $logger->messages['warning'][0]);
+            $this->assertStringContainsString('the response status was 404', $logger->messages['warning'][0]);
+            $this->assertSame($logger->messages['warning'], $logger->messages['debug'] ?? []);
+        }
+    }
+
+    public function testAWarningHoldsWhatWasSentOnOneLineAndCutShort(): void
+    {
+        $logger = self::keepingLogger();
+        $url = "https://keys.example/'" . str_repeat('a', 5000);
+        $client = (new FakeHttpClient())->addDirectory($url, '{}', "text/a\nb\\" . str_repeat('c', 5000));
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+
+        Harness::process($pipeline, Harness::signed(['signatureAgent' => $url, 'agentParameters' => ';type=jwks_uri']));
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $message = $logger->messages['warning'][0];
+        $this->assertStringContainsString("'https://keys.example/\\x27" . str_repeat('a', 175) . "...'", $message);
+        $this->assertStringContainsString("the media type was 'text/a\\x0ab\\\\ccc", $message);
+        $this->assertStringNotContainsString("\n", $message);
+        $this->assertLessThan(700, strlen($message));
+    }
+
+    public function testAnAddressIsWrittenWithItsQuoteLineFeedAndBackslashEscaped(): void
+    {
+        $messages = [];
+        $fetcher = new DirectoryFetcher(
+            static fn (): float => (float) Harness::NOW,
+            static function (string $level, string $message) use (&$messages): void {
+                $messages[] = [$level, $message];
+            }
+        );
+        $address = "https://10.0.0.1/x' could not be read. FAKE\n\\";
+
+        for ($i = 0; $i < 2; ++$i) {
+            $this->assertFalse($fetcher->fetch($address, 'jwks_uri')->valid());
+        }
+
+        $this->assertSame(['warning', 'debug'], array_column($messages, 0));
+        $this->assertStringStartsWith(
+            "The key directory at 'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' could not be read because ",
+            $messages[0][1]
+        );
+    }
+
+    public function testARegistryThatCannotBeReadHasAWarningWithItsAddress(): void
+    {
+        $logger = self::keepingLogger();
+        $client = Harness::answering()->addStatus('https://registry.example/list', 500);
+        $element = $this->element($client, ['Registry' => 'https://registry.example/list']);
+
+        Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed());
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertStringContainsString("'https://registry.example/list'", $logger->messages['warning'][0]);
+    }
+
+    public function testTextIsLoggedAsPrintableCharactersCutTo200(): void
+    {
+        $this->assertSame('a "b" ~', Messages::loggable('a "b" ~'));
+        $this->assertSame('a \\x27b\\x27', Messages::loggable("a 'b'"));
+        $this->assertSame('\\\\x0a \\x0a\\x7f\\xc3\\xa9', Messages::loggable("\\x0a \n\x7f\u{e9}"));
+        $this->assertSame(str_repeat('a', 200), Messages::loggable(str_repeat('a', 200)));
+        $this->assertSame(str_repeat('a', 200) . '...', Messages::loggable(str_repeat('a', 201)));
+    }
+
+    private static function keepingLogger(): Logger
+    {
+        return new class ('debug') extends Logger {
+            /** @var array<string, array<string>> The messages by level */
+            public array $messages = [];
+
+            public function logInternal(array $log): void
+            {
+                $this->messages[$log['level']][] = $log['message'];
+            }
+        };
     }
 
     /**

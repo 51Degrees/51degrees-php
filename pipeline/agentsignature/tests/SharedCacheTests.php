@@ -151,6 +151,57 @@ class SharedCacheTests extends TestCase
         $this->assertCount(1000, $cache->values);
     }
 
+    /**
+     * Two requests find the same place empty, and the second writes to it
+     * before the first reads back what it wrote, so only the second has the
+     * warning.
+     */
+    public function testARequestThatLosesItsPlaceToAnotherIsLoggedAtDebugLevel(): void
+    {
+        $cache = new class () extends ArrayCache {
+            public ?\Closure $other = null;
+
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                $other = $this->other;
+                $this->other = null;
+                if ($other !== null) {
+                    // The other request has already found the place empty.
+                    $other();
+
+                    return true;
+                }
+
+                return parent::set($key, $value, $ttl);
+            }
+        };
+        $second = null;
+        $cache->other = function () use ($cache, &$second): void {
+            $second = $this->levelOfAFailure('https://agent.example', $cache);
+        };
+
+        $first = $this->levelOfAFailure('https://agent.example', $cache);
+
+        $this->assertSame(['debug', 'warning'], [$first, $second]);
+        $this->assertCount(1, $cache->values);
+    }
+
+    public function testACacheThatFailsAsAPlaceIsReadBackLeavesTheWarning(): void
+    {
+        $cache = new class () extends ArrayCache {
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                parent::set($key, $value, $ttl);
+                $this->broken = true;
+
+                return true;
+            }
+        };
+
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame(2, $cache->writes + $cache->reads);
+    }
+
     public function testAnAddressWhosePlaceIsTakenIsLoggedAtDebugLevel(): void
     {
         $cache = new ArrayCache();

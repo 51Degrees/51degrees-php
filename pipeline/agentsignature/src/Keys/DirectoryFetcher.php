@@ -532,11 +532,12 @@ final class DirectoryFetcher
      * taken. There are MAX_LOGGED_KEYS places and the hash of the document
      * chooses one, so there is no count for requests that run together to
      * overwrite. Two documents can share a place, and the second then has no
-     * warning. Requests that find a place empty at the same moment each take
-     * it. A place is empty again after WARNED_RESET_MINUTES. The time in it
-     * says so for a cache that keeps an entry longer. A cache that fails, or
-     * holds something else in the place, leaves the element's own limit to
-     * decide.
+     * warning. Requests that find a place empty at the same moment each write
+     * a mark of their own, and one that reads back the mark of another has
+     * lost the place. A place is empty again after WARNED_RESET_MINUTES. The
+     * time in it says so for a cache that keeps an entry longer. A cache that
+     * fails, or gives back anything but a mark, leaves the element's own
+     * limit to decide.
      */
     private function takePlace(CacheInterface $shared, string $document): bool
     {
@@ -544,16 +545,34 @@ final class DirectoryFetcher
         $period = Constants::WARNED_RESET_MINUTES * 60;
         $now = (int) ($this->clock)();
         try {
-            $taken = $shared->get($place);
-            if (is_int($taken) && $taken <= $now && $now - $taken < $period) {
+            if (self::isMark($shared->get($place), $now, $period)) {
                 return false;
             }
-            $shared->set($place, $now, $period);
+            $mark = $now . ' ' . bin2hex(random_bytes(8));
+            $shared->set($place, $mark, $period);
+            $held = $shared->get($place);
+
+            return $held === $mark || !self::isMark($held, $now, $period);
         } catch (\Throwable $e) {
             // The element's own limit still holds.
+            return true;
         }
+    }
 
-        return true;
+    /**
+     * Whether what the shared cache holds in a place is a mark written in
+     * the period, which is the time and then what sets it apart.
+     *
+     * @param mixed $value
+     */
+    private static function isMark($value, int $now, int $period): bool
+    {
+        if (!is_string($value) || preg_match('~^(\d{1,15}) [0-9a-f]{16}$~D', $value, $match) !== 1) {
+            return false;
+        }
+        $age = $now - (int) $match[1];
+
+        return $age >= 0 && $age < $period;
     }
 
     private function reportMillisecondTimes(string $url, KeyDirectory $directory): void

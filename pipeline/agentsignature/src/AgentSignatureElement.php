@@ -747,7 +747,8 @@ class AgentSignatureElement extends FlowElement
     /**
      * Adds a key to those warned of, giving true the first time and false
      * afterwards, or once there are MAX_LOGGED_KEYS of them. They are
-     * forgotten WARNED_RESET_MINUTES after the first of them.
+     * forgotten WARNED_RESET_MINUTES after the first of them. A digest of
+     * each is kept, which has one size however long the key is.
      *
      * @param array<string, bool> $keys
      */
@@ -758,10 +759,11 @@ class AgentSignatureElement extends FlowElement
             $keys = [];
             $since = $now;
         }
-        if (count($keys) >= Constants::MAX_LOGGED_KEYS || isset($keys[$key])) {
+        $digest = hash('sha256', $key);
+        if (count($keys) >= Constants::MAX_LOGGED_KEYS || isset($keys[$digest])) {
             return false;
         }
-        $keys[$key] = true;
+        $keys[$digest] = true;
 
         return true;
     }

@@ -1043,6 +1043,28 @@ class DirectoryTests extends TestCase
         $this->assertSame([1000, 2], $counts(1000));
     }
 
+    /**
+     * Each key is kept in one size, however long the address or the key id
+     * is, and two that differ only at the end stay apart.
+     */
+    public function testTheKeysWarnedOfAreKeptAsDigests(): void
+    {
+        $keys = (function (): array {
+            foreach (['1', '2'] as $end) {
+                $key = 'https://agent.example/' . str_repeat('a', 5000) . $end;
+                $this->fetcher->failed($key, 'directory', 'the request was redirected');
+                $this->logPending($key);
+                $this->reportUnsupportedAlgorithm('hmac-sha256', $key);
+            }
+            $failures = (fn (): array => $this->failuresLogged)->call($this->fetcher);
+
+            return array_map('array_keys', [$failures, $this->pendingLogged, $this->sharedSecretKeysLogged]);
+        })->call($this->element(new FakeHttpClient()));
+
+        $lengths = array_map(static fn (array $set): array => array_map('strlen', $set), $keys);
+        $this->assertSame([[40, 40], [64, 64], [64, 64]], $lengths);
+    }
+
     public function testAKeyIdOfASharedSecretIsForgottenAfterAnHour(): void
     {
         $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');

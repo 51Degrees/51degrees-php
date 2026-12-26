@@ -217,6 +217,10 @@ class SignedRequestEvidenceTests extends TestCase
         foreach ([
             'HTTPS://user@Example.com:8443/a%20b/c%2F?q=%2F' => 'Example.com:8443',
             'http://[2001:db8::1]:8080?x=1' => '[2001:db8::1]:8080',
+            'http://user:pass@target.example/a' => 'target.example',
+            'http://a@b@target.example:8080/a' => 'target.example:8080',
+            'http://@target.example/a@b' => 'target.example',
+            'http://target.example?a@b' => 'target.example',
         ] as $target => $expected) {
             $flowData = self::flowData([
                 'REQUEST_METHOD' => 'GET',
@@ -274,6 +278,34 @@ class SignedRequestEvidenceTests extends TestCase
             $flowData = self::flowData(['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => $target]);
 
             $this->assertArrayNotHasKey('header.host', $flowData->evidence->getAllIncludingUnaccepted());
+        }
+    }
+
+    /**
+     * A target in absolute form that names no host gives the request none,
+     * whatever the Host header says.
+     */
+    public function testNoHostWhereAnAbsoluteTargetNamesNone(): void
+    {
+        foreach ([
+            'http://user@/a',
+            'http://user:pass@/a',
+            'http://user@',
+            'http://user@:8080/a',
+            'http://:8080/a',
+            'http:///a',
+            'http://?a@b',
+        ] as $target) {
+            $flowData = self::flowData([
+                'REQUEST_METHOD' => 'GET',
+                'REQUEST_URI' => $target,
+                'HTTP_HOST' => 'other.example',
+            ]);
+
+            $this->assertArrayNotHasKey('header.host', $flowData->evidence->getAllIncludingUnaccepted(), $target);
+            $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
+            $this->assertInstanceOf(HttpRequest::class, $request);
+            $this->assertArrayNotHasKey('host', $request->getHeaders(), $target);
         }
     }
 }

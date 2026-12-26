@@ -198,9 +198,12 @@ class Evidence
         }
 
         // The authority of a request target in absolute form replaces the
-        // Host header, as RFC 9112 section 3.2.2 requires.
+        // Host header, as RFC 9112 section 3.2.2 requires. Where it names no
+        // host, the request has none.
         $authority = self::authorityOf((string) ($server['REQUEST_URI'] ?? ''));
-        if ($authority !== null) {
+        if ($authority === '') {
+            unset($evidence['header.host'], $headers['host']);
+        } elseif ($authority !== null) {
             $evidence['header.host'] = $authority;
             $headers['host'] = $authority;
         }
@@ -308,13 +311,19 @@ class Evidence
 
     /**
      * The host and any port of a request target in absolute form, as sent
-     * and without any user information, or null for any other target.
+     * and without any user information, which ends at the last @. It is
+     * empty where the target names no host, and null for any other target.
      */
     private static function authorityOf(string $target): ?string
     {
-        $found = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#]*@)?([^/?#@]+)~', $target, $match);
+        if (preg_match('~^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]*)~', $target, $match) !== 1) {
+            return null;
+        }
+        $userEnd = strrpos($match[1], '@');
+        $authority = $userEnd === false ? $match[1] : substr($match[1], $userEnd + 1);
 
-        return $found === 1 ? $match[1] : null;
+        // A port alone names no host.
+        return strncmp($authority, ':', 1) === 0 ? '' : $authority;
     }
 
     /**

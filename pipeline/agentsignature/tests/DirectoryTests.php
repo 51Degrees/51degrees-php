@@ -540,6 +540,20 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * The same header with no parameter is rebuilt.
+     */
+    public function testAResponseSignatureOverAComponentWithSfBsOrTrMakesTheDirectoryUnavailable(): void
+    {
+        $this->assertSame('Verified', $this->reasonWithAResponseSignedOver('"x-note"', 'a=1'));
+        foreach (['sf', 'bs', 'tr'] as $flag) {
+            foreach (['"x-note"' => 'a=1', '"@authority";req' => 'signature-agent.example'] as $component => $value) {
+                $component .= ';' . $flag;
+                $this->assertSame('DirectoryUnavailable', $this->reasonWithAResponseSignedOver($component, $value), $component);
+            }
+        }
+    }
+
     public function testAResponseSignatureOverAValueThatIsNotAsciiMakesTheDirectoryUnavailable(): void
     {
         $url = RequestSigner::DIRECTORY_URL;
@@ -1022,6 +1036,27 @@ class DirectoryTests extends TestCase
         $this->assertSame('\\\\x0a \\x0a\\x7f\\xc3\\xa9', Messages::loggable("\\x0a \n\x7f\u{e9}"));
         $this->assertSame(str_repeat('a', 200), Messages::loggable(str_repeat('a', 200)));
         $this->assertSame(str_repeat('a', 200) . '...', Messages::loggable(str_repeat('a', 201)));
+    }
+
+    /**
+     * The reason for a request whose key directory response is signed over
+     * the request's authority and one more component, whose line in the
+     * signature base holds $value. The response has an X-Note header of
+     * "a=1".
+     */
+    private function reasonWithAResponseSignedOver(string $component, string $value): string
+    {
+        $params = '("@authority";req ' . $component . ');created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $base = '"@authority";req: signature-agent.example' . "\n" . $component . ': ' . $value . "\n" .
+            '"@signature-params": ' . $params;
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directory(), 'application/http-message-signatures-directory+json', [
+            'x-note' => ['a=1'],
+            'signature' => ['d=:' . base64_encode(RequestSigner::signBytes($base)) . ':'],
+            'signature-input' => ['d=' . $params],
+        ]);
+
+        return Harness::reason(Harness::process(self::pipeline($this->element($client)), Harness::signed()));
     }
 
     private static function keepingLogger(): Logger

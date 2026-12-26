@@ -72,12 +72,13 @@ class ReadTimingTests extends OnPremiseTestCase
 
     /**
      * The most a read by name may take, as a multiple of a read by
-     * position, both in their fastest round. It is well above the multiples
-     * measured on the runners the test runs on, 0.86 to 1.26 on Linux and
-     * macOS, so this fails when reading by name becomes much slower than
-     * reading by position, which is how SwigData reads.
+     * position, both in their fastest round. The most measured was 2.01, in
+     * 538 runs on GitHub's macOS runners, so the limit is about one and a
+     * half times that. The test fails when reading by name takes more than
+     * three times as long as reading by position, which is how SwigData
+     * reads.
      */
-    private const MAX_NAME_OVER_POSITION = 2;
+    private const MAX_NAME_OVER_POSITION = 3;
 
     /**
      * The accessor SwigData reads each timed type of property with.

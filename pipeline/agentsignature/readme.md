@@ -58,6 +58,16 @@ Where the request target is in absolute form, such as
 `http://example.com/page`, a signature covers the target's authority rather
 than the `Host` header, so a web server that leaves the authority out of
 `REQUEST_URI`, as NGINX does with PHP-FPM, must pass it as `HTTP_HOST`.
+With NGINX 1.29.3 or later, add this line beside the other `fastcgi_param`
+lines.
+
+```nginx
+fastcgi_param HTTP_HOST $host$is_request_port$request_port;
+```
+
+An earlier NGINX has no variable for the port. There,
+`fastcgi_param HTTP_HOST $host;` passes the host without its port, which
+suits a site on the default port only.
 
 ## Properties
 

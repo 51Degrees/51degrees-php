@@ -269,9 +269,11 @@ class Evidence
 
     /**
      * The request line Evidence, from REQUEST_METHOD and REQUEST_URI, which
-     * PHP's built-in server, Apache and nginx with php-fpm fill with the
-     * method and the request target as sent. The target is split at its
-     * first ? with no decoding, and the query is empty when there is none.
+     * PHP's built-in server, Apache, and NGINX with PHP-FPM fill with the
+     * method and the request target as sent, except that NGINX leaves out
+     * the scheme and the authority of a target in absolute form. The target
+     * is split at its first ? with no decoding, and the query is empty when
+     * there is none.
      * A target in absolute form, such as http://example.com/page, gives the
      * path after its authority, which is empty when it has none.
      * All three keys are given together, and only when an element in the

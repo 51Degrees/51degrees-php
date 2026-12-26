@@ -91,6 +91,22 @@ Requests for the client-side JavaScript and JSON need a Flow Data that has not b
 answer those with `Utils::javascriptResponse()` and `Utils::jsonResponse()`, as the device
 detection Getting Started web examples do.
 
+### The host behind NGINX
+
+The `header.host` Evidence is the `Host` header, or the authority of the request target where the
+target is in absolute form, such as `http://example.com/page`. The client-side JavaScript calls back
+to that host, unless the JavaScript builder is given one in its settings.
+
+NGINX leaves the authority out of the `REQUEST_URI` it passes to PHP-FPM, so pass it as `HTTP_HOST`.
+With NGINX 1.29.3 or later, add this line beside the other `fastcgi_param` lines.
+
+```nginx
+fastcgi_param HTTP_HOST $host$is_request_port$request_port;
+```
+
+An earlier NGINX has no variable for the port. There, `fastcgi_param HTTP_HOST $host;` passes the
+host without its port, which suits a site on the default port only.
+
 ## Flow Data and threads
 
 A Flow Data holds the Evidence and the results of one request. PHP runs each request on one thread, so nothing else can reach a Flow Data while a request uses it, and this package offers no parallel processing. A Flow Data must not be used by two threads at once, so create one for each request, process it once, and never keep it for another request or hand it to another thread. A Flow Data takes no lock, so code that shares one between threads is responsible for any locking. The web examples create a Flow Data for each request, as `$pipeline->createFlowData()` in each one shows.

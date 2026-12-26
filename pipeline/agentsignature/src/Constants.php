@@ -151,9 +151,10 @@ final class Constants
     // or not at all.
     public const MAX_LOGGED_KEYS = 1000;
 
-    // How long the shared cache keeps the count of the addresses warned of,
-    // from the last warning, and each address.
-    public const SHARED_WARNING_SECONDS = 86400;
+    // How long the addresses warned of, and their count, are kept from the
+    // first of them. They are then forgotten, so each can have a warning
+    // again.
+    public const WARNED_ADDRESSES_RESET_MINUTES = 60;
 
     // A key time above this is in milliseconds, not seconds.
     public const MILLISECOND_THRESHOLD = 100000000000;

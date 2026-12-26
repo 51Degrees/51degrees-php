@@ -96,7 +96,7 @@ class SharedCacheTests extends TestCase
         $this->assertSame('DirectoryUnavailable', Harness::reason($first));
         $this->assertSame('Verified', Harness::status($second));
         $this->assertCount(1, $answering->started);
-        $this->assertCount(1, array_filter($cache->values, 'is_array'));
+        $this->assertCount(1, array_filter($cache->values, static fn ($value): bool => isset($value['success'])));
     }
 
     /**
@@ -113,8 +113,27 @@ class SharedCacheTests extends TestCase
         $this->assertSame(['warning' => 1000, 'debug' => 10], array_count_values($levels));
         foreach (array_keys($cache->values) as $key) {
             $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
-            $this->assertSame(24 * 60 * 60, $cache->ttls[$key]);
+            $this->assertSame(60 * 60, $cache->ttls[$key]);
         }
+    }
+
+    /**
+     * The cache here drops nothing, so it is the clock that ends the hour.
+     */
+    public function testTheAddressesInTheSuppliedCacheAreForgottenAfterAnHour(): void
+    {
+        $cache = new ArrayCache();
+        for ($i = 0; $i < 1000; ++$i) {
+            $this->assertSame('warning', $this->levelOfAFailure('https://agent' . $i . '.example', $cache));
+        }
+        $this->now += 60 * 60 - 1;
+        $before = [$this->levelOfAFailure('https://agent0.example', $cache), $this->levelOfAFailure('https://new.example', $cache)];
+        $this->now += 1;
+        $after = [$this->levelOfAFailure('https://agent0.example', $cache), $this->levelOfAFailure('https://new.example', $cache)];
+
+        $this->assertSame(['debug', 'debug'], $before);
+        $this->assertSame(['warning', 'warning'], $after);
+        $this->assertSame('debug', $this->levelOfAFailure('https://agent0.example', $cache));
     }
 
     public function testAnAddressIsWarnedOfOnceAcrossElementsThatShareACache(): void
@@ -132,7 +151,7 @@ class SharedCacheTests extends TestCase
         $broken = new ArrayCache();
         $broken->broken = true;
         $caches = [$broken];
-        foreach (['text', -5, 1.5, null, [], new \stdClass()] as $value) {
+        foreach (['text', -5, 1.5, null, [], ['since' => 'x', 'count' => 1000], ['since' => PHP_INT_MAX, 'count' => 1000], new \stdClass()] as $value) {
             $cache = new class ($value) extends ArrayCache {
                 private mixed $value;
 

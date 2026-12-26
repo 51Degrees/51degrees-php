@@ -970,6 +970,41 @@ class DirectoryTests extends TestCase
     }
 
     /**
+     * An address already warned of has a warning again after an hour, and
+     * so does a new one after the limit was reached.
+     */
+    public function testTheAddressesWarnedOfAreForgottenAfterAnHour(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        $fail = static function (string $url) use ($fetcher): void {
+            $fetch = $fetcher->fetch($url, 'jwks_uri');
+            $fetch->current();
+            $fetch->send(new HttpResponse(500, [], '', $url));
+        };
+        for ($i = 0; $i < 1000; ++$i) {
+            $fail('https://agent' . $i . '.example');
+        }
+        $this->assertSame(['warning' => 1000], array_count_values($levels));
+
+        $levels = [];
+        $this->now += 60 * 60 - 1;
+        $fail('https://agent0.example');
+        $fail('https://new.example');
+        $this->now += 1;
+        $fail('https://agent0.example');
+        $fail('https://new.example');
+        $fail('https://agent0.example');
+
+        $this->assertSame(['debug', 'debug', 'warning', 'warning', 'debug'], $levels);
+    }
+
+    /**
      * A refused address takes no place among those warned of, so a fetch
      * that is tried and fails after many of them still has a warning.
      */

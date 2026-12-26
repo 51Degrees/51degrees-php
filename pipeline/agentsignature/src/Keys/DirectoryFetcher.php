@@ -57,6 +57,9 @@ final class DirectoryFetcher
     /** @var array<string, bool> The addresses a warning was written for */
     private array $failuresLogged = [];
 
+    /** When the first of those addresses was added, in seconds */
+    private int $failuresSince = 0;
+
     /** Holds the addresses warned of, and how many, between requests */
     private ?CacheInterface $shared;
 
@@ -409,7 +412,7 @@ final class DirectoryFetcher
 
     /**
      * Writes one warning for each address that cannot be read, up to
-     * MAX_LOGGED_KEYS of them for the life of the element, and any other
+     * MAX_LOGGED_KEYS of them until they are forgotten, and any other
      * failure at debug level, as is an address no fetch was tried for, which
      * does not count towards the limit. Text in the reason that a response
      * carried is already written by Messages::loggable.
@@ -422,27 +425,36 @@ final class DirectoryFetcher
 
     /**
      * Whether an address is to have a warning, which is then counted. The
-     * element counts for itself, and in the shared cache where there is one.
-     * A cache that fails, or holds something else under the key, leaves the
-     * element's own count to decide. Requests that run together can each
-     * read the same count, so the shared limit is approximate.
+     * element counts for itself, and in the shared cache where there is one,
+     * and each forgets its addresses WARNED_ADDRESSES_RESET_MINUTES after
+     * the first of them. A cache that fails, or holds something else under
+     * the key, leaves the element's own count to decide. Requests that run
+     * together can each read the same count, so the shared limit is
+     * approximate.
      */
     private function isFirstFailure(string $url): bool
     {
         // A hash holds the address in few bytes, however long it is.
         $address = substr(hash('sha256', $url), 0, 40);
+        $now = (int) ($this->clock)();
+        $period = Constants::WARNED_ADDRESSES_RESET_MINUTES * 60;
+        if ($now - $this->failuresSince >= $period) {
+            $this->failuresLogged = [];
+            $this->failuresSince = $now;
+        }
         if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$address])) {
             return false;
         }
         if ($this->shared !== null) {
             try {
-                $count = $this->shared->get(self::WARNED);
-                $count = is_int($count) && $count > 0 ? $count : 0;
-                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $address) === true) {
+                [$since, $count] = self::sharedCount($this->shared->get(self::WARNED), $now, $period);
+                // An address is kept with the start of the period it was
+                // warned of in, so one from an earlier period does not count.
+                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $address) === $since) {
                     return false;
                 }
-                $this->shared->set(self::WARNED . '.' . $address, true, Constants::SHARED_WARNING_SECONDS);
-                $this->shared->set(self::WARNED, $count + 1, Constants::SHARED_WARNING_SECONDS);
+                $this->shared->set(self::WARNED . '.' . $address, $since, $period);
+                $this->shared->set(self::WARNED, ['since' => $since, 'count' => $count + 1], $period);
             } catch (\Throwable $e) {
                 // The element's own count still limits the warnings.
             }
@@ -450,6 +462,25 @@ final class DirectoryFetcher
         $this->failuresLogged[$address] = true;
 
         return true;
+    }
+
+    /**
+     * When the shared cache's period started and how many addresses it
+     * counts, or a new period where the last has ended or the value is
+     * something else.
+     *
+     * @param mixed $value what the cache holds
+     * @return array{0: int, 1: int}
+     */
+    private static function sharedCount($value, int $now, int $period): array
+    {
+        $since = is_array($value) ? ($value['since'] ?? null) : null;
+        $count = is_array($value) ? ($value['count'] ?? null) : null;
+        if (!is_int($since) || !is_int($count) || $count < 0 || $since > $now || $now - $since >= $period) {
+            return [$now, 0];
+        }
+
+        return [$since, $count];
     }
 
     private function reportMillisecondTimes(string $url, KeyDirectory $directory): void

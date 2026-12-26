@@ -122,9 +122,10 @@ with, is not written. The cache receives one entry for each key address a
 signature has verified with, each up to the maximum response size, and up to
 2,000 small entries for the warnings of failed fetches, so give it a size
 limit of its own rather than sharing a store the application needs. Each
-entry is written with a time to live of twice the cache lifetime, as keys
-already held answer for one more lifetime while refreshes fail. A cache that
-fails to read or write is left out, and the element's own cache answers.
+directory entry is written with a time to live of twice the cache lifetime,
+as keys already held answer for one more lifetime while refreshes fail, and
+each warning entry with a time to live of 60 minutes. A cache that fails to
+read or write is left out, and the element's own cache answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 

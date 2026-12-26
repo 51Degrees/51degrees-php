@@ -1500,10 +1500,34 @@ class DirectoryTests extends TestCase
         $this->assertCount(3, $warnings);
         $this->assertStringContainsString("The agent card at '" . $card('failed') . "' could not be read because the fetch took longer than 1000ms", $warnings[0]);
         $this->assertSame("3 of the 4 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
-        $this->assertStringContainsString("The agent card registry at '" . $later . "' could not be read because the fetch took longer than 1000ms", $warnings[2]);
+        $this->assertStringContainsString("The agent card registry at '" . $later . "' could not be read because the fetch timeout ran out before it was read.", $warnings[2]);
         $this->assertCount(1, self::cardLines($logger, 'debug'));
         $this->assertStringContainsString("'" . $card('refused') . "'", self::cardLines($logger, 'debug')[0]);
         $this->assertNotContains($card('skipped'), $client->started);
+    }
+
+    /**
+     * Where the time runs out on a registry, it and each one after it have a
+     * warning of their own.
+     */
+    public function testEachRegistryNotReadInTimeHasItsOwnWarning(): void
+    {
+        $registries = [self::REGISTRY, 'https://second.example/list', 'https://third.example/list'];
+        $client = Harness::answering();
+        $client->heldUrls = [self::REGISTRY];
+        // Starting the request uses some of the fetch's time, so it ends
+        // before the time limit of the request it is on.
+        $client->startMs = 20;
+        $element = $this->element($client, ['Registry' => $registries, 'WaitBudget' => 5000, 'FetchTimeout' => 500]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(3, $warnings);
+        foreach ($registries as $i => $registry) {
+            $this->assertStringContainsString("The agent card registry at '" . $registry . "' could not be read because " . ($i === 0 ? 'the fetch took longer than 500ms.' : 'the fetch timeout ran out before it was read.'), $warnings[$i]);
+        }
     }
 
     /**

@@ -230,7 +230,7 @@ final class DirectoryFetcher
     /**
      * Logs what a read of the registries that ended early left unread, which
      * is the card it was on, how many cards of that registry could not be
-     * read, and the registries it had not read.
+     * read, and each registry it had not read.
      *
      * @param bool $tried whether the request it was on was tried
      */
@@ -241,8 +241,9 @@ final class DirectoryFetcher
             $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $request->url, Constants::AGENT_TYPE_CIMD, $reason, true);
         }
         $this->logCardsNotRead();
-        if ($this->registriesLeft !== []) {
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registriesLeft), $reason));
+        foreach ($this->registriesLeft as $registry) {
+            $reached = $tried && $request !== null && $request->url === $registry;
+            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
         }
     }
 

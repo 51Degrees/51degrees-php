@@ -130,12 +130,14 @@ application that supplies no cache installs nothing more.
 A key directory or agent card that is fetched and cannot be read has one
 warning in the log for each address, for up to 1,000 addresses, and is
 logged at debug level after that. An address the element does not fetch is
-logged at debug level only. The limit is for each element in each PHP
+logged at debug level only. With an HTTP client of your own, a host name that
+resolves to an address that may not be fetched counts as a failed fetch, so
+it is logged as a warning. The limit is for each element in each PHP
 process. Where a PSR-16 cache is supplied, the addresses and their count are
-also kept there, so the limit covers every request that shares the cache.
-They are kept for 24 hours after the last warning, in one small entry for
-each address and one for the count. Requests that run at the same time can
-pass the limit by a few.
+also kept there, so every request that shares the cache shares one limit of
+about 1,000, as requests that run at the same time can pass it by a few.
+The count is kept for 24 hours after the last warning, and each address for
+24 hours after its own, in one small entry for each.
 
 A request waits for its fetches for one wait budget in all, across every
 signature it checks, and an agent card gets only the time the key

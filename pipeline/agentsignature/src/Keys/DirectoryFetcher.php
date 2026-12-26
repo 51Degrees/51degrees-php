@@ -45,7 +45,7 @@ use Psr\SimpleCache\CacheInterface;
  */
 final class DirectoryFetcher
 {
-    /** The key in the shared cache of the count, and the start of each address's */
+    /** The key in the shared cache of the count, and the start of each document's */
     private const WARNED = 'agentsignature.warned';
 
     /** @var callable(): float */
@@ -54,13 +54,13 @@ final class DirectoryFetcher
     /** @var callable(string, string): void */
     private $log;
 
-    /** @var array<string, bool> The addresses a warning was written for */
+    /** @var array<string, bool> The documents a warning was written for */
     private array $failuresLogged = [];
 
-    /** When the first of those addresses was added, from hrtime in nanoseconds */
+    /** When the first of those documents was added, from hrtime in nanoseconds */
     private int $failuresSince = 0;
 
-    /** Holds the addresses warned of, and how many, between requests */
+    /** Holds the documents warned of, and how many, between requests */
     private ?CacheInterface $shared;
 
     /**
@@ -82,22 +82,22 @@ final class DirectoryFetcher
     public function fetch(string $url, string $type): \Generator
     {
         if (!AddressCheck::isSafe($url)) {
-            return $this->failed($url, CurlHttpClient::REFUSED_ADDRESS, false);
+            return $this->failed($url, $type, CurlHttpClient::REFUSED_ADDRESS, false);
         }
         if ($type === Constants::AGENT_TYPE_CIMD) {
             $failure = '';
             $card = yield from $this->readCard($url, $failure);
             if ($card === null) {
-                return $this->failed($url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+                return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
             }
             if ($card->jwks !== null) {
                 return DirectoryEntry::succeeded($card->jwks, $card, ($this->clock)(), null);
             }
             if ($card->jwksUri === null || $card->jwksUri === '') {
-                return $this->failed($url, 'the agent card names no keys');
+                return $this->failed($url, $type, 'the agent card names no keys');
             }
             if (!AddressCheck::isSafe($card->jwksUri)) {
-                return $this->failed($url, 'the agent card names an address that may not be fetched', false);
+                return $this->failed($url, $type, 'the agent card names an address that may not be fetched', false);
             }
 
             return yield from $this->fetchDirectory($card->jwksUri, Constants::AGENT_TYPE_JWKS_URI, $card);
@@ -113,7 +113,7 @@ final class DirectoryFetcher
     {
         $directory = KeyDirectory::fromJson($content);
         if ($directory === null) {
-            return $this->failed($url, 'the directory could not be read', false);
+            return $this->failed($url, Constants::AGENT_TYPE_DIRECTORY, 'the directory could not be read', false);
         }
         $this->reportMillisecondTimes($url, $directory);
 
@@ -130,7 +130,7 @@ final class DirectoryFetcher
         $failure = '';
         $card = yield from $this->readCard($url, $failure);
         if ($card === null) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, Constants::AGENT_TYPE_CIMD, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
         }
 
         return $card;
@@ -224,24 +224,24 @@ final class DirectoryFetcher
         $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE);
         $failure = self::responseFailure($response, $url, 'the document', false);
         if ($failure !== null) {
-            return $this->failed($url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+            return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
         }
         if (self::wasRedirected($response, $url)) {
-            return $this->failed($url, 'the request was redirected');
+            return $this->failed($url, $type, 'the request was redirected');
         }
         $mediaType = $response->mediaType();
         if (!self::isAcceptableMediaType($mediaType, $type)) {
-            return $this->failed($url, sprintf("the media type was '%s'", Messages::loggable($mediaType ?? 'absent')));
+            return $this->failed($url, $type, sprintf("the media type was '%s'", Messages::loggable($mediaType ?? 'absent')));
         }
         $body = (string) $response->body;
         $directory = KeyDirectory::fromJson($body);
         if ($directory === null) {
-            return $this->failed($url, 'the directory could not be read');
+            return $this->failed($url, $type, 'the directory could not be read');
         }
         $this->reportMillisecondTimes($url, $directory);
         $signatureFailure = self::responseSignatureFailure($url, $response, $body, $directory);
         if ($signatureFailure !== null) {
-            return $this->failed($url, $signatureFailure);
+            return $this->failed($url, $type, $signatureFailure);
         }
 
         $entry = DirectoryEntry::succeeded($directory, $card, ($this->clock)(), $response->maxAge());
@@ -403,69 +403,79 @@ final class DirectoryFetcher
      * @param bool $tried whether a fetch was tried, which it is not where
      *   the element refuses the address or the keys came in the header
      */
-    public function failed(string $url, string $reason, bool $tried = true): DirectoryEntry
+    public function failed(string $url, string $type, string $reason, bool $tried = true): DirectoryEntry
     {
-        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason, $tried);
+        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $type, $reason, $tried);
 
         return DirectoryEntry::failed(($this->clock)(), $reason);
     }
 
     /**
-     * Writes one warning for each address that cannot be read, up to
-     * MAX_LOGGED_KEYS of them until they are forgotten, and any other
-     * failure at debug level, as is an address no fetch was tried for, which
-     * does not count towards the limit. Text in the reason that a response
-     * carried is already written by Messages::loggable.
+     * Writes one warning for each address and type it is fetched as that
+     * cannot be read, up to MAX_LOGGED_KEYS of them until they are
+     * forgotten, and any other failure at debug level, as is an address no
+     * fetch was tried for, which does not count towards the limit. Text in
+     * the reason that a response carried is already written by
+     * Messages::loggable.
      */
-    private function logFailure(string $message, string $url, string $reason, bool $tried): void
+    private function logFailure(string $message, string $url, string $type, string $reason, bool $tried): void
     {
-        $level = $tried && $this->isFirstFailure($url) ? 'warning' : 'debug';
+        $level = $tried && $this->isFirstFailure(self::documentKey($type, $url)) ? 'warning' : 'debug';
         ($this->log)($level, sprintf($message, Messages::loggable($url), $reason));
     }
 
     /**
-     * Whether an address is to have a warning, which is then counted. The
+     * The key of a document in the cache, and among those warned of, which
+     * is the type its address is fetched as and then the address.
+     */
+    public static function documentKey(string $type, string $url): string
+    {
+        return $type . ' ' . $url;
+    }
+
+    /**
+     * Whether a document is to have a warning, which is then counted. The
      * element counts for itself, and in the shared cache where there is one,
-     * and each forgets its addresses WARNED_RESET_MINUTES after
-     * the first of them. A cache that fails, or holds something else under
+     * and each forgets its documents WARNED_RESET_MINUTES after the first
+     * of them. A cache that fails, or holds something else under
      * the key, leaves the element's own count to decide. Requests that run
      * together can each read the same count, so the shared limit is
      * approximate.
      */
-    private function isFirstFailure(string $url): bool
+    private function isFirstFailure(string $key): bool
     {
-        // A hash holds the address in few bytes, however long it is.
-        $address = substr(hash('sha256', $url), 0, 40);
+        // A hash holds the key in few bytes, however long it is.
+        $document = substr(hash('sha256', $key), 0, 40);
         $period = Constants::WARNED_RESET_MINUTES * 60;
         $elapsed = hrtime(true);
         if ($this->failuresLogged === [] || $elapsed - $this->failuresSince >= $period * 1000000000) {
             $this->failuresLogged = [];
             $this->failuresSince = $elapsed;
         }
-        if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$address])) {
+        if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$document])) {
             return false;
         }
         if ($this->shared !== null) {
             try {
                 [$since, $count] = self::sharedCount($this->shared->get(self::WARNED), (int) ($this->clock)(), $period);
-                // An address is kept with the start of the period it was
+                // A document is kept with the start of the period it was
                 // warned of in, so one from an earlier period does not count.
-                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $address) === $since) {
+                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $document) === $since) {
                     return false;
                 }
-                $this->shared->set(self::WARNED . '.' . $address, $since, $period);
+                $this->shared->set(self::WARNED . '.' . $document, $since, $period);
                 $this->shared->set(self::WARNED, ['since' => $since, 'count' => $count + 1], $period);
             } catch (\Throwable $e) {
                 // The element's own count still limits the warnings.
             }
         }
-        $this->failuresLogged[$address] = true;
+        $this->failuresLogged[$document] = true;
 
         return true;
     }
 
     /**
-     * When the shared cache's period started and how many addresses it
+     * When the shared cache's period started and how many documents it
      * counts, or a new period where the last has ended or the value is
      * something else.
      *

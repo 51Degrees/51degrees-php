@@ -1082,6 +1082,49 @@ class DirectoryTests extends TestCase
     }
 
     /**
+     * Whether a request, an agent card or a registry names the address, it
+     * has a warning for each kind of document it is fetched as, and none
+     * when it fails as the same kind again.
+     */
+    public function testAnAddressHasAWarningForEachKindOfDocument(): void
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            }
+        );
+        $address = 'https://agent.example/a';
+        $cardUrl = 'https://agent.example/card';
+        $card = (string) json_encode(['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $address]);
+        $level = static function (\Generator $fetch) use (&$levels, $cardUrl, $card): string {
+            $levels = [];
+            while ($fetch->valid()) {
+                $url = $fetch->current()->url;
+                $fetch->send($url === $cardUrl
+                    ? new HttpResponse(200, ['content-type' => ['application/json']], $card, $url)
+                    : new HttpResponse(500, [], '', $url));
+            }
+
+            return implode(' ', $levels);
+        };
+
+        $this->assertSame(
+            ['warning', 'debug', 'warning', 'debug', 'warning', 'debug', 'debug'],
+            [
+                $level($fetcher->fetch($address, 'directory')),
+                $level($fetcher->fetch($address, 'directory')),
+                $level($fetcher->fetch($cardUrl, 'cimd')),
+                $level($fetcher->fetch($address, 'jwks_uri')),
+                $level($fetcher->fetch($address, 'cimd')),
+                $level($fetcher->fetchCard($address)),
+                $level($fetcher->fetch($address, 'directory')),
+            ]
+        );
+    }
+
+    /**
      * Moves both the system clock and the time hrtime gives.
      */
     private function pass(int $seconds): void

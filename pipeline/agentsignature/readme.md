@@ -128,13 +128,14 @@ The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 
 A key directory or agent card that is fetched and cannot be read has one
-warning in the log for each address, for up to 1,000 addresses, and is
-logged at debug level after that. An address the element does not fetch is
-logged at debug level only. The addresses are forgotten 60 minutes after the
-first of them, so the limit is for each hour, and an address that still fails
-then has a warning again. With an HTTP client of your own, a host name that
-resolves to an address that may not be fetched counts as a failed fetch, so
-it is logged as a warning. The limit is for each element in each PHP
+warning in the log for each address and kind of document, for up to 1,000 of
+them, and is logged at debug level after that. The kinds are a directory, the
+keys at a `jwks_uri`, and an agent card. An address the element does not fetch
+is logged at debug level only. The addresses are forgotten 60 minutes after
+the first of them, so the limit is for each hour, and an address that still
+fails then has a warning again. With an HTTP client of your own, a host name
+that resolves to an address that may not be fetched counts as a failed fetch,
+so it is logged as a warning. The limit is for each element in each PHP
 process. Where a PSR-16 cache is supplied, the addresses and their count are
 also kept there, so every request that shares the cache shares one limit of
 about 1,000 for each hour, as requests that run at the same time can pass it

@@ -136,6 +136,17 @@ class SharedCacheTests extends TestCase
         $this->assertSame('debug', $this->levelOfAFailure('https://agent0.example', $cache));
     }
 
+    public function testAnAddressInTheSuppliedCacheHasAWarningForEachKindOfDocument(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        foreach (['directory', 'directory', 'jwks_uri', 'jwks_uri', 'cimd', 'cimd', 'directory'] as $type) {
+            $levels[] = $this->levelOfAFailure('https://agent.example', $cache, $type);
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning', 'debug', 'warning', 'debug', 'debug'], $levels);
+    }
+
     public function testAnAddressIsWarnedOfOnceAcrossElementsThatShareACache(): void
     {
         $cache = new ArrayCache();
@@ -344,7 +355,7 @@ class SharedCacheTests extends TestCase
      * The level at which a fetcher made for this one fetch logs that it
      * failed.
      */
-    private function levelOfAFailure(string $url, ?ArrayCache $cache): string
+    private function levelOfAFailure(string $url, ?ArrayCache $cache, string $type = 'jwks_uri'): string
     {
         $levels = [];
         $fetcher = new DirectoryFetcher(
@@ -354,7 +365,7 @@ class SharedCacheTests extends TestCase
             },
             $cache
         );
-        $fetch = $fetcher->fetch($url, 'jwks_uri');
+        $fetch = $fetcher->fetch($url, $type);
         $fetch->current();
         $fetch->send(new HttpResponse(500, [], '', $url));
         $this->assertCount(1, $levels);

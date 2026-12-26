@@ -151,7 +151,7 @@ final class DirectoryCache
         if ($this->shared === null || !$entry->success || $agent->inlineDirectory !== null) {
             return;
         }
-        $key = $agent->type . ' ' . (string) $agent->keyUrl;
+        $key = DirectoryFetcher::documentKey($agent->type, (string) $agent->keyUrl);
         $slot = $this->slots[$key] ?? null;
         if ($slot === null || $slot->sharedFetchedAt === $entry->fetchedAt) {
             return;
@@ -183,7 +183,7 @@ final class DirectoryCache
 
     private function slot(string $url, string $type): DirectorySlot
     {
-        $key = $type . ' ' . $url;
+        $key = DirectoryFetcher::documentKey($type, $url);
         if (isset($this->slots[$key])) {
             $slot = $this->slots[$key];
             unset($this->slots[$key]);
@@ -201,7 +201,7 @@ final class DirectoryCache
                 ++$this->fetchCount;
                 $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
-                    fn (string $reason) => $this->fetcher->failed($url, Messages::loggable($reason))
+                    fn (string $reason) => $this->fetcher->failed($url, $type, Messages::loggable($reason))
                 );
                 if (!$fetch->isFinished()) {
                     $this->unfinished[spl_object_id($fetch)] = $fetch;

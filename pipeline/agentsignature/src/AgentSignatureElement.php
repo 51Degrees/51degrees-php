@@ -705,11 +705,19 @@ class AgentSignatureElement extends FlowElement
      * The card a configured registry lists for a key address. The
      * registries are read on first use, waiting no longer than the end
      * of the request's wait budget, and once for the life of the element.
+     * A request calls this once, so it starts at most one read.
      */
     private function findCardInRegistries(?string $keyUrl): ?AgentCard
     {
         if ($this->registries === [] || $keyUrl === null) {
             return null;
+        }
+        // A read left by an earlier request that has passed its time limit
+        // was not waited on for most of it, so it starts again. One this
+        // request starts is waited on, and fails where it passes the limit.
+        if ($this->cards !== null && $this->cards->isExpired()) {
+            $this->cards->abandon();
+            $this->cards = null;
         }
         if ($this->cards === null) {
             $this->cards = $this->cache->start(
@@ -722,10 +730,7 @@ class AgentSignatureElement extends FlowElement
         // The card gets only what is left of the request's wait budget,
         // which process() sets before any signature is checked.
         $finished = $this->cards->waitUntil($this->waitEnd ?? hrtime(true));
-        if (!$finished) {
-            return null;
-        }
-        $cards = $this->cards->result();
+        $cards = $finished ? $this->cards->result() : $this->registryFetcher->cardsSoFar();
 
         return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
     }

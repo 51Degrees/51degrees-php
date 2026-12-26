@@ -53,6 +53,9 @@ final class FakeHttpClient implements HttpClient
      */
     public int $needsMs = 0;
 
+    /** @var array<string, int> The same for one address, in place of $needsMs */
+    public array $needsMsOf = [];
+
     /**
      * How long the first wait on a request for an address blocks, in
      * milliseconds, as a client that pays no heed to the time it is given
@@ -126,11 +129,12 @@ final class FakeHttpClient implements HttpClient
                     return HttpResponse::failed($this->url, 'the time limit passed');
                 }
                 usleep(($this->client->blocksMs[$this->url] ?? 0) * 1000);
-                if ($this->waited < $this->client->needsMs) {
-                    $spend = min($milliseconds, $this->client->needsMs - $this->waited);
+                $needs = $this->client->needsMsOf[$this->url] ?? $this->client->needsMs;
+                if ($this->waited < $needs) {
+                    $spend = min($milliseconds, $needs - $this->waited);
                     usleep($spend * 1000);
                     $this->waited += $spend;
-                    if ($this->waited < $this->client->needsMs) {
+                    if ($this->waited < $needs) {
                         return null;
                     }
                 }

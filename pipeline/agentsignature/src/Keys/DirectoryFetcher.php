@@ -86,6 +86,9 @@ final class DirectoryFetcher
     /** @var array<string, AgentCard> The cards read so far, by the address of their keys */
     private array $cardsRead = [];
 
+    /** @var array<string, AgentCard> The cards of earlier reads that were left unfinished */
+    private array $cardsBefore = [];
+
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
@@ -200,7 +203,9 @@ final class DirectoryFetcher
      */
     public function fetchCards(array $registries): \Generator
     {
+        $this->cardsBefore = $this->cardsSoFar();
         $this->cardsRead = [];
+        $this->cardsOf = null;
         $this->registriesLeft = $registries;
         foreach ($registries as $registry) {
             $response = yield new FetchRequest($registry, 'text/plain');
@@ -227,13 +232,26 @@ final class DirectoryFetcher
             $this->logCardsNotRead();
         }
 
+        $this->cardsBefore = [];
+
         return $this->cardsRead;
+    }
+
+    /**
+     * The cards read so far, and those that earlier reads left unfinished had
+     * read, which answer until a read of every registry ends.
+     *
+     * @return array<string, AgentCard> by the address of their keys
+     */
+    public function cardsSoFar(): array
+    {
+        return $this->cardsRead + $this->cardsBefore;
     }
 
     /**
      * Logs what a read of the registries that ended early left unread, which
      * is the card it was on, how many cards of that registry could not be
-     * read, and each registry it had not read. The cards it did read are its
+     * read, and each registry it had not read. The cards read so far are its
      * result.
      *
      * @param bool $tried whether the request it was on was tried
@@ -251,7 +269,7 @@ final class DirectoryFetcher
             ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
         }
 
-        return $this->cardsRead;
+        return $this->cardsSoFar();
     }
 
     /**

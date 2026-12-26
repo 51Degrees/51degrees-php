@@ -1607,6 +1607,79 @@ class DirectoryTests extends TestCase
     }
 
     /**
+     * A read of the registries that a request leaves unfinished, and that no
+     * request waits on until its time limit has passed, has not failed. The
+     * next request starts it again, with no warning, and the cards already
+     * read answer meanwhile.
+     *
+     * @dataProvider readsLeftUnfinished
+     */
+    #[DataProvider('readsLeftUnfinished')]
+    public function testARegistryReadLeftPastTheTimeLimitStartsAgain(bool $onTheRegistry): void
+    {
+        $held = 'https://held.example/card';
+        $cardUrl = 'https://listed.example/card';
+        $client = self::registry(['held'], ['held'], $cardUrl . "\n");
+        $client->addDirectory($cardUrl, (string) json_encode([
+            'client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]), 'application/json');
+        $slow = $onTheRegistry ? self::REGISTRY : $held;
+        $client->needsMsOf = [$slow => 700];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 500, 'FetchTimeout' => 1500]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        $hasCard = static function () use ($pipeline): bool {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            self::assertSame('Verified', $data->get('AgentSignature')->value);
+
+            return $data->get('AgentSignatureName')->hasValue;
+        };
+
+        $first = $hasCard();
+        usleep(1600000);
+        // The read that starts again is on the registry as this one ends.
+        $client->needsMsOf = [self::REGISTRY => 700];
+        $second = $hasCard();
+        $third = $hasCard();
+
+        $this->assertSame([!$onTheRegistry, !$onTheRegistry, true], [$first, $second, $third]);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+        $this->assertCount(2, array_keys($client->started, self::REGISTRY, true));
+        $this->assertTrue($hasCard());
+        $this->assertCount(2, array_keys($client->started, self::REGISTRY, true));
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function readsLeftUnfinished(): array
+    {
+        return ['on the registry' => [true], 'on a card, with one read' => [false]];
+    }
+
+    /**
+     * A read of the registries that passes its time limit while the request
+     * that started it waits fails, with one warning, and isn't started again.
+     */
+    public function testARegistryReadWaitedOnPastTheTimeLimitIsNotStartedAgain(): void
+    {
+        $client = self::registry(['good'], ['good']);
+        $client->blocksMs = [self::REGISTRY => 400];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => 200]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        for ($i = 0; $i < 2; ++$i) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertFalse($data->get('AgentSignatureName')->hasValue);
+        }
+        $this->assertCount(1, array_keys($client->started, self::REGISTRY, true));
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString("'" . self::REGISTRY . "' could not be read because the fetch took longer than 200ms.", $warnings[0]);
+    }
+
+    /**
      * Where the time runs out on a registry, or on a card, the cards already
      * read still describe the agents they name.
      *

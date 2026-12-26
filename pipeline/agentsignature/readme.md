@@ -211,7 +211,13 @@ PHP also does where the request ended with an error.
 
 The registries are read once for the life of the element. A registry or card
 that cannot be fetched then is not fetched again until the element is built
-again, and only the card properties are affected.
+again, and only the card properties are affected. A read that one
+request leaves unfinished, and that has passed the fetch timeout by the next,
+is started again by that request rather than counted as a failure. The cards
+it had read answer until the new read ends. So where the registries take
+longer than the wait budget, and the requests that need a card are further
+apart than the fetch timeout, the read does not finish, and the card
+properties of the cards not yet read have no value.
 
 ## Human Confidence on a data file without IsCrawler
 

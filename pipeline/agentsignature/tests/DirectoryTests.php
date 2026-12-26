@@ -27,7 +27,9 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Messages;
@@ -1502,6 +1504,76 @@ class DirectoryTests extends TestCase
         $this->assertCount(1, self::cardLines($logger, 'debug'));
         $this->assertStringContainsString("'" . $card('refused') . "'", self::cardLines($logger, 'debug')[0]);
         $this->assertNotContains($card('skipped'), $client->started);
+    }
+
+    /**
+     * A client that fails in any way on the first registry, or on a card it
+     * lists, leaves the registry after it to be read, with a warning that
+     * names what failed and why.
+     *
+     * @dataProvider clientFailures
+     */
+    #[DataProvider('clientFailures')]
+    public function testARegistryIsReadWhereTheClientFailsOnTheOneBefore(string $failing, string $how, string $cause): void
+    {
+        $second = 'https://second.example/list';
+        $answering = self::registry(['bad'], ['good']);
+        $answering->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], 'https://good.example/card', $second));
+        $client = new class ($answering, $failing, $how) implements HttpClient {
+            private FakeHttpClient $answering;
+            private string $failing;
+            private string $how;
+
+            public function __construct(FakeHttpClient $answering, string $failing, string $how)
+            {
+                $this->answering = $answering;
+                $this->failing = $failing;
+                $this->how = $how;
+            }
+
+            public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
+            {
+                if ($url !== $this->failing) {
+                    return $this->answering->start($url, $headers, $maxBytes, $timeoutMs);
+                }
+                if ($this->how === 'start') {
+                    throw new \RuntimeException('the client failed');
+                }
+
+                return new class () implements HttpTransfer {
+                    public function wait(int $milliseconds): ?HttpResponse
+                    {
+                        throw new \RuntimeException('the client failed');
+                    }
+                };
+            }
+        };
+        $element = $this->element($answering, ['HttpClient' => $client, 'Registry' => [self::REGISTRY, $second], 'WaitBudget' => 5000]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $this->assertContains('https://good.example/card', $answering->started);
+        $warnings = $logger->messages['warning'] ?? [];
+        // The registry of the card has a line that gives how many were not read.
+        $this->assertCount($failing === self::REGISTRY ? 1 : 2, $warnings);
+        $this->assertStringContainsString("'" . $failing . "' could not be read because " . $cause . '.', $warnings[0]);
+        $this->assertStringNotContainsString($second, implode(' ', $warnings));
+    }
+
+    /**
+     * @return array<string, array<string>>
+     */
+    public static function clientFailures(): array
+    {
+        $card = 'https://bad.example/card';
+
+        return [
+            'a registry it throws on as it starts' => [self::REGISTRY, 'start', 'the client failed'],
+            'a registry it throws on as it waits' => [self::REGISTRY, 'wait', 'the client failed'],
+            'a card it throws on as it starts' => [$card, 'start', 'the client failed'],
+            'a card it throws on as it waits' => [$card, 'wait', 'the client failed'],
+        ];
     }
 
     /**

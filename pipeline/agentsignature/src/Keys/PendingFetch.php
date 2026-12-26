@@ -47,6 +47,8 @@ final class PendingFetch
     private int $deadline;
     private int $timeoutMs;
     private ?HttpTransfer $transfer = null;
+    /** What a client that threw as it started a request is taken to have answered. */
+    private ?HttpResponse $startFailure = null;
     private ?FetchRequest $request = null;
 
     /**
@@ -110,6 +112,7 @@ final class PendingFetch
     public function abandon(): void
     {
         $this->transfer = null;
+        $this->startFailure = null;
     }
 
     /**
@@ -145,7 +148,18 @@ final class PendingFetch
     public function waitUntil(int $end): bool
     {
         $this->startedNs = 0;
-        while (!$this->finished && $this->transfer !== null && $this->request !== null) {
+        while (!$this->finished && $this->request !== null) {
+            if ($this->startFailure !== null) {
+                $this->step($this->startFailure);
+                if (hrtime(true) >= $end) {
+                    break;
+                }
+
+                continue;
+            }
+            if ($this->transfer === null) {
+                break;
+            }
             $now = hrtime(true);
             $left = intdiv(max(0, min($end, $this->deadline) - $now), 1000000);
             try {
@@ -178,6 +192,7 @@ final class PendingFetch
      */
     private function step(?HttpResponse $response): void
     {
+        $this->startFailure = null;
         try {
             $request = $response === null ? $this->fetch->current() : $this->fetch->send($response);
             if (!$this->fetch->valid()) {
@@ -199,12 +214,17 @@ final class PendingFetch
                 return;
             }
             $remaining = intdiv($left, 1000000);
-            $this->transfer = $this->client->start(
-                $request->url,
-                ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
-                $this->maxBytes,
-                max(1, $remaining)
-            );
+            try {
+                $this->transfer = $this->client->start(
+                    $request->url,
+                    ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
+                    $this->maxBytes,
+                    max(1, $remaining)
+                );
+            } catch (\Throwable $e) {
+                // Only this request failed, so the fetch is told and goes on.
+                $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
+            }
         } catch (\Throwable $e) {
             $this->fail($e->getMessage());
         }

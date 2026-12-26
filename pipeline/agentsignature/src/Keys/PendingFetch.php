@@ -50,6 +50,8 @@ final class PendingFetch
     /** What a client that threw as it started a request is taken to have answered. */
     private ?HttpResponse $startFailure = null;
     private ?FetchRequest $request = null;
+    /** Whether that request has been started a second time. */
+    private bool $retried = false;
 
     /**
      * The time starting the fetch took before it was first waited on, in
@@ -98,7 +100,7 @@ final class PendingFetch
      * Whether the fetch is unfinished and past its time limit. PHP runs a
      * fetch only while it is waited on, so one left between requests can
      * pass its limit without being waited on at all, and is then started
-     * again rather than counted as a failure.
+     * again or resumed rather than counted as a failure.
      */
     public function isExpired(): bool
     {
@@ -113,6 +115,29 @@ final class PendingFetch
     {
         $this->transfer = null;
         $this->startFailure = null;
+    }
+
+    /**
+     * Gives an expired fetch its whole time limit again, from the request it
+     * stopped on, which is started once more. Where that request has had its
+     * second try, the fetch is told that it failed and goes on to the next,
+     * so each call brings the fetch nearer its end.
+     */
+    public function resume(): void
+    {
+        $this->deadline = hrtime(true) + $this->timeoutMs * 1000000;
+        // A client that threw has answered, so the next wait passes that on.
+        if ($this->finished || $this->request === null || $this->startFailure !== null) {
+            return;
+        }
+        $this->transfer = null;
+        if ($this->retried) {
+            $this->step(HttpResponse::failed($this->request->url, $this->tooLong()));
+
+            return;
+        }
+        $this->retried = true;
+        $this->startRequest($this->request, $this->timeoutMs);
     }
 
     /**
@@ -209,26 +234,31 @@ final class PendingFetch
                 return;
             }
             $this->request = $request;
+            $this->retried = false;
             $left = $this->deadline - hrtime(true);
             if ($left <= 0) {
                 $this->fail($this->tooLong(), false);
 
                 return;
             }
-            $remaining = intdiv($left, 1000000);
-            try {
-                $this->transfer = $this->client->start(
-                    $request->url,
-                    ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
-                    $this->maxBytes,
-                    max(1, $remaining)
-                );
-            } catch (\Throwable $e) {
-                // Only this request failed, so the fetch is told and goes on.
-                $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
-            }
+            $this->startRequest($request, max(1, intdiv($left, 1000000)));
         } catch (\Throwable $e) {
             $this->fail($e->getMessage());
+        }
+    }
+
+    private function startRequest(FetchRequest $request, int $timeoutMs): void
+    {
+        try {
+            $this->transfer = $this->client->start(
+                $request->url,
+                ['Accept' => $request->accept, 'User-Agent' => $this->userAgent],
+                $this->maxBytes,
+                $timeoutMs
+            );
+        } catch (\Throwable $e) {
+            // Only this request failed, so the fetch is told and goes on.
+            $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
         }
     }
 

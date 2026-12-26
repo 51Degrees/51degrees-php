@@ -41,6 +41,9 @@ final class FakeHttpClient implements HttpClient
     /** @var array<string> The address of each request started */
     public array $started = [];
 
+    /** How many times a request has been waited on */
+    public int $waits = 0;
+
     public bool $held = false;
 
     /** @var array<string> The addresses held as every address is where $held is set */
@@ -57,7 +60,7 @@ final class FakeHttpClient implements HttpClient
     public array $needsMsOf = [];
 
     /**
-     * How long the first wait on a request for an address blocks, in
+     * How long each wait on a request for an address blocks, in
      * milliseconds, as a client that pays no heed to the time it is given
      * does. It then gives the response.
      *
@@ -120,6 +123,7 @@ final class FakeHttpClient implements HttpClient
 
             public function wait(int $milliseconds): ?HttpResponse
             {
+                ++$this->client->waits;
                 if ($this->client->startFails !== null) {
                     return HttpResponse::failed($this->url, $this->client->startFails);
                 }

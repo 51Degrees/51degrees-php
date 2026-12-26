@@ -1004,6 +1004,57 @@ class DirectoryTests extends TestCase
         $this->assertSame(['debug', 'debug', 'warning', 'warning', 'debug'], $levels);
     }
 
+    public function testAKeyIdOfASharedSecretIsForgottenAfterAnHour(): void
+    {
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client),
+            ['keyId' => 'secret', 'algorithm' => 'hmac-sha256'],
+            'UnsupportedAlgorithm',
+            'shared secret'
+        ));
+    }
+
+    public function testADirectoryWithATimeoutIsForgottenAfterAnHour(): void
+    {
+        $client = Harness::answering();
+        $client->held = true;
+
+        $this->assertSame([1, 1, 2, 2], $this->warningsAcrossAnHour(
+            $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]),
+            [],
+            'DirectoryPending',
+            'had not been fetched'
+        ));
+    }
+
+    /**
+     * How many warnings with the text there are after a request, after
+     * another a second before the hour ends, and after each of two at its
+     * end.
+     *
+     * @param array<string, mixed> $options
+     * @return array<int>
+     */
+    private function warningsAcrossAnHour(AgentSignatureElement $element, array $options, string $reason, string $text): array
+    {
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        $counts = [];
+        foreach ([0, 60 * 60 - 1, 1, 0] as $seconds) {
+            $this->now += $seconds;
+            $flowData = Harness::process($pipeline, Harness::signed($options + [
+                'created' => (string) (int) $this->now,
+                'expires' => (string) (int) ($this->now + 60),
+            ]));
+            $this->assertSame($reason, Harness::reason($flowData));
+            $counts[] = count(array_filter($logger->messages['warning'] ?? [], static fn (string $m): bool => strpos($m, $text) !== false));
+        }
+
+        return $counts;
+    }
+
     /**
      * A refused address takes no place among those warned of, so a fetch
      * that is tried and fails after many of them still has a warning.

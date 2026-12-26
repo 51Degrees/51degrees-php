@@ -426,7 +426,7 @@ final class DirectoryFetcher
     /**
      * Whether an address is to have a warning, which is then counted. The
      * element counts for itself, and in the shared cache where there is one,
-     * and each forgets its addresses WARNED_ADDRESSES_RESET_MINUTES after
+     * and each forgets its addresses WARNED_RESET_MINUTES after
      * the first of them. A cache that fails, or holds something else under
      * the key, leaves the element's own count to decide. Requests that run
      * together can each read the same count, so the shared limit is
@@ -437,7 +437,7 @@ final class DirectoryFetcher
         // A hash holds the address in few bytes, however long it is.
         $address = substr(hash('sha256', $url), 0, 40);
         $now = (int) ($this->clock)();
-        $period = Constants::WARNED_ADDRESSES_RESET_MINUTES * 60;
+        $period = Constants::WARNED_RESET_MINUTES * 60;
         if ($now - $this->failuresSince >= $period) {
             $this->failuresLogged = [];
             $this->failuresSince = $now;

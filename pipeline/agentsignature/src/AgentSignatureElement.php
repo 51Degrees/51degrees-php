@@ -123,8 +123,12 @@ class AgentSignatureElement extends FlowElement
     private array $ignoredRegistries = [];
     /** @var array<string, bool> */
     private array $sharedSecretKeysLogged = [];
+    /** When the first of those key ids was added, in seconds */
+    private int $sharedSecretKeysSince = 0;
     /** @var array<string, bool> */
     private array $pendingLogged = [];
+    /** When the first of those directories was added, in seconds */
+    private int $pendingSince = 0;
     /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
     private array $dictionaries = [];
     /** @var null|array<string, AspectPropertyValue> */
@@ -727,9 +731,7 @@ class AgentSignatureElement extends FlowElement
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
         if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
-            count($this->sharedSecretKeysLogged) < Constants::MAX_LOGGED_KEYS &&
-            !isset($this->sharedSecretKeysLogged[(string) $keyId])) {
-            $this->sharedSecretKeysLogged[(string) $keyId] = true;
+            $this->rememberOnce($this->sharedSecretKeysLogged, $this->sharedSecretKeysSince, (string) $keyId)) {
             $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
         }
     }
@@ -737,13 +739,30 @@ class AgentSignatureElement extends FlowElement
     private function logPending(string $keyUrl): void
     {
         $message = sprintf(Messages::LOG_DIRECTORY_PENDING, Messages::loggable($keyUrl), $this->waitBudgetMs);
-        if (count($this->pendingLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
-            $this->pendingLogged[$keyUrl] = true;
-            $this->log('warning', $message);
+        $first = $this->rememberOnce($this->pendingLogged, $this->pendingSince, $keyUrl);
+        $this->log($first ? 'warning' : 'debug', $message);
+    }
 
-            return;
+    /**
+     * Adds a key to those warned of, giving true the first time and false
+     * afterwards, or once there are MAX_LOGGED_KEYS of them. They are
+     * forgotten WARNED_RESET_MINUTES after the first of them.
+     *
+     * @param array<string, bool> $keys
+     */
+    private function rememberOnce(array &$keys, int &$since, string $key): bool
+    {
+        $now = (int) ($this->clock)();
+        if ($now - $since >= Constants::WARNED_RESET_MINUTES * 60) {
+            $keys = [];
+            $since = $now;
         }
-        $this->log('debug', $message);
+        if (count($keys) >= Constants::MAX_LOGGED_KEYS || isset($keys[$key])) {
+            return false;
+        }
+        $keys[$key] = true;
+
+        return true;
     }
 
     private function log(string $level, string $message): void

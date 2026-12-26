@@ -29,12 +29,15 @@ use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
 use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -926,6 +929,112 @@ class DirectoryTests extends TestCase
 
             $this->assertSame('Verified', Harness::status($flowData), $parameters);
         }
+    }
+
+    public function testRequestsNamingManyAddressesWriteNoMoreThanTheLimitOfWarnings(): void
+    {
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element(new FakeHttpClient())], $logger);
+        for ($i = 0; $i < 1010; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        }
+
+        $this->assertCount(1000, $logger->messages['warning'] ?? []);
+        $this->assertCount(10, $logger->messages['debug'] ?? []);
+    }
+
+    public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
+    {
+        foreach (['', ';type=cimd'] as $type) {
+            $logger = self::keepingLogger();
+            $client = new FakeHttpClient();
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, ['NegativeCacheLifetime' => 0])], $logger);
+            $headers = Harness::signed(['agentParameters' => $type]);
+
+            Harness::process($pipeline, $headers);
+            $this->now += 1;
+            Harness::process($pipeline, $headers);
+
+            $this->assertCount(2, $client->started);
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString('The key directory at', $logger->messages['warning'][0]);
+            $this->assertStringContainsString('the response status was 404', $logger->messages['warning'][0]);
+            $this->assertSame($logger->messages['warning'], $logger->messages['debug'] ?? []);
+        }
+    }
+
+    public function testAWarningHoldsWhatWasSentOnOneLineAndCutShort(): void
+    {
+        $logger = self::keepingLogger();
+        $url = "https://keys.example/'" . str_repeat('a', 5000);
+        $client = (new FakeHttpClient())->addDirectory($url, '{}', "text/a\nb\\" . str_repeat('c', 5000));
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+
+        Harness::process($pipeline, Harness::signed(['signatureAgent' => $url, 'agentParameters' => ';type=jwks_uri']));
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $message = $logger->messages['warning'][0];
+        $this->assertStringContainsString("'https://keys.example/\\x27" . str_repeat('a', 175) . "...'", $message);
+        $this->assertStringContainsString("the media type was 'text/a\\x0ab\\\\ccc", $message);
+        $this->assertStringNotContainsString("\n", $message);
+        $this->assertLessThan(700, strlen($message));
+    }
+
+    public function testAnAddressIsWrittenWithItsQuoteLineFeedAndBackslashEscaped(): void
+    {
+        $messages = [];
+        $fetcher = new DirectoryFetcher(
+            static fn (): float => (float) Harness::NOW,
+            static function (string $level, string $message) use (&$messages): void {
+                $messages[] = [$level, $message];
+            }
+        );
+        $address = "https://10.0.0.1/x' could not be read. FAKE\n\\";
+
+        for ($i = 0; $i < 2; ++$i) {
+            $this->assertFalse($fetcher->fetch($address, 'jwks_uri')->valid());
+        }
+
+        $this->assertSame(['warning', 'debug'], array_column($messages, 0));
+        $this->assertStringStartsWith(
+            "The key directory at 'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' could not be read because ",
+            $messages[0][1]
+        );
+    }
+
+    public function testARegistryThatCannotBeReadHasAWarningWithItsAddress(): void
+    {
+        $logger = self::keepingLogger();
+        $client = Harness::answering()->addStatus('https://registry.example/list', 500);
+        $element = $this->element($client, ['Registry' => 'https://registry.example/list']);
+
+        Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed());
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertStringContainsString("'https://registry.example/list'", $logger->messages['warning'][0]);
+    }
+
+    public function testTextIsLoggedAsPrintableCharactersCutTo200(): void
+    {
+        $this->assertSame('a "b" ~', Messages::loggable('a "b" ~'));
+        $this->assertSame('a \\x27b\\x27', Messages::loggable("a 'b'"));
+        $this->assertSame('\\\\x0a \\x0a\\x7f\\xc3\\xa9', Messages::loggable("\\x0a \n\x7f\u{e9}"));
+        $this->assertSame(str_repeat('a', 200), Messages::loggable(str_repeat('a', 200)));
+        $this->assertSame(str_repeat('a', 200) . '...', Messages::loggable(str_repeat('a', 201)));
+    }
+
+    private static function keepingLogger(): Logger
+    {
+        return new class ('debug') extends Logger {
+            /** @var array<string, array<string>> The messages by level */
+            public array $messages = [];
+
+            public function logInternal(array $log): void
+            {
+                $this->messages[$log['level']][] = $log['message'];
+            }
+        };
     }
 
     /**

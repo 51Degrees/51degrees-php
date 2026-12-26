@@ -49,6 +49,9 @@ final class DirectoryFetcher
     /** @var callable(string, string): void */
     private $log;
 
+    /** @var array<string, bool> The addresses a warning was written for */
+    private array $failuresLogged = [];
+
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
@@ -70,9 +73,10 @@ final class DirectoryFetcher
             return $this->failed($url, 'the address may not be fetched');
         }
         if ($type === Constants::AGENT_TYPE_CIMD) {
-            $card = yield from $this->fetchCard($url);
+            $failure = '';
+            $card = yield from $this->readCard($url, $failure);
             if ($card === null) {
-                return $this->failed($url, 'the agent card could not be read');
+                return $this->failed($url, $failure);
             }
             if ($card->jwks !== null) {
                 return DirectoryEntry::succeeded($card->jwks, $card, ($this->clock)(), null);
@@ -111,21 +115,38 @@ final class DirectoryFetcher
      */
     public function fetchCard(string $url): \Generator
     {
+        $failure = '';
+        $card = yield from $this->readCard($url, $failure);
+        if ($card === null) {
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure);
+        }
+
+        return $card;
+    }
+
+    /**
+     * Fetches an agent card, giving null and setting why where it cannot be
+     * read.
+     *
+     * @return \Generator<int, FetchRequest, HttpResponse, ?AgentCard>
+     */
+    private function readCard(string $url, string &$failure): \Generator
+    {
         if (!AddressCheck::isSafe($url)) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, 'the address may not be fetched');
+            $failure = 'the address may not be fetched';
 
             return null;
         }
         $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE);
-        $failure = self::responseFailure($response, $url, 'the card');
-        if ($failure !== null) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure);
+        $responseFailure = self::responseFailure($response, $url, 'the card');
+        if ($responseFailure !== null) {
+            $failure = $responseFailure;
 
             return null;
         }
         $card = AgentCard::parse((string) $response->body, $url);
         if ($card === null) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, 'the card could not be read');
+            $failure = 'the card could not be read';
         }
 
         return $card;
@@ -145,7 +166,8 @@ final class DirectoryFetcher
             $response = yield new FetchRequest($registry, 'text/plain');
             $failure = self::responseFailure($response, $registry, 'the registry', false);
             if ($failure !== null) {
-                $this->logFailure(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure);
+                // The operator gave this address, so it always has a warning.
+                ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure));
                 continue;
             }
             foreach (self::parseRegistry((string) $response->body) as $cardUrl) {
@@ -197,7 +219,7 @@ final class DirectoryFetcher
         }
         $mediaType = $response->mediaType();
         if (!self::isAcceptableMediaType($mediaType, $type)) {
-            return $this->failed($url, sprintf("the media type was '%s'", $mediaType ?? 'absent'));
+            return $this->failed($url, sprintf("the media type was '%s'", Messages::loggable($mediaType ?? 'absent')));
         }
         $body = (string) $response->body;
         $directory = KeyDirectory::fromJson($body);
@@ -222,7 +244,7 @@ final class DirectoryFetcher
     private static function responseFailure(HttpResponse $response, string $url, string $what, bool $checkRedirect = true): ?string
     {
         if ($response->error !== null) {
-            return $response->error;
+            return Messages::loggable($response->error);
         }
         if ($response->status !== 200) {
             return sprintf('the response status was %d', $response->status);
@@ -356,20 +378,33 @@ final class DirectoryFetcher
 
     private function failed(string $url, string $reason): DirectoryEntry
     {
-        ($this->log)('warning', sprintf(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason));
+        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason);
 
         return DirectoryEntry::failed(($this->clock)(), $reason);
     }
 
+    /**
+     * Writes one warning for each address that cannot be read, up to
+     * MAX_LOGGED_KEYS of them for the life of the element, and any other
+     * failure at debug level. Text in the reason that a response carried is
+     * already written by Messages::loggable.
+     */
     private function logFailure(string $message, string $url, string $reason): void
     {
-        ($this->log)('warning', sprintf($message, $url, $reason));
+        $level = 'debug';
+        // A hash holds the address in few bytes, however long it is.
+        $address = hash('sha256', $url);
+        if (count($this->failuresLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->failuresLogged[$address])) {
+            $this->failuresLogged[$address] = true;
+            $level = 'warning';
+        }
+        ($this->log)($level, sprintf($message, Messages::loggable($url), $reason));
     }
 
     private function reportMillisecondTimes(string $url, KeyDirectory $directory): void
     {
         if ($directory->timesWereInMilliseconds) {
-            ($this->log)('debug', sprintf(Messages::LOG_MILLISECOND_KEY_TIMES, $url));
+            ($this->log)('debug', sprintf(Messages::LOG_MILLISECOND_KEY_TIMES, Messages::loggable($url)));
         }
     }
 }

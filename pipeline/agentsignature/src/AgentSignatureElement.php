@@ -97,8 +97,6 @@ class AgentSignatureElement extends FlowElement
         Constants::PROTOCOL,
     ];
 
-    private const MAX_LOGGED_KEYS = 1000;
-
     public string $dataKey = Constants::ELEMENT_DATA_KEY;
 
     private bool $trustForwardedEvidence;
@@ -463,7 +461,7 @@ class AgentSignatureElement extends FlowElement
         $entry = $this->cache->lookup($agent, $this->waitEnd);
         if ($entry === null) {
             if ($this->cache->lastLookupRefused()) {
-                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, (string) $agent->keyUrl, Constants::MAX_UNFINISHED_FETCHES));
+                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, Messages::loggable((string) $agent->keyUrl), Constants::MAX_UNFINISHED_FETCHES));
             } else {
                 $this->logPending((string) $agent->keyUrl);
             }
@@ -721,7 +719,7 @@ class AgentSignatureElement extends FlowElement
      */
     private function registriesFailed(string $reason): array
     {
-        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), $reason));
+        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), Messages::loggable($reason)));
 
         return [];
     }
@@ -729,17 +727,17 @@ class AgentSignatureElement extends FlowElement
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
         if ($algorithm === Constants::ALGORITHM_HMAC_SHA256 &&
-            count($this->sharedSecretKeysLogged) < self::MAX_LOGGED_KEYS &&
+            count($this->sharedSecretKeysLogged) < Constants::MAX_LOGGED_KEYS &&
             !isset($this->sharedSecretKeysLogged[(string) $keyId])) {
             $this->sharedSecretKeysLogged[(string) $keyId] = true;
-            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, (string) $keyId));
+            $this->log('warning', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
         }
     }
 
     private function logPending(string $keyUrl): void
     {
-        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, $keyUrl, $this->waitBudgetMs);
-        if (count($this->pendingLogged) < self::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
+        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, Messages::loggable($keyUrl), $this->waitBudgetMs);
+        if (count($this->pendingLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->pendingLogged[$keyUrl])) {
             $this->pendingLogged[$keyUrl] = true;
             $this->log('warning', $message);
 

@@ -146,6 +146,11 @@ final class Constants
     // Timeout.
     public const MAX_UNFINISHED_FETCHES = 20;
 
+    // The most addresses, and the most key ids, an element writes a warning
+    // for. Once it has written that many, it writes the rest at debug level
+    // or not at all.
+    public const MAX_LOGGED_KEYS = 1000;
+
     // A key time above this is in milliseconds, not seconds.
     public const MILLISECOND_THRESHOLD = 100000000000;
 }

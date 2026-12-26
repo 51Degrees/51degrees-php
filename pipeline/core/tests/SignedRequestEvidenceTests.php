@@ -1,0 +1,224 @@
+<?php
+/* *********************************************************************
+ * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+ * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+ *
+ * This Original Work is licensed under the European Union Public Licence
+ * (EUPL) v.1.2 and is subject to its terms as set out below.
+ *
+ * If a copy of the EUPL was not distributed with this file, You can obtain
+ * one at https://opensource.org/licenses/EUPL-1.2.
+ *
+ * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+ * amended by the European Commission) shall be deemed incompatible for
+ * the purposes of the Work and the provisions of the compatibility
+ * clause in Article 5 of the EUPL shall not apply.
+ *
+ * If using the Work as, or as part of, a network application, by
+ * including the attribution notice(s) required under Article 5 of the EUPL
+ * in the end user terms of the application under an appropriate heading,
+ * such notice(s) shall fulfill the requirements of that article.
+ * ********************************************************************* */
+
+declare(strict_types=1);
+
+namespace fiftyone\pipeline\core\tests;
+
+use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\ListedEvidenceElement;
+use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The Evidence that the check of a signed request reads. The requests are
+ * sent as raw lines to PHP's built-in web server, so the header lines and
+ * the request target are those PHP gives.
+ */
+class SignedRequestEvidenceTests extends TestCase
+{
+    private const SERVER_START_SECONDS = 30;
+    private const SERVER_TRY_MICROSECONDS = 100000;
+
+    /** @var null|resource */
+    private static $server;
+
+    private static int $port = 0;
+
+    private static string $log = '';
+
+    public static function setUpBeforeClass(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $name = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+        self::$port = (int) substr($name, strrpos($name, ':') + 1);
+        self::$log = (string) tempnam(sys_get_temp_dir(), 'web-evidence');
+        $server = proc_open(
+            [
+                PHP_BINARY,
+                '-d',
+                'display_errors=0',
+                '-S',
+                '127.0.0.1:' . self::$port,
+                'web-evidence.php'
+            ],
+            [0 => ['pipe', 'r'], 1 => ['file', self::$log, 'w'], 2 => ['file', self::$log, 'a']],
+            $pipes,
+            __DIR__ . '/scripts'
+        );
+        self::assertIsResource($server);
+        fclose($pipes[0]);
+        self::$server = $server;
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if (self::$server !== null) {
+            proc_terminate(self::$server);
+            proc_close(self::$server);
+            self::$server = null;
+        }
+        unlink(self::$log);
+    }
+
+    /**
+     * Sends the lines of a request and gives the Evidence it had.
+     *
+     * @param array<string> $lines
+     * @return array<string, string>
+     */
+    private static function send(array $lines): array
+    {
+        $deadline = microtime(true) + self::SERVER_START_SECONDS;
+        do {
+            $stream = PhpMessage::take(static function () {
+                return stream_socket_client('tcp://127.0.0.1:' . self::$port);
+            });
+            if ($stream === false) {
+                usleep(self::SERVER_TRY_MICROSECONDS);
+            }
+        } while ($stream === false && microtime(true) < $deadline);
+        self::assertIsResource($stream, 'The server did not start.');
+        stream_set_timeout($stream, self::SERVER_START_SECONDS);
+        fwrite($stream, implode("\r\n", $lines) . "\r\nConnection: close\r\n\r\n");
+        $response = (string) stream_get_contents($stream);
+        fclose($stream);
+        $body = explode("\r\n\r\n", $response, 2)[1] ?? '';
+        $evidence = json_decode($body, true);
+        self::assertIsArray($evidence, $response . file_get_contents(self::$log));
+
+        return $evidence;
+    }
+
+    /**
+     * The Evidence of a request described by $server.
+     *
+     * @param array<string, string> $server
+     */
+    private static function flowData(array $server): FlowData
+    {
+        $flowData = (new PipelineBuilder([
+            'addJavaScriptBuilder' => false,
+            'useSetHeaderProperties' => false,
+        ]))
+            ->add(new ListedEvidenceElement(['header.host', 'header.signature', 'header.signature-input']))
+            ->build()
+            ->createFlowData();
+        $flowData->evidence->setFromWebRequest($server, [], []);
+
+        return $flowData;
+    }
+
+    /**
+     * @return array<string, array{array<string>, string}>
+     */
+    public static function provider_lines(): array
+    {
+        return [
+            'two lines' => [['a=1', 'b=2'], 'a=1, b=2'],
+            'empty first' => [['', 'a=1'], ', a=1'],
+            'empty middle' => [['a=1', '', 'b=2'], 'a=1, , b=2'],
+            'empty last' => [['a=1', ''], 'a=1, '],
+            'one line' => [['a=1'], 'a=1'],
+        ];
+    }
+
+    /**
+     * Every line of a signature header is in its Evidence, in the order
+     * sent and joined with a comma and a space, as RFC 9110 section 5.2
+     * combines them. An empty line keeps its comma.
+     *
+     * @dataProvider provider_lines
+     * @param array<string> $lines
+     */
+    #[DataProvider('provider_lines')]
+    public function testEveryLineOfASignatureHeaderIsJoined(array $lines, string $expected): void
+    {
+        foreach (['Signature', 'Signature-Input', 'Signature-Agent'] as $name) {
+            $request = ['GET / HTTP/1.1', 'Host: example.com'];
+            foreach ($lines as $line) {
+                $request[] = $name . ': ' . $line;
+            }
+
+            // PHP's built-in server joins the lines from PHP 8.2.
+            if (PHP_VERSION_ID >= 80200) {
+                $this->assertSame($expected, self::send($request)['header.' . strtolower($name)] ?? null, $name);
+            }
+
+            // The value a web server has joined is kept as it is.
+            $this->assertSame($expected, self::flowData([
+                'HTTP_' . strtoupper(str_replace('-', '_', $name)) => $expected,
+            ])->evidence->getAllIncludingUnaccepted()['header.' . strtolower($name)] ?? null, $name);
+        }
+    }
+
+    /**
+     * An ordinary request has the Evidence its lines give and no more, with
+     * the host as the Host header was sent.
+     */
+    public function testAnOrdinaryRequestHasItsEvidenceAsSent(): void
+    {
+        foreach (['example.com', 'example.com:80', 'Example.com:8080'] as $host) {
+            $evidence = self::send([
+                'GET /a?u=http://target.example/ HTTP/1.1',
+                'Host: ' . $host,
+                'X-Forwarded-Host: proxy.example',
+                'Accept: text/html',
+                'Signature: a=1',
+            ]);
+
+            $expected = [
+                'header.host' => $host,
+                'header.x-forwarded-host' => 'proxy.example',
+                'header.accept' => 'text/html',
+                'header.signature' => 'a=1',
+                'header.connection' => 'close',
+                'header.protocol' => 'http',
+                'query.u' => 'http://target.example/',
+                'server.client-ip' => '127.0.0.1',
+                'server.request-method' => 'GET',
+                'server.request-path' => '/a',
+                'server.request-query' => 'u=http://target.example/',
+            ];
+            ksort($expected);
+            ksort($evidence);
+            $this->assertSame($expected, $evidence);
+        }
+    }
+
+    /**
+     * Without a Host header or a target in absolute form there is no host.
+     */
+    public function testNoHostWithoutOne(): void
+    {
+        foreach (['/a', '*', ''] as $target) {
+            $flowData = self::flowData(['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => $target]);
+
+            $this->assertArrayNotHasKey('header.host', $flowData->evidence->getAllIncludingUnaccepted());
+        }
+    }
+}

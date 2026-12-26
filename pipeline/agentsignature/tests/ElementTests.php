@@ -153,6 +153,27 @@ class ElementTests extends TestCase
         }
     }
 
+    /**
+     * A Host header that starts with a colon names no host. Each component
+     * is signed over the value with the default port removed and over the
+     * value as sent.
+     */
+    public function testAHostThatStartsWithAColonGivesNoAuthorityAndNoTargetUri(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        foreach ([':443' => '', ':' => ':', ':8443' => ':8443', ' :443' => '', '::1' => '::1'] as $host => $rebuilt) {
+            foreach ([$rebuilt, trim($host)] as $authority) {
+                foreach (['"@authority"' => $authority, '"@target-uri"' => 'https://' . $authority . '/p'] as $component => $value) {
+                    $headers = Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]);
+
+                    $flowData = Harness::process($pipeline, $headers, ['server.request-path' => '/p', 'server.request-query' => ''], $host);
+
+                    $this->assertSame(['Unverified', 'ComponentUnavailable'], [Harness::status($flowData), Harness::reason($flowData)], $component . ' from "' . $host . '"');
+                }
+            }
+        }
+    }
+
     public function testOnlySpacesAndTabsAreTakenOffAHeaderAndTheScheme(): void
     {
         $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);

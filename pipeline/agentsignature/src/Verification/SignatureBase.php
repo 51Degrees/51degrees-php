@@ -145,6 +145,10 @@ final class SignatureBase
             return null;
         }
         $authority = strtolower(trim($host));
+        // A value that starts with a colon has no host before the port.
+        if ($authority[0] === ':') {
+            return null;
+        }
         $defaultPort = $scheme === 'http' ? ':80' : ':443';
         $bracket = strrpos($authority, ']');
         $separator = strpos($authority, ':', $bracket === false ? 0 : $bracket);

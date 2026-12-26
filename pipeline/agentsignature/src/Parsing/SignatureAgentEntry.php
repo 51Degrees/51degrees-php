@@ -100,7 +100,11 @@ final class SignatureAgentEntry
             return null;
         }
         $value = $item->value;
-        $type = $item->stringOrTokenParameter('type') ?? Constants::AGENT_TYPE_DIRECTORY;
+        // A type that is neither a String nor a Token is no type, and only a
+        // member with no type at all is a directory.
+        $type = $item->hasParameter('type')
+            ? $item->stringOrTokenParameter('type')
+            : Constants::AGENT_TYPE_DIRECTORY;
         if ($type !== Constants::AGENT_TYPE_DIRECTORY &&
             $type !== Constants::AGENT_TYPE_JWKS_URI &&
             $type !== Constants::AGENT_TYPE_CIMD) {

@@ -755,6 +755,24 @@ class DirectoryTests extends TestCase
         }
     }
 
+    public function testATypeThatIsNeitherAStringNorATokenIsMalformed(): void
+    {
+        foreach ([';type', ';type=1', ';type=1.5', ';type=?0', ';type=:YWJj:', ';type=""'] as $parameters) {
+            $headers = Harness::signed(['agentParameters' => $parameters]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
+
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)], $parameters);
+        }
+        foreach (['', ';type=directory', ';type="directory"'] as $parameters) {
+            $headers = Harness::signed(['agentParameters' => $parameters]);
+
+            $flowData = Harness::process(self::pipeline($this->element(Harness::answering())), $headers);
+
+            $this->assertSame('Verified', Harness::status($flowData), $parameters);
+        }
+    }
+
     /**
      * @param array<string, mixed> $settings
      */

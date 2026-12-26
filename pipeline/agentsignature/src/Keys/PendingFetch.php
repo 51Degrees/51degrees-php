@@ -167,12 +167,14 @@ final class PendingFetch
             } catch (\Throwable $e) {
                 $response = HttpResponse::failed($this->request->url, $e->getMessage());
             }
-            if ($response === null) {
-                if (hrtime(true) >= $this->deadline) {
-                    $this->fail($this->tooLong());
+            // The fetch has failed at its time limit, so what a client that
+            // does not stop there gives back after it is not used.
+            if (hrtime(true) >= $this->deadline) {
+                $this->fail($this->tooLong());
 
-                    break;
-                }
+                break;
+            }
+            if ($response === null) {
                 if (hrtime(true) >= $end) {
                     break;
                 }

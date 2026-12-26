@@ -189,9 +189,10 @@ class DirectoryTests extends TestCase
 
         $flowData = Harness::process($pipeline, Harness::signed());
 
-        // The response is ready once the start ends, so the one fetch
-        // gives it.
-        $this->assertSame('Verified', Harness::status($flowData));
+        // The response is ready once the start ends, which is after the
+        // time limit, so the one fetch has failed.
+        $this->assertSame('Unverified', Harness::status($flowData));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
         $this->assertSame(1, $element->fetchCount());
         $this->assertCount(1, $client->started);
     }
@@ -1342,7 +1343,9 @@ class DirectoryTests extends TestCase
 
     /**
      * A fetch is not tried where its time is up before its request is sent,
-     * so it is logged at debug level and the address keeps its warning.
+     * so it is logged at debug level and the address keeps its warning. One
+     * whose request uses all the time as it starts was tried, so it has its
+     * warning.
      */
     public function testAFetchWithNoTimeLeftWritesNoWarning(): void
     {
@@ -1351,7 +1354,7 @@ class DirectoryTests extends TestCase
         $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
         // The first has no time at all, and the second uses it all to start
         // the request for the card.
-        foreach ([[0, 0, $cardUrl, []], [150, 100, $keysUrl, [$cardUrl]]] as [$startMs, $timeout, $url, $started]) {
+        foreach ([[0, 0, [], 'debug', 'warning'], [150, 100, [$cardUrl], 'warning', 'debug']] as [$startMs, $timeout, $started, $level, $other]) {
             $logger = self::keepingLogger();
             $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
             $client->startMs = $startMs;
@@ -1361,9 +1364,9 @@ class DirectoryTests extends TestCase
             $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $cardUrl, 'agentParameters' => ';type=cimd']));
 
             $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
-            $this->assertSame([], $logger->messages['warning'] ?? []);
-            $this->assertCount(1, $logger->messages['debug'] ?? []);
-            $this->assertStringContainsString("'" . $url . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages['debug'][0]);
+            $this->assertSame([], $logger->messages[$other] ?? []);
+            $this->assertCount(1, $logger->messages[$level] ?? []);
+            $this->assertStringContainsString("'" . $cardUrl . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages[$level][0]);
             $this->assertSame($started, $client->started);
         }
     }
@@ -1528,6 +1531,79 @@ class DirectoryTests extends TestCase
         foreach ($registries as $i => $registry) {
             $this->assertStringContainsString("The agent card registry at '" . $registry . "' could not be read because " . ($i === 0 ? 'the fetch took longer than 500ms.' : 'the fetch timeout ran out before it was read.'), $warnings[$i]);
         }
+    }
+
+    /**
+     * A key directory that a client gives back after the time limit is a
+     * failed fetch, for the request that waited on it and for the next, and
+     * one given back before the limit is used.
+     *
+     * @dataProvider answersAroundTheLimit
+     */
+    #[DataProvider('answersAroundTheLimit')]
+    public function testAKeyDirectoryThatAnswersAfterTheTimeLimitIsNotUsed(int $blocksMs, int $timeoutMs, bool $used): void
+    {
+        $client = Harness::answering();
+        $client->blocksMs = [RequestSigner::DIRECTORY_URL => $blocksMs];
+        $element = $this->element($client, ['WaitBudget' => 5000, 'FetchTimeout' => $timeoutMs]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame($used ? 'Verified' : 'Unverified', $data->get('AgentSignature')->value, "The $request request");
+            $this->assertSame($used ? 'Verified' : 'DirectoryUnavailable', $data->get('AgentSignatureReason')->value, "The $request request");
+        }
+        $this->assertSame([RequestSigner::DIRECTORY_URL], $client->started);
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount($used ? 0 : 1, $warnings);
+        if (!$used) {
+            $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than {$timeoutMs}ms.", $warnings[0]);
+        }
+    }
+
+    /**
+     * An agent card in a registry that a client gives back after the time
+     * limit is left out, for the request that waited on it and for the next,
+     * and counts as not read. One given back before the limit is used.
+     *
+     * @dataProvider answersAroundTheLimit
+     */
+    #[DataProvider('answersAroundTheLimit')]
+    public function testACardThatAnswersAfterTheTimeLimitIsLeftOut(int $blocksMs, int $timeoutMs, bool $used): void
+    {
+        $cardUrl = 'https://listed.example/card';
+        $client = self::registry(['good'], ['good'], $cardUrl . "\n");
+        $client->addDirectory($cardUrl, (string) json_encode([
+            'client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]), 'application/json');
+        $client->blocksMs = [$cardUrl => $blocksMs];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => $timeoutMs]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame('Verified', $data->get('AgentSignature')->value);
+            $this->assertSame($used, $data->get('AgentSignatureName')->hasValue, "The $request request");
+        }
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount($used ? 0 : 2, $warnings);
+        if (!$used) {
+            $this->assertStringContainsString("The agent card at '" . $cardUrl . "' could not be read because the fetch took longer than {$timeoutMs}ms.", $warnings[0]);
+            $this->assertSame("2 of the 2 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        }
+    }
+
+    /**
+     * @return array<string, array{int, int, bool}>
+     */
+    public static function answersAroundTheLimit(): array
+    {
+        return [
+            'before the limit' => [600, 1500, true],
+            'after the limit' => [600, 200, false],
+        ];
     }
 
     /**

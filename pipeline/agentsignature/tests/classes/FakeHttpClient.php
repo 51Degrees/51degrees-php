@@ -54,6 +54,15 @@ final class FakeHttpClient implements HttpClient
     public int $needsMs = 0;
 
     /**
+     * How long the first wait on a request for an address blocks, in
+     * milliseconds, as a client that pays no heed to the time it is given
+     * does. It then gives the response.
+     *
+     * @var array<string, int>
+     */
+    public array $blocksMs = [];
+
+    /**
      * How long starting a request takes, in milliseconds, as a name lookup
      * does before curl starts.
      */
@@ -116,6 +125,7 @@ final class FakeHttpClient implements HttpClient
                 if (hrtime(true) >= $this->deadline) {
                     return HttpResponse::failed($this->url, 'the time limit passed');
                 }
+                usleep(($this->client->blocksMs[$this->url] ?? 0) * 1000);
                 if ($this->waited < $this->client->needsMs) {
                     $spend = min($milliseconds, $this->client->needsMs - $this->waited);
                     usleep($spend * 1000);

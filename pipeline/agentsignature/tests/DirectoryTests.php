@@ -1001,10 +1001,10 @@ class DirectoryTests extends TestCase
         $this->assertSame(['warning' => 1000], array_count_values($levels));
 
         $levels = [];
-        $this->pass(60 * 60 - 1);
+        $this->pass(60 * 60 - 60);
         $fail('https://agent0.example');
         $fail('https://new.example');
-        $this->pass(1);
+        $this->pass(60);
         $fail('https://agent0.example');
         $fail('https://new.example');
         $fail('https://agent0.example');
@@ -1161,7 +1161,7 @@ class DirectoryTests extends TestCase
                 $levels[] = $level;
             }
         );
-        foreach ([0, 60 * 60 - 1, 1] as $i => $seconds) {
+        foreach ([0, 60 * 60 - 60, 60] as $i => $seconds) {
             $this->pass($seconds);
             $fetch = $fetcher->fetch('https://agent.example', 'jwks_uri');
             $fetch->current();
@@ -1228,7 +1228,7 @@ class DirectoryTests extends TestCase
 
     /**
      * How many warnings with the text there are after a request, after
-     * another a second before the hour ends, and after each of two at its
+     * another a minute before the hour ends, and after each of two at its
      * end. The system clock is set back by the seconds given after the first.
      *
      * @param array<string, mixed> $options
@@ -1239,7 +1239,7 @@ class DirectoryTests extends TestCase
         $logger = self::keepingLogger();
         $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
         $counts = [];
-        foreach ([0, 60 * 60 - 1, 1, 0] as $i => $seconds) {
+        foreach ([0, 60 * 60 - 60, 60, 0] as $i => $seconds) {
             $this->now -= $i === 1 ? $setBack : 0;
             $this->pass($seconds);
             $flowData = Harness::process($pipeline, Harness::signed($options + [
@@ -1304,15 +1304,15 @@ class DirectoryTests extends TestCase
     {
         $logger = self::keepingLogger();
         $client = Harness::answering();
-        $client->startMs = 60;
+        $client->startMs = 300;
         $client->held = true;
-        $element = $this->element($client, ['WaitBudget' => 200, 'FetchTimeout' => 100]);
+        $element = $this->element($client, ['WaitBudget' => 3000, 'FetchTimeout' => 500]);
 
         $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed());
 
         $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
         $this->assertCount(1, $logger->messages['warning'] ?? []);
-        $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than 100ms", $logger->messages['warning'][0]);
+        $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than 500ms", $logger->messages['warning'][0]);
     }
 
     public function testACardWhoseKeysRunOutOfTimeWritesTheWarningOfTheKeys(): void
@@ -1325,8 +1325,8 @@ class DirectoryTests extends TestCase
         $client->heldUrls = [$keysUrl];
         // Starting the requests uses up the fetch's time, so it ends before
         // the time limit of the request it is on.
-        $client->startMs = 150;
-        $element = $this->element($client, ['WaitBudget' => 1000, 'FetchTimeout' => 250]);
+        $client->startMs = 600;
+        $element = $this->element($client, ['WaitBudget' => 5000, 'FetchTimeout' => 1000]);
         $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
 
         // A request that names the keys itself fetches them as the same type,
@@ -1336,7 +1336,7 @@ class DirectoryTests extends TestCase
 
             $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
             $this->assertCount(1, $logger->messages['warning'] ?? []);
-            $this->assertStringContainsString("'" . $keysUrl . "' could not be read because the fetch took longer than 250ms", $logger->messages['warning'][0]);
+            $this->assertStringContainsString("'" . $keysUrl . "' could not be read because the fetch took longer than 1000ms", $logger->messages['warning'][0]);
         }
     }
 

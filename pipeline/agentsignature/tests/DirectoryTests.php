@@ -536,6 +536,27 @@ class DirectoryTests extends TestCase
         }
     }
 
+    public function testAResponseSignatureOverAValueThatIsNotAsciiMakesTheDirectoryUnavailable(): void
+    {
+        $url = RequestSigner::DIRECTORY_URL;
+        $params = '("@authority";req "x-note");created=' . RequestSigner::CREATED . ';keyid="' .
+            RequestSigner::ED25519_THUMBPRINT . '";tag="http-message-signatures-directory"';
+        $results = [];
+        foreach (['cafe', "caf\u{e9}"] as $note) {
+            $base = '"@authority";req: signature-agent.example' . "\n" . '"x-note": ' . $note . "\n" .
+                '"@signature-params": ' . $params;
+            $client = (new FakeHttpClient())->addDirectory($url, RequestSigner::directory(), 'application/http-message-signatures-directory+json', [
+                'x-note' => [$note],
+                'signature' => ['d=:' . base64_encode(RequestSigner::signBytes($base)) . ':'],
+                'signature-input' => ['d=' . $params],
+            ]);
+
+            $results[] = Harness::reason(Harness::process(self::pipeline($this->element($client)), Harness::signed()));
+        }
+
+        $this->assertSame(['Verified', 'DirectoryUnavailable'], $results);
+    }
+
     public function testKeyTimesInMillisecondsAreReadAsSeconds(): void
     {
         $key = json_decode(RequestSigner::directory(), true)['keys'][0];

@@ -65,16 +65,16 @@ class SignatureBaseLimitTests extends TestCase
         $this->assertNull($text);
     }
 
-    public function testTheLimitCountsBytesNotCharacters(): void
+    public function testAValueOutsideAsciiBuildsNoBaseWhateverItsLength(): void
     {
-        $text = null;
-        // Each é is two bytes, so a value of 40,000 of them passes the
-        // limit although it holds fewer than 65,536 characters.
-        $value = str_repeat("\u{e9}", 40000);
+        foreach (["\u{e9}", "https\u{a0}", "\xff", str_repeat("\u{e9}", 40000)] as $value) {
+            $text = null;
 
-        $result = SignatureBase::build([new SfItem('x', [])], self::PARAMS, static fn (): string => $value, $text);
+            $result = SignatureBase::build([new SfItem('x', [])], self::PARAMS, static fn (): string => $value, $text);
 
-        $this->assertSame(SignatureBase::TOO_LARGE, $result);
+            $this->assertSame(SignatureBase::UNAVAILABLE, $result);
+            $this->assertNull($text);
+        }
     }
 
     public function testNoComponentAfterTheOneThatPassesTheLimitIsRead(): void

@@ -131,6 +131,22 @@ class ElementTests extends TestCase
         $this->assertSame('Verified', Harness::status($flowData));
     }
 
+    /**
+     * The base is ASCII, so a value that is not ASCII cannot be rebuilt,
+     * whatever text was signed.
+     */
+    public function testAComponentWhoseValueIsNotAsciiCannotBeRebuilt(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        foreach (["/caf\u{e9}", '/caf?'] as $signed) {
+            $headers = Harness::signed(['extra' => [['"@path"', $signed]]]);
+
+            $flowData = Harness::process($pipeline, $headers, ['server.request-path' => "/caf\u{e9}"]);
+
+            $this->assertSame(['Unverified', 'ComponentUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
+        }
+    }
+
     public function testAMaximumLifetimeMakesALongSignatureExpired(): void
     {
         $flowData = self::processed(Harness::signed(), ['MaxLifetime' => 1000]);

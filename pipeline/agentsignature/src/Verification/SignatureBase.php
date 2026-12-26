@@ -79,7 +79,8 @@ final class SignatureBase
      *
      * @param array<SfItem> $components
      * @param callable(string, SfItem): ?string $resolve gives the value of
-     *   a component, or null where it cannot be rebuilt
+     *   a component, or null where it cannot be rebuilt. A value that is
+     *   not ASCII cannot be rebuilt either.
      * @param null|string $text the base, where it was built
      * @return int BUILT, UNAVAILABLE or TOO_LARGE
      */
@@ -109,7 +110,9 @@ final class SignatureBase
             }
             $seen[$identifier] = true;
             $value = $resolve($component->value, $component);
-            if ($value === null) {
+            // The base is ASCII, so a value with any other character in it
+            // cannot be part of one.
+            if ($value === null || preg_match('~[\x80-\xff]~', $value) === 1) {
                 return self::UNAVAILABLE;
             }
             $length += strlen($identifier) + 2 + strlen($value) + 1;

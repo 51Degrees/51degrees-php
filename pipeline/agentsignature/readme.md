@@ -127,6 +127,16 @@ fails to read or write is left out, and the element's own cache answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 
+A key directory or agent card that is fetched and cannot be read has one
+warning in the log for each address, for up to 1,000 addresses, and is
+logged at debug level after that. An address the element does not fetch is
+logged at debug level only. The limit is for each element in each PHP
+process. Where a PSR-16 cache is supplied, the addresses and their count are
+also kept there, so the limit covers every request that shares the cache.
+They are kept for 24 hours after the last warning, in one small entry for
+each address and one for the count. Requests that run at the same time can
+pass the limit by a few.
+
 A request waits for its fetches for one wait budget in all, across every
 signature it checks, and an agent card gets only the time the key
 directories leave. A fetch that has not finished then is left as it is,

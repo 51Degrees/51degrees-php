@@ -27,6 +27,8 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
+use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
@@ -94,7 +96,65 @@ class SharedCacheTests extends TestCase
         $this->assertSame('DirectoryUnavailable', Harness::reason($first));
         $this->assertSame('Verified', Harness::status($second));
         $this->assertCount(1, $answering->started);
-        $this->assertSame(1, $cache->writes);
+        $this->assertCount(1, array_filter($cache->values, 'is_array'));
+    }
+
+    /**
+     * Each request builds an element of its own, as under PHP-FPM.
+     */
+    public function testTheWarningsOfFailedFetchesAreCountedInTheSuppliedCache(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        for ($i = 0; $i < 1010; ++$i) {
+            $levels[] = $this->levelOfAFailure('https://agent' . $i . '.example', $cache);
+        }
+
+        $this->assertSame(['warning' => 1000, 'debug' => 10], array_count_values($levels));
+        foreach (array_keys($cache->values) as $key) {
+            $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
+            $this->assertSame(24 * 60 * 60, $cache->ttls[$key]);
+        }
+    }
+
+    public function testAnAddressIsWarnedOfOnceAcrossElementsThatShareACache(): void
+    {
+        $cache = new ArrayCache();
+
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame('debug', $this->levelOfAFailure('https://agent.example', $cache));
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', new ArrayCache()));
+        $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', null));
+    }
+
+    public function testACacheThatFailsOrHoldsSomethingElseStillHasTheWarningAndTheAnswer(): void
+    {
+        $broken = new ArrayCache();
+        $broken->broken = true;
+        $caches = [$broken];
+        foreach (['text', -5, 1.5, null, [], new \stdClass()] as $value) {
+            $cache = new class ($value) extends ArrayCache {
+                private mixed $value;
+
+                public function __construct(mixed $value)
+                {
+                    $this->value = $value;
+                }
+
+                public function get(string $key, mixed $default = null): mixed
+                {
+                    return $this->value;
+                }
+            };
+            $caches[] = $cache;
+        }
+        foreach ($caches as $cache) {
+            $flowData = self::processed($this->element(new FakeHttpClient(), $cache));
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame('warning', $this->levelOfAFailure('https://agent.example', $cache));
+        }
     }
 
     /**
@@ -259,6 +319,28 @@ class SharedCacheTests extends TestCase
         }
 
         return $builder->build();
+    }
+
+    /**
+     * The level at which a fetcher made for this one fetch logs that it
+     * failed.
+     */
+    private function levelOfAFailure(string $url, ?ArrayCache $cache): string
+    {
+        $levels = [];
+        $fetcher = new DirectoryFetcher(
+            fn (): float => $this->now,
+            static function (string $level) use (&$levels): void {
+                $levels[] = $level;
+            },
+            $cache
+        );
+        $fetch = $fetcher->fetch($url, 'jwks_uri');
+        $fetch->current();
+        $fetch->send(new HttpResponse(500, [], '', $url));
+        $this->assertCount(1, $levels);
+
+        return $levels[0];
     }
 
     private static function processed(AgentSignatureElement $element): FlowData

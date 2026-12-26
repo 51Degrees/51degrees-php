@@ -34,6 +34,7 @@ use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
 use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
 use fiftyone\pipeline\agentsignature\Verification\SignatureBase;
 use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
+use Psr\SimpleCache\CacheInterface;
 
 /**
  * Fetches key directories, agent cards and registries, and checks what
@@ -44,6 +45,9 @@ use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
  */
 final class DirectoryFetcher
 {
+    /** The key in the shared cache of the count, and the start of each address's */
+    private const WARNED = 'agentsignature.warned';
+
     /** @var callable(): float */
     private $clock;
 
@@ -53,14 +57,18 @@ final class DirectoryFetcher
     /** @var array<string, bool> The addresses a warning was written for */
     private array $failuresLogged = [];
 
+    /** Holds the addresses warned of, and how many, between requests */
+    private ?CacheInterface $shared;
+
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
      */
-    public function __construct(callable $clock, callable $log)
+    public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null)
     {
         $this->clock = $clock;
         $this->log = $log;
+        $this->shared = $shared;
     }
 
     /**
@@ -408,14 +416,40 @@ final class DirectoryFetcher
      */
     private function logFailure(string $message, string $url, string $reason, bool $tried): void
     {
-        $level = 'debug';
-        // A hash holds the address in few bytes, however long it is.
-        $address = hash('sha256', $url);
-        if ($tried && count($this->failuresLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->failuresLogged[$address])) {
-            $this->failuresLogged[$address] = true;
-            $level = 'warning';
-        }
+        $level = $tried && $this->isFirstFailure($url) ? 'warning' : 'debug';
         ($this->log)($level, sprintf($message, Messages::loggable($url), $reason));
+    }
+
+    /**
+     * Whether an address is to have a warning, which is then counted. The
+     * element counts for itself, and in the shared cache where there is one.
+     * A cache that fails, or holds something else under the key, leaves the
+     * element's own count to decide. Requests that run together can each
+     * read the same count, so the shared limit is approximate.
+     */
+    private function isFirstFailure(string $url): bool
+    {
+        // A hash holds the address in few bytes, however long it is.
+        $address = substr(hash('sha256', $url), 0, 40);
+        if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$address])) {
+            return false;
+        }
+        if ($this->shared !== null) {
+            try {
+                $count = $this->shared->get(self::WARNED);
+                $count = is_int($count) && $count > 0 ? $count : 0;
+                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $address) === true) {
+                    return false;
+                }
+                $this->shared->set(self::WARNED . '.' . $address, true, Constants::SHARED_WARNING_SECONDS);
+                $this->shared->set(self::WARNED, $count + 1, Constants::SHARED_WARNING_SECONDS);
+            } catch (\Throwable $e) {
+                // The element's own count still limits the warnings.
+            }
+        }
+        $this->failuresLogged[$address] = true;
+
+        return true;
     }
 
     private function reportMillisecondTimes(string $url, KeyDirectory $directory): void

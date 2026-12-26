@@ -206,7 +206,7 @@ class AgentSignatureElement extends FlowElement
             }
         }
 
-        $this->fetcher = new DirectoryFetcher($this->clock, fn (string $level, string $message) => $this->log($level, $message));
+        $this->fetcher = new DirectoryFetcher($this->clock, fn (string $level, string $message) => $this->log($level, $message), $shared);
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,

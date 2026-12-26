@@ -1065,6 +1065,36 @@ class DirectoryTests extends TestCase
         $this->assertSame([[40, 40], [64, 64], [64, 64]], $lengths);
     }
 
+    /**
+     * A redirected fetch was tried, so it has a warning. No fetch is tried
+     * for a directory carried in the header, so it is logged at debug level.
+     */
+    public function testTheLevelOfAFailureFollowsWhetherAFetchWasTried(): void
+    {
+        $redirected = new HttpResponse(
+            200,
+            ['content-type' => ['application/http-message-signatures-directory+json']],
+            RequestSigner::directory(),
+            'https://elsewhere.example/keys'
+        );
+        $inline = 'data:application/http-message-signatures-directory+json;base64,' . base64_encode('{');
+        foreach ([
+            ['warning', [], 'the request was redirected'],
+            ['debug', ['signatureAgent' => $inline], 'the directory could not be read'],
+        ] as [$level, $options, $reason]) {
+            $logger = self::keepingLogger();
+            $client = (new FakeHttpClient())->add(RequestSigner::DIRECTORY_URL, $redirected);
+            $element = $this->element($client, ['AllowInlineDirectory' => true]);
+
+            $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed($options));
+
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+            $this->assertSame([$level], array_keys($logger->messages));
+            $this->assertCount(1, $logger->messages[$level]);
+            $this->assertStringContainsString($reason, $logger->messages[$level][0]);
+        }
+    }
+
     public function testAKeyIdOfASharedSecretIsForgottenAfterAnHour(): void
     {
         $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, '{"keys":[{"kty":"oct","kid":"secret"}]}');

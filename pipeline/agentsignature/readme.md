@@ -136,11 +136,16 @@ the first of them, so the limit is for each hour, and an address that still
 fails then has a warning again. With an HTTP client of your own, a host name
 that resolves to an address that may not be fetched counts as a failed fetch,
 so it is logged as a warning. The limit is for each element in each PHP
-process. Where a PSR-16 cache is supplied, the addresses and their count are
-also kept there, so every request that shares the cache shares one limit of
-about 1,000 for each hour, as requests that run at the same time can pass it
-by a few. The count and each address have a small entry each, written with a
-time to live of 60 minutes.
+process.
+
+Where a PSR-16 cache is supplied, every request that shares the cache also
+shares one limit. The cache has 1,000 places, and the address and kind of
+document choose one. A failure has a warning where its place is empty, and
+then fills it for 60 minutes. Two addresses can share a place, and while it is
+filled a failure of either is logged at debug level only. PSR-16 has no way to
+fill a place and check it in one step, so requests that find the same place
+empty at the same moment each write a warning. A cache that fails leaves each
+element its own limit.
 
 The agent cards a registry names follow the same rules with a count of their
 own, so they take no place among the 1,000 that requests name. Each read of a

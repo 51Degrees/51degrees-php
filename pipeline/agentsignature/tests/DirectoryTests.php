@@ -1524,13 +1524,16 @@ class DirectoryTests extends TestCase
             $this->assertCount(1, $logger->messages['warning'] ?? []);
 
             self::readRegistries($element, $pipeline);
-            $this->assertCount(1002, $logger->messages['warning'] ?? []);
-            $this->assertCount(10, self::cardLines($logger, 'debug'));
-            $this->assertStringStartsWith('1010 of the 1010 agent cards', $logger->messages['warning'][1001]);
+            // In a supplied cache some of the cards share a place.
+            $cards = $cache === null ? 1000 : count(preg_grep('~^agentsignature\.cards\.[0-9]{1,3}$~', array_keys($cache->values)) ?: []);
+            $this->assertGreaterThan(600, $cards);
+            $this->assertCount($cards + 2, $logger->messages['warning'] ?? []);
+            $this->assertCount(1010 - $cards, self::cardLines($logger, 'debug'));
+            $this->assertStringStartsWith('1010 of the 1010 agent cards', $logger->messages['warning'][$cards + 1]);
 
             $request('bad1');
-            $this->assertCount(1003, $logger->messages['warning'] ?? []);
-            $this->assertStringContainsString("'https://bad1.example/card'", $logger->messages['warning'][1002]);
+            $this->assertCount($cards + 3, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString("'https://bad1.example/card'", $logger->messages['warning'][$cards + 2]);
             foreach (array_keys($cache->values ?? []) as $key) {
                 $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
             }

@@ -100,17 +100,21 @@ class SharedCacheTests extends TestCase
     }
 
     /**
-     * Each request builds an element of its own, as under PHP-FPM.
+     * Each request builds an element of its own, as under PHP-FPM. Each
+     * warning fills one of 1,000 places, and a failure whose place is filled
+     * is logged at debug level.
      */
-    public function testTheWarningsOfFailedFetchesAreCountedInTheSuppliedCache(): void
+    public function testEachWarningOfAFailedFetchFillsAPlaceInTheSuppliedCache(): void
     {
         $cache = new ArrayCache();
         $levels = [];
-        for ($i = 0; $i < 1010; ++$i) {
+        for ($i = 0; $i < 12000; ++$i) {
             $levels[] = $this->levelOfAFailure('https://agent' . $i . '.example', $cache);
         }
 
-        $this->assertSame(['warning' => 1000, 'debug' => 10], array_count_values($levels));
+        $this->assertCount(1000, $cache->values);
+        $this->assertSame(1000, $cache->writes);
+        $this->assertSame(['warning' => 1000, 'debug' => 11000], array_count_values($levels));
         foreach (array_keys($cache->values) as $key) {
             $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
             $this->assertSame(60 * 60, $cache->ttls[$key]);
@@ -118,22 +122,62 @@ class SharedCacheTests extends TestCase
     }
 
     /**
-     * The cache here drops nothing, so it is the clock that ends the hour.
+     * Sixteen requests at a time read the cache before any of them writes to
+     * it, so only those that share an empty place each write its warning.
      */
-    public function testTheAddressesInTheSuppliedCacheAreForgottenAfterAnHour(): void
+    public function testTheLimitHoldsForRequestsThatRunTogether(): void
+    {
+        $cache = new class () extends ArrayCache {
+            /** @var array<string, mixed> */
+            public array $waiting = [];
+
+            public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+            {
+                $this->waiting[$key] = $value;
+
+                return true;
+            }
+        };
+        $levels = [];
+        for ($i = 0; $i < 12000; ++$i) {
+            $levels[] = $this->levelOfAFailure('https://agent' . $i . '.example', $cache);
+            if ($i % 16 === 15) {
+                $cache->values = $cache->waiting + $cache->values;
+                $cache->waiting = [];
+            }
+        }
+
+        $this->assertLessThanOrEqual(1020, array_count_values($levels)['warning']);
+        $this->assertCount(1000, $cache->values);
+    }
+
+    public function testAnAddressWhosePlaceIsTakenIsLoggedAtDebugLevel(): void
     {
         $cache = new ArrayCache();
-        for ($i = 0; $i < 1000; ++$i) {
-            $this->assertSame('warning', $this->levelOfAFailure('https://agent' . $i . '.example', $cache));
-        }
-        $this->now += 60 * 60 - 1;
-        $before = [$this->levelOfAFailure('https://agent0.example', $cache), $this->levelOfAFailure('https://new.example', $cache)];
-        $this->now += 1;
-        $after = [$this->levelOfAFailure('https://agent0.example', $cache), $this->levelOfAFailure('https://new.example', $cache)];
+        for ($i = 0; $i < 500; ++$i) {
+            $url = 'https://agent' . $i . '.example';
+            if ($this->levelOfAFailure($url, $cache) === 'debug') {
+                $this->assertSame('warning', $this->levelOfAFailure($url, new ArrayCache()));
 
-        $this->assertSame(['debug', 'debug'], $before);
-        $this->assertSame(['warning', 'warning'], $after);
-        $this->assertSame('debug', $this->levelOfAFailure('https://agent0.example', $cache));
+                return;
+            }
+        }
+        $this->fail('No two of 500 addresses share a place.');
+    }
+
+    /**
+     * The cache here drops nothing, so it is the clock that ends the hour.
+     */
+    public function testAPlaceInTheSuppliedCacheIsEmptyAgainAfterAnHour(): void
+    {
+        $cache = new ArrayCache();
+        $levels = [];
+        foreach ([0, 60 * 60 - 1, 1, 0] as $seconds) {
+            $this->now += $seconds;
+            $levels[] = $this->levelOfAFailure('https://agent.example', $cache);
+        }
+
+        $this->assertSame(['warning', 'debug', 'warning', 'debug'], $levels);
     }
 
     public function testAnAddressInTheSuppliedCacheHasAWarningForEachKindOfDocument(): void
@@ -162,7 +206,7 @@ class SharedCacheTests extends TestCase
         $broken = new ArrayCache();
         $broken->broken = true;
         $caches = [$broken];
-        foreach (['text', -5, 1.5, null, [], ['since' => 'x', 'count' => 1000], ['since' => PHP_INT_MAX, 'count' => 1000], new \stdClass()] as $value) {
+        foreach (['text', -5, 1.5, null, [], PHP_INT_MAX, new \stdClass()] as $value) {
             $cache = new class ($value) extends ArrayCache {
                 private mixed $value;
 

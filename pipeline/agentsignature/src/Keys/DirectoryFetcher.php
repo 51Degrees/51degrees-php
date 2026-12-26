@@ -46,8 +46,8 @@ use Psr\SimpleCache\CacheInterface;
 final class DirectoryFetcher
 {
     /**
-     * The key in the shared cache of the count of the documents that requests
-     * name, and the start of each document's
+     * The start of the key in the shared cache of each place for a document
+     * that a request names
      */
     private const WARNED = 'agentsignature.warned';
 
@@ -66,10 +66,10 @@ final class DirectoryFetcher
     /** When the first of those documents was added, from hrtime in nanoseconds */
     private int $failuresSince = 0;
 
-    /** Holds the documents warned of, and how many, between requests */
+    /** Holds the places of the documents warned of between requests */
     private ?CacheInterface $shared;
 
-    /** The key in that cache of the count, and the start of each document's */
+    /** The start of the key of each place in that cache */
     private string $warned;
 
     /** @var array<string> The registries whose read has not ended */
@@ -86,8 +86,8 @@ final class DirectoryFetcher
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
-     * @param string $warned the key in the shared cache of the documents
-     *   warned of, as each fetcher counts its own
+     * @param string $warned the start of the key of each place in the shared
+     *   cache, as each fetcher has places of its own
      */
     public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null, string $warned = self::WARNED)
     {
@@ -501,40 +501,25 @@ final class DirectoryFetcher
     }
 
     /**
-     * Whether a document is to have a warning, which is then counted. The
-     * element counts for itself, and in the shared cache where there is one,
-     * and each forgets its documents WARNED_RESET_MINUTES after the first
-     * of them. A cache that fails, or holds something else under
-     * the key, leaves the element's own count to decide. Requests that run
-     * together can each read the same count, so the shared limit is
-     * approximate.
+     * Whether a document is to have a warning, which is then remembered. The
+     * element keeps the documents it warned of, up to MAX_LOGGED_KEYS, and
+     * forgets them WARNED_RESET_MINUTES after the first of them. A shared
+     * cache, where there is one, has to have the document's place empty too.
      */
     private function isFirstFailure(string $key): bool
     {
         // A hash holds the key in few bytes, however long it is.
         $document = substr(hash('sha256', $key), 0, 40);
-        $period = Constants::WARNED_RESET_MINUTES * 60;
         $elapsed = hrtime(true);
-        if ($this->failuresLogged === [] || $elapsed - $this->failuresSince >= $period * 1000000000) {
+        if ($this->failuresLogged === [] || $elapsed - $this->failuresSince >= Constants::WARNED_RESET_MINUTES * 60 * 1000000000) {
             $this->failuresLogged = [];
             $this->failuresSince = $elapsed;
         }
         if (count($this->failuresLogged) >= Constants::MAX_LOGGED_KEYS || isset($this->failuresLogged[$document])) {
             return false;
         }
-        if ($this->shared !== null) {
-            try {
-                [$since, $count] = self::sharedCount($this->shared->get($this->warned), (int) ($this->clock)(), $period);
-                // A document is kept with the start of the period it was
-                // warned of in, so one from an earlier period does not count.
-                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get($this->warned . '.' . $document) === $since) {
-                    return false;
-                }
-                $this->shared->set($this->warned . '.' . $document, $since, $period);
-                $this->shared->set($this->warned, ['since' => $since, 'count' => $count + 1], $period);
-            } catch (\Throwable $e) {
-                // The element's own count still limits the warnings.
-            }
+        if ($this->shared !== null && !$this->takePlace($this->shared, $document)) {
+            return false;
         }
         $this->failuresLogged[$document] = true;
 
@@ -542,22 +527,32 @@ final class DirectoryFetcher
     }
 
     /**
-     * When the shared cache's period started and how many documents it
-     * counts, or a new period where the last has ended or the value is
-     * something else.
-     *
-     * @param mixed $value what the cache holds
-     * @return array{0: int, 1: int}
+     * Takes a document's place in the shared cache, giving false where it is
+     * taken. There are MAX_LOGGED_KEYS places and the hash of the document
+     * chooses one, so there is no count for requests that run together to
+     * overwrite. Two documents can share a place, and the second then has no
+     * warning. Requests that find a place empty at the same moment each take
+     * it. A place is empty again after WARNED_RESET_MINUTES. The time in it
+     * says so for a cache that keeps an entry longer. A cache that fails, or
+     * holds something else in the place, leaves the element's own limit to
+     * decide.
      */
-    private static function sharedCount($value, int $now, int $period): array
+    private function takePlace(CacheInterface $shared, string $document): bool
     {
-        $since = is_array($value) ? ($value['since'] ?? null) : null;
-        $count = is_array($value) ? ($value['count'] ?? null) : null;
-        if (!is_int($since) || !is_int($count) || $count < 0 || $since > $now || $now - $since >= $period) {
-            return [$now, 0];
+        $place = $this->warned . '.' . hexdec(substr($document, 0, 7)) % Constants::MAX_LOGGED_KEYS;
+        $period = Constants::WARNED_RESET_MINUTES * 60;
+        $now = (int) ($this->clock)();
+        try {
+            $taken = $shared->get($place);
+            if (is_int($taken) && $taken <= $now && $now - $taken < $period) {
+                return false;
+            }
+            $shared->set($place, $now, $period);
+        } catch (\Throwable $e) {
+            // The element's own limit still holds.
         }
 
-        return [$since, $count];
+        return true;
     }
 
     private function reportMillisecondTimes(string $url, KeyDirectory $directory): void

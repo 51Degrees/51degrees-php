@@ -74,8 +74,9 @@ class ReadTimingTests extends OnPremiseTestCase
      * The most a read by name may take, as a multiple of a read by
      * position, both in their fastest round. The most measured was 2.01, in
      * 538 runs on GitHub's macOS runners, so the limit is about one and a
-     * half times that. The test fails when reading by name, which SwigData
-     * does, takes more than three times as long as reading by position.
+     * half times that. The test fails when reading by name takes more than
+     * three times as long as reading by position, which is how SwigData
+     * reads.
      */
     private const MAX_NAME_OVER_POSITION = 3;
 

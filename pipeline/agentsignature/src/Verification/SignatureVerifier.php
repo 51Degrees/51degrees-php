@@ -120,9 +120,11 @@ final class SignatureVerifier
                     ? Constants::ALGORITHM_ED25519
                     : ($key->curve === null ? null : strtolower($key->curve));
             case 'EC':
-                return $key->curve === 'P-256'
-                    ? Constants::ALGORITHM_ECDSA_P256_SHA256
-                    : ($key->curve === null ? null : strtolower($key->curve));
+                // The name in another case still says which algorithm the key
+                // is for, and verifyEcdsa does not read a key written so.
+                $curve = $key->curve === null ? null : strtolower($key->curve);
+
+                return $curve === 'p-256' ? Constants::ALGORITHM_ECDSA_P256_SHA256 : $curve;
             case 'oct':
                 return Constants::ALGORITHM_HMAC_SHA256;
             default:

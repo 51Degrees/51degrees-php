@@ -67,20 +67,27 @@ final class Messages
      * the message stays on one line and the text ends where the message's
      * own quote does. Each byte that is not a printable ASCII character is
      * written as an escape, as is the quote mark, and a backslash as two, so
-     * an escape and the same characters sent as text read apart.
+     * an escape and the same characters sent as text read apart. The text
+     * is written one byte at a time, and ends with "..." before the first
+     * one that would pass the limit, so an escape is never cut.
      */
     public static function loggable(string $text): string
     {
-        // Every character is written as at least one, so those past the
-        // limit are not needed.
-        $written = (string) preg_replace_callback(
-            '~[^\x20-\x7e]|[\'\\\\]~',
-            static fn (array $match): string => $match[0] === '\\' ? '\\\\' : sprintf('\\x%02x', ord($match[0])),
-            substr($text, 0, self::MAX_LOGGED_CHARACTERS + 1)
-        );
+        $written = '';
+        $length = strlen($text);
+        for ($i = 0; $i < $length; ++$i) {
+            $next = $text[$i];
+            if ($next === '\\') {
+                $next = '\\\\';
+            } elseif ($next < ' ' || $next > '~' || $next === "'") {
+                $next = sprintf('\\x%02x', ord($next));
+            }
+            if (strlen($written) + strlen($next) > self::MAX_LOGGED_CHARACTERS) {
+                return $written . '...';
+            }
+            $written .= $next;
+        }
 
-        return strlen($written) > self::MAX_LOGGED_CHARACTERS
-            ? substr($written, 0, self::MAX_LOGGED_CHARACTERS) . '...'
-            : $written;
+        return $written;
     }
 }

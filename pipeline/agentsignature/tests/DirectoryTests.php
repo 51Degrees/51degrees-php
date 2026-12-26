@@ -1047,6 +1047,16 @@ class DirectoryTests extends TestCase
         $this->assertSame('\\\\x0a \\x0a\\x7f\\xc3\\xa9', Messages::loggable("\\x0a \n\x7f\u{e9}"));
         $this->assertSame(str_repeat('a', 200), Messages::loggable(str_repeat('a', 200)));
         $this->assertSame(str_repeat('a', 200) . '...', Messages::loggable(str_repeat('a', 201)));
+        $this->assertSame('019 ', Messages::loggable('019 '));
+    }
+
+    public function testAnEscapeIsNeverCut(): void
+    {
+        $letters = str_repeat('a', 199);
+        foreach (["\n", '\\', "\nb", "'"] as $after) {
+            $this->assertSame($letters . '...', Messages::loggable($letters . $after));
+        }
+        $this->assertSame(str_repeat('a', 196) . '\\x0a', Messages::loggable(str_repeat('a', 196) . "\n"));
     }
 
     /**

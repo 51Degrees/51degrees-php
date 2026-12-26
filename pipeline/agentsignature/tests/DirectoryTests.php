@@ -969,6 +969,68 @@ class DirectoryTests extends TestCase
         $this->assertCount(10, $logger->messages['debug'] ?? []);
     }
 
+    /**
+     * A refused address takes no place among those warned of, so a fetch
+     * that is tried and fails after many of them still has a warning.
+     */
+    public function testAnAddressTheElementRefusesWritesNoWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $client = new FakeHttpClient();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+        for ($i = 0; $i < 1010; ++$i) {
+            $flowData = Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => sprintf('https://10.0.%d.%d', intdiv($i, 256), $i % 256),
+                'agentParameters' => $i % 2 === 0 ? '' : ';type=cimd',
+            ]));
+            $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        }
+
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+        $this->assertCount(1010, $logger->messages['debug'] ?? []);
+        $this->assertSame([], $client->started);
+
+        Harness::process($pipeline, Harness::signed());
+
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * The client gives the reason for a name whose addresses are all
+     * refused. Any other reason is a fetch that was tried.
+     */
+    public function testANameWithOnlyRefusedAddressesWritesNoWarning(): void
+    {
+        foreach (['', ';type=cimd'] as $type) {
+            foreach ([CurlHttpClient::REFUSED_ADDRESS => 0, 'the connection failed' => 1] as $reason => $warnings) {
+                $logger = self::keepingLogger();
+                $client = new FakeHttpClient();
+                $client->startFails = $reason;
+                $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger);
+
+                Harness::process($pipeline, Harness::signed(['agentParameters' => $type]));
+
+                $this->assertCount($warnings, $logger->messages['warning'] ?? [], $reason . $type);
+                $this->assertCount(1 - $warnings, $logger->messages['debug'] ?? [], $reason . $type);
+            }
+        }
+    }
+
+    public function testAFetchThatRunsOutOfTimeWritesAWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $client = Harness::answering();
+        $client->startMs = 60;
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 200, 'FetchTimeout' => 100]);
+
+        $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger), Harness::signed());
+
+        $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than 100ms", $logger->messages['warning'][0]);
+    }
+
     public function testAnAddressThatFailsAgainWritesNoSecondWarning(): void
     {
         foreach (['', ';type=cimd'] as $type) {
@@ -1021,7 +1083,7 @@ class DirectoryTests extends TestCase
             $this->assertFalse($fetcher->fetch($address, 'jwks_uri')->valid());
         }
 
-        $this->assertSame(['warning', 'debug'], array_column($messages, 0));
+        $this->assertSame(['debug', 'debug'], array_column($messages, 0));
         $this->assertStringStartsWith(
             "The key directory at 'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' could not be read because ",
             $messages[0][1]

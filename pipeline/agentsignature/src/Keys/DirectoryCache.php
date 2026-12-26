@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
+use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use Psr\SimpleCache\CacheInterface;
 
@@ -200,7 +201,7 @@ final class DirectoryCache
                 ++$this->fetchCount;
                 $fetch = $this->start(
                     $this->fetcher->fetch($url, $type),
-                    fn (string $reason) => DirectoryEntry::failed(($this->clock)(), $reason)
+                    fn (string $reason) => $this->fetcher->failed($url, Messages::loggable($reason))
                 );
                 if (!$fetch->isFinished()) {
                     $this->unfinished[spl_object_id($fetch)] = $fetch;

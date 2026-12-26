@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Constants;
+use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
@@ -70,13 +71,13 @@ final class DirectoryFetcher
     public function fetch(string $url, string $type): \Generator
     {
         if (!AddressCheck::isSafe($url)) {
-            return $this->failed($url, 'the address may not be fetched');
+            return $this->failed($url, CurlHttpClient::REFUSED_ADDRESS, false);
         }
         if ($type === Constants::AGENT_TYPE_CIMD) {
             $failure = '';
             $card = yield from $this->readCard($url, $failure);
             if ($card === null) {
-                return $this->failed($url, $failure);
+                return $this->failed($url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
             }
             if ($card->jwks !== null) {
                 return DirectoryEntry::succeeded($card->jwks, $card, ($this->clock)(), null);
@@ -85,7 +86,7 @@ final class DirectoryFetcher
                 return $this->failed($url, 'the agent card names no keys');
             }
             if (!AddressCheck::isSafe($card->jwksUri)) {
-                return $this->failed($url, 'the agent card names an address that may not be fetched');
+                return $this->failed($url, 'the agent card names an address that may not be fetched', false);
             }
 
             return yield from $this->fetchDirectory($card->jwksUri, Constants::AGENT_TYPE_JWKS_URI, $card);
@@ -101,7 +102,7 @@ final class DirectoryFetcher
     {
         $directory = KeyDirectory::fromJson($content);
         if ($directory === null) {
-            return $this->failed($url, 'the directory could not be read');
+            return $this->failed($url, 'the directory could not be read', false);
         }
         $this->reportMillisecondTimes($url, $directory);
 
@@ -118,7 +119,7 @@ final class DirectoryFetcher
         $failure = '';
         $card = yield from $this->readCard($url, $failure);
         if ($card === null) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure);
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
         }
 
         return $card;
@@ -133,7 +134,7 @@ final class DirectoryFetcher
     private function readCard(string $url, string &$failure): \Generator
     {
         if (!AddressCheck::isSafe($url)) {
-            $failure = 'the address may not be fetched';
+            $failure = CurlHttpClient::REFUSED_ADDRESS;
 
             return null;
         }
@@ -212,7 +213,7 @@ final class DirectoryFetcher
         $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE);
         $failure = self::responseFailure($response, $url, 'the document', false);
         if ($failure !== null) {
-            return $this->failed($url, $failure);
+            return $this->failed($url, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
         }
         if (self::wasRedirected($response, $url)) {
             return $this->failed($url, 'the request was redirected');
@@ -385,9 +386,15 @@ final class DirectoryFetcher
         return !hash_equals($expected, hash('sha256', $body, true));
     }
 
-    private function failed(string $url, string $reason): DirectoryEntry
+    /**
+     * Logs that the keys could not be had and gives the entry that says so.
+     *
+     * @param bool $tried whether a fetch was tried, which it is not where
+     *   the element refuses the address or the keys came in the header
+     */
+    public function failed(string $url, string $reason, bool $tried = true): DirectoryEntry
     {
-        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason);
+        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $reason, $tried);
 
         return DirectoryEntry::failed(($this->clock)(), $reason);
     }
@@ -395,15 +402,16 @@ final class DirectoryFetcher
     /**
      * Writes one warning for each address that cannot be read, up to
      * MAX_LOGGED_KEYS of them for the life of the element, and any other
-     * failure at debug level. Text in the reason that a response carried is
-     * already written by Messages::loggable.
+     * failure at debug level, as is an address no fetch was tried for, which
+     * does not count towards the limit. Text in the reason that a response
+     * carried is already written by Messages::loggable.
      */
-    private function logFailure(string $message, string $url, string $reason): void
+    private function logFailure(string $message, string $url, string $reason, bool $tried): void
     {
         $level = 'debug';
         // A hash holds the address in few bytes, however long it is.
         $address = hash('sha256', $url);
-        if (count($this->failuresLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->failuresLogged[$address])) {
+        if ($tried && count($this->failuresLogged) < Constants::MAX_LOGGED_KEYS && !isset($this->failuresLogged[$address])) {
             $this->failuresLogged[$address] = true;
             $level = 'warning';
         }

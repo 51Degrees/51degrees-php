@@ -72,8 +72,13 @@ final class SignatureVerifier
     }
 
     /**
-     * Whether the signature checks out. A key that cannot be read counts as
-     * a signature that does not.
+     * Whether the signature checks out. A key that cannot be read, or that
+     * is not of the type the algorithm uses, counts as a signature that does
+     * not. The names of key types and curves are case-sensitive.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc7517#section-4.1
+     * @see https://www.rfc-editor.org/rfc/rfc7518#section-6
+     * @see https://www.rfc-editor.org/rfc/rfc8037#section-2
      */
     public static function verify(string $algorithm, JsonWebKey $key, string $base, string $signature): bool
     {
@@ -128,7 +133,8 @@ final class SignatureVerifier
     private static function verifyEd25519(JsonWebKey $key, string $base, string $signature): bool
     {
         $publicKey = Base64Url::decode($key->x);
-        if ($publicKey === null ||
+        if ($key->keyType !== 'OKP' || $key->curve !== 'Ed25519' ||
+            $publicKey === null ||
             strlen($publicKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES ||
             strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
             return false;
@@ -146,10 +152,12 @@ final class SignatureVerifier
     {
         $modulus = Base64Url::decode($key->modulus);
         $exponent = Base64Url::decode($key->exponent);
-        if ($modulus === null || $exponent === null) {
+        // RFC 7518 section 6.3.1.1 writes the modulus in the fewest octets
+        // that hold it, so one that starts with a zero octet is not read.
+        if ($key->keyType !== 'RSA' || $modulus === null || $exponent === null ||
+            strncmp($modulus, "\0", 1) === 0) {
             return false;
         }
-        $modulus = ltrim($modulus, "\0");
         $exponent = ltrim($exponent, "\0");
         $bits = self::bitLength($modulus);
         if ($bits < Constants::MIN_RSA_MODULUS_BITS || $bits > Constants::MAX_RSA_MODULUS_BITS || $exponent === '') {
@@ -228,7 +236,8 @@ final class SignatureVerifier
     {
         $x = Base64Url::decode($key->x);
         $y = Base64Url::decode($key->y);
-        if ($x === null || $y === null || strlen($x) !== 32 || strlen($y) !== 32 ||
+        if ($key->keyType !== 'EC' || $key->curve !== 'P-256' ||
+            $x === null || $y === null || strlen($x) !== 32 || strlen($y) !== 32 ||
             strlen($signature) !== 64) {
             return false;
         }

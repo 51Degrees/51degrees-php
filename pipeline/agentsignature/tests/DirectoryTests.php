@@ -558,6 +558,20 @@ class DirectoryTests extends TestCase
         $this->assertSame(['Verified', 'DirectoryUnavailable'], $results);
     }
 
+    public function testADocumentOfUpTo64LevelsIsRead(): void
+    {
+        foreach ([64 => 'Verified', 65 => 'DirectoryUnavailable'] as $levels => $reason) {
+            // The object is the outermost level.
+            $json = substr(RequestSigner::directory(), 0, -1) . ',"x":' .
+                str_repeat('[', $levels - 1) . str_repeat(']', $levels - 1) . '}';
+            $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, $json);
+
+            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+            $this->assertSame($reason, Harness::reason($flowData), $levels . ' levels');
+        }
+    }
+
     public function testKeyTimesInMillisecondsAreReadAsSeconds(): void
     {
         $key = json_decode(RequestSigner::directory(), true)['keys'][0];

@@ -554,6 +554,17 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * The key names one member of the header, which is not rebuilt, whether
+     * the signature is over the whole header or over the member.
+     */
+    public function testAResponseSignatureOverAComponentWithKeyMakesTheDirectoryUnavailable(): void
+    {
+        foreach (['a=1', '1'] as $value) {
+            $this->assertSame('DirectoryUnavailable', $this->reasonWithAResponseSignedOver('"x-note";key="a"', $value), $value);
+        }
+    }
+
     public function testAResponseSignatureOverAValueThatIsNotAsciiMakesTheDirectoryUnavailable(): void
     {
         $url = RequestSigner::DIRECTORY_URL;

@@ -330,10 +330,11 @@ final class DirectoryFetcher
                 strtolower((string) $parts['scheme'])
             );
         $resolve = static function (string $name, SfItem $component) use ($authority, $response): ?string {
-            // The strict, byte sequence and trailer forms need the value
-            // written again, which the element does not do, for a header or
-            // for the authority.
-            foreach (['sf', 'bs', 'tr'] as $flag) {
+            // The strict, byte sequence and trailer forms, and a named
+            // member of a dictionary header, need the value written again,
+            // which the element does not do, for a header or for the
+            // authority.
+            foreach (['sf', 'bs', 'tr', 'key'] as $flag) {
                 if ($component->hasParameter($flag)) {
                     return null;
                 }

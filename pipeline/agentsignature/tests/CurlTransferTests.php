@@ -208,6 +208,58 @@ class CurlTransferTests extends TestCase
         $this->assertLessThan(1.4, $seconds);
     }
 
+    /**
+     * A request left alone for longer than its time limit is read by the next
+     * wait, as it was waited on for less than the limit.
+     */
+    public function testAPauseLongerThanTheTimeLimitDoesNotEndTheRequest(): void
+    {
+        $transfer = self::client(self::$folder . '/ca.pem')
+            ->start('https://directory.example:' . self::$port . '/slow', [], 1000, 2500);
+
+        $this->assertNull($transfer->wait(100));
+        usleep(2700000);
+
+        $this->assertSame(200, self::wait($transfer)->status);
+    }
+
+    /**
+     * The same for a pause while the host name is looked up.
+     */
+    public function testAPauseLongerThanTheTimeLimitDoesNotEndTheLookup(): void
+    {
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            null,
+            static fn (string $address): string => '127.0.0.1',
+            [PHP_BINARY, '-r', 'usleep(500000); echo json_encode(["8.8.8.8"]);', '--'],
+            true
+        );
+        $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 2000);
+
+        $this->assertNull($transfer->wait(100));
+        usleep(2200000);
+
+        $this->assertSame(200, self::wait($transfer)->status);
+    }
+
+    /**
+     * A connection the server closes with no answer is a failure, and the
+     * request isn't made again.
+     */
+    public function testAConnectionTheServerClosedIsAFailureWithOneRequest(): void
+    {
+        $transfer = self::client(self::$folder . '/ca.pem')
+            ->start('https://directory.example:' . self::$port . '/closes', [], 1000, 5000);
+        $transfer->wait(100);
+        usleep(300000);
+        $response = self::wait($transfer);
+
+        $this->assertSame(0, $response->status);
+        $this->assertNotNull($response->error);
+        $this->assertSame('1', self::fetch('/closed')->body);
+    }
+
     public function testTheNameLookupCountsAgainstTheTimeLimit(): void
     {
         $client = new CurlHttpClient(
@@ -312,6 +364,54 @@ class CurlTransferTests extends TestCase
 
     public function testTheNextCheckedAddressIsTriedWhereOneCannotBeReached(): void
     {
+        $this->requireARefusedAddress();
+        $connects = [];
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static fn (string $host): array => ['10.0.0.1', '8.8.8.8', '1.1.1.1'],
+            static function (string $address) use (&$connects): string {
+                $connects[] = $address;
+
+                // The server listens on 127.0.0.1 only, so ::1 refuses.
+                return $address === '8.8.8.8' ? '::1' : '127.0.0.1';
+            }
+        );
+
+        // On that runner this whole test, the probe included, took at most
+        // 2,177 ms in 20 runs, so the fetch took less. The limit is more than
+        // twice that.
+        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);
+    }
+
+    /**
+     * A refused address uses only the time it was waited on, so the next is
+     * tried with what is left, however long the request was left before that.
+     */
+    public function testTheNextAddressIsTriedAfterAPauseLongerThanTheTimeLimit(): void
+    {
+        $this->requireARefusedAddress();
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static fn (string $host): array => ['8.8.8.8', '1.1.1.1'],
+            static fn (string $address): string => $address === '8.8.8.8' ? '::1' : '127.0.0.1'
+        );
+
+        // PHP reports a refusal on GitHub's Windows runner only after 2 s.
+        $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000);
+        usleep(5200000);
+
+        $this->assertSame(200, self::wait($transfer)->status);
+    }
+
+    /**
+     * Skips the test where ::1 does not refuse a connection to the server's
+     * port, which stands for an address that cannot be reached.
+     */
+    private function requireARefusedAddress(): void
+    {
         // A refused connection raises a warning, which this probe expects and
         // reads from $error instead. On GitHub's Windows runner with PHP 8.3,
         // PHP took 2,001 to 2,039 ms to report that [::1] refused, over 15
@@ -334,25 +434,6 @@ class CurlTransferTests extends TestCase
             }
             $this->markTestSkipped($reason);
         }
-        $connects = [];
-        $client = new CurlHttpClient(
-            self::$folder . '/ca.pem',
-            static fn (string $host): array => ['10.0.0.1', '8.8.8.8', '1.1.1.1'],
-            static function (string $address) use (&$connects): string {
-                $connects[] = $address;
-
-                // The server listens on 127.0.0.1 only, so ::1 refuses.
-                return $address === '8.8.8.8' ? '::1' : '127.0.0.1';
-            }
-        );
-
-        // On that runner this whole test, the probe included, took at most
-        // 2,177 ms in 20 runs, so the fetch took less. The limit is more than
-        // twice that.
-        $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
-
-        $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);
     }
 
     public function testANameWithOnlyRefusedAddressesIsNotConnectedTo(): void

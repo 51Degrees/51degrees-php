@@ -33,7 +33,9 @@ use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
  * A fetch that has started, which runs while it is waited on. A fetch is
  * a generator that yields each FetchRequest it needs, is sent each
  * HttpResponse, and returns its result. A fetch not finished when a wait
- * ends is left as it is, so a later wait carries on with it.
+ * ends is left as it is, so a later wait carries on with it. The time limit
+ * is either on the whole fetch, from when it started, or on each request it
+ * makes, where only the time that request is waited on counts.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
@@ -43,15 +45,18 @@ final class PendingFetch
     private HttpClient $client;
     private string $userAgent;
     private int $maxBytes;
-    /** The time the fetch must end by, from hrtime in nanoseconds. */
-    private int $deadline;
+    /**
+     * The time the fetch must end by, from hrtime in nanoseconds, or null
+     * where each request has the time limit to itself.
+     */
+    private ?int $deadline;
     private int $timeoutMs;
     private ?HttpTransfer $transfer = null;
     /** What a client that threw as it started a request is taken to have answered. */
     private ?HttpResponse $startFailure = null;
     private ?FetchRequest $request = null;
-    /** Whether that request has been started a second time. */
-    private bool $retried = false;
+    /** How long that request took to start and was waited on, in nanoseconds. */
+    private int $usedNs = 0;
 
     /**
      * The time starting the fetch took before it was first waited on, in
@@ -70,6 +75,9 @@ final class PendingFetch
      *   the result of a fetch that threw or ran out of time, from the reason,
      *   the request it was on, or null where it had made none, and whether
      *   that request was tried
+     * @param bool $limitEach whether each request has the time limit to
+     *   itself, counted only while that request is waited on. A request that
+     *   uses it all has failed, and the fetch goes on to the next.
      */
     public function __construct(
         \Generator $fetch,
@@ -77,14 +85,15 @@ final class PendingFetch
         string $userAgent,
         int $maxBytes,
         int $timeoutMs,
-        callable $onFailure
+        callable $onFailure,
+        bool $limitEach = false
     ) {
         $this->fetch = $fetch;
         $this->client = $client;
         $this->userAgent = $userAgent;
         $this->maxBytes = $maxBytes;
         $this->timeoutMs = $timeoutMs;
-        $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+        $this->deadline = $limitEach ? null : hrtime(true) + $timeoutMs * 1000000;
         $this->onFailure = $onFailure;
         $started = hrtime(true);
         $this->step(null);
@@ -97,14 +106,14 @@ final class PendingFetch
     }
 
     /**
-     * Whether the fetch is unfinished and past its time limit. PHP runs a
-     * fetch only while it is waited on, so one left between requests can
-     * pass its limit without being waited on at all, and is then started
-     * again or resumed rather than counted as a failure.
+     * Whether the fetch is unfinished and past the limit on the whole of it.
+     * PHP runs a fetch only while it is waited on, so one left between
+     * requests can pass its limit without being waited on at all, and is then
+     * started again rather than counted as a failure.
      */
     public function isExpired(): bool
     {
-        return !$this->finished && hrtime(true) >= $this->deadline;
+        return !$this->finished && $this->deadline !== null && hrtime(true) >= $this->deadline;
     }
 
     /**
@@ -115,29 +124,6 @@ final class PendingFetch
     {
         $this->transfer = null;
         $this->startFailure = null;
-    }
-
-    /**
-     * Gives an expired fetch its whole time limit again, from the request it
-     * stopped on, which is started once more. Where that request has had its
-     * second try, the fetch is told that it failed and goes on to the next,
-     * so each call brings the fetch nearer its end.
-     */
-    public function resume(): void
-    {
-        $this->deadline = hrtime(true) + $this->timeoutMs * 1000000;
-        // A client that threw has answered, so the next wait passes that on.
-        if ($this->finished || $this->request === null || $this->startFailure !== null) {
-            return;
-        }
-        $this->transfer = null;
-        if ($this->retried) {
-            $this->step(HttpResponse::failed($this->request->url, $this->tooLong()));
-
-            return;
-        }
-        $this->retried = true;
-        $this->startRequest($this->request, $this->timeoutMs);
     }
 
     /**
@@ -183,21 +169,30 @@ final class PendingFetch
                 continue;
             }
             if ($this->transfer === null) {
-                break;
+                if ($this->deadline !== null) {
+                    break;
+                }
+                $this->startRequest($this->request, max(1, $this->timeoutMs));
+
+                continue;
             }
             $now = hrtime(true);
-            $left = intdiv(max(0, min($end, $this->deadline) - $now), 1000000);
+            $left = intdiv(max(0, min($end - $now, $this->leftNs())), 1000000);
             try {
                 $response = $this->transfer->wait($left);
             } catch (\Throwable $e) {
                 $response = HttpResponse::failed($this->request->url, $e->getMessage());
             }
-            // The fetch has failed at its time limit, so what a client that
+            $this->usedNs += hrtime(true) - $now;
+            // The request has failed at its time limit, so what a client that
             // does not stop there gives back after it is not used.
-            if (hrtime(true) >= $this->deadline) {
-                $this->fail($this->tooLong());
+            if ($this->leftNs() <= 0) {
+                if ($this->deadline !== null) {
+                    $this->fail($this->tooLong());
 
-                break;
+                    break;
+                }
+                $response = HttpResponse::failed($this->request->url, $this->tooLong());
             }
             if ($response === null) {
                 if (hrtime(true) >= $end) {
@@ -208,6 +203,11 @@ final class PendingFetch
             }
             $this->transfer = null;
             $this->step($response);
+            // With a limit on each request there is none on the whole fetch,
+            // so the next request is left for a wait that has time for it.
+            if ($this->deadline === null && hrtime(true) >= $end) {
+                break;
+            }
         }
 
         return $this->finished;
@@ -215,7 +215,7 @@ final class PendingFetch
 
     /**
      * Sends the fetch a response, or starts it, and starts the next
-     * request it asks for.
+     * request it asks for where the time limit is on the whole fetch.
      */
     private function step(?HttpResponse $response): void
     {
@@ -234,8 +234,11 @@ final class PendingFetch
                 return;
             }
             $this->request = $request;
-            $this->retried = false;
-            $left = $this->deadline - hrtime(true);
+            if ($this->deadline === null) {
+                // The next wait starts it.
+                return;
+            }
+            $left = $this->leftNs();
             if ($left <= 0) {
                 $this->fail($this->tooLong(), false);
 
@@ -247,8 +250,19 @@ final class PendingFetch
         }
     }
 
+    /**
+     * The time the fetch, or the request it is on, has left, in nanoseconds.
+     */
+    private function leftNs(): int
+    {
+        return $this->deadline === null
+            ? $this->timeoutMs * 1000000 - $this->usedNs
+            : $this->deadline - hrtime(true);
+    }
+
     private function startRequest(FetchRequest $request, int $timeoutMs): void
     {
+        $started = hrtime(true);
         try {
             $this->transfer = $this->client->start(
                 $request->url,
@@ -260,6 +274,7 @@ final class PendingFetch
             // Only this request failed, so the fetch is told and goes on.
             $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
         }
+        $this->usedNs = hrtime(true) - $started;
     }
 
     private function tooLong(): string

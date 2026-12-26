@@ -26,7 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests\classes {
     /**
      * The time hrtime gives the element and its fetcher, which a test moves
-     * forward. This file declares an hrtime in their namespaces, which PHP
+     * forward, or stops so that only the test moves it. This file declares an hrtime in their namespaces, which PHP
      * calls in place of its own, so a test that moves the time loads this
      * file before any test runs.
      */
@@ -34,9 +34,35 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
     {
         private static int $added = 0;
 
+        /** The time the clock stopped at, or null while it runs */
+        private static ?int $stopped = null;
+
         public static function advance(int $seconds): void
         {
-            self::$added += $seconds * 1000000000;
+            self::advanceMs($seconds * 1000);
+        }
+
+        public static function advanceMs(int $milliseconds): void
+        {
+            self::$added += $milliseconds * 1000000;
+        }
+
+        /**
+         * Stops the time, so that a slow machine changes nothing.
+         */
+        public static function stop(): void
+        {
+            self::$stopped = \hrtime(true);
+        }
+
+        public static function start(): void
+        {
+            self::$stopped = null;
+        }
+
+        public static function isStopped(): bool
+        {
+            return self::$stopped !== null;
         }
 
         /**
@@ -44,7 +70,7 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
          */
         public static function hrtime(bool $asNumber)
         {
-            $time = \hrtime(true) + self::$added;
+            $time = (self::$stopped ?? \hrtime(true)) + self::$added;
 
             return $asNumber ? $time : [intdiv($time, 1000000000), $time % 1000000000];
         }

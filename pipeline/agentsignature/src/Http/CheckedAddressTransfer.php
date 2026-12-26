@@ -29,7 +29,7 @@ namespace fiftyone\pipeline\agentsignature\Http;
  * A request to a host name whose addresses have been checked, which
  * connects to the first of them and, where the connection is refused,
  * moves on to the next, within the fetch's time limit. An address that
- * gives no answer holds the request until the time limit ends.
+ * gives no answer is waited on until the time limit is used.
  */
 final class CheckedAddressTransfer implements HttpTransfer
 {
@@ -39,8 +39,7 @@ final class CheckedAddressTransfer implements HttpTransfer
     /** @var \Closure(string, int): CurlTransfer */
     private \Closure $start;
 
-    /** The time the fetch must end by, from hrtime in nanoseconds. */
-    private int $deadline;
+    private WaitLimit $limit;
 
     private CurlTransfer $transfer;
 
@@ -52,7 +51,7 @@ final class CheckedAddressTransfer implements HttpTransfer
      */
     public function __construct(array $addresses, \Closure $start, int $timeoutMs)
     {
-        $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+        $this->limit = new WaitLimit($timeoutMs);
         $this->start = $start;
         $this->addresses = $addresses;
         $this->transfer = ($start)((string) array_shift($this->addresses), $timeoutMs);
@@ -61,17 +60,22 @@ final class CheckedAddressTransfer implements HttpTransfer
     public function wait(int $milliseconds): ?HttpResponse
     {
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
-        while (true) {
-            $left = intdiv(max(0, $end - hrtime(true)), 1000000);
-            $response = $this->transfer->wait($left);
-            if ($response === null || !$this->transfer->couldNotConnect() || $this->addresses === []) {
-                return $response;
+        $this->limit->begin();
+        try {
+            while (true) {
+                $left = intdiv(max(0, $end - hrtime(true)), 1000000);
+                $response = $this->transfer->wait($left);
+                if ($response === null || !$this->transfer->couldNotConnect() || $this->addresses === []) {
+                    return $response;
+                }
+                $remaining = intdiv($this->limit->leftNs(), 1000000);
+                if ($remaining <= 0) {
+                    return $response;
+                }
+                $this->transfer = ($this->start)((string) array_shift($this->addresses), $remaining);
             }
-            $remaining = intdiv($this->deadline - hrtime(true), 1000000);
-            if ($remaining <= 0) {
-                return $response;
-            }
-            $this->transfer = ($this->start)((string) array_shift($this->addresses), $remaining);
+        } finally {
+            $this->limit->end();
         }
     }
 }

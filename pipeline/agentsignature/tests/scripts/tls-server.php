@@ -29,6 +29,8 @@
 //   /big-length   200 that gives a Content-Length of 300,000 first
 //   /redirect     302 to /ok
 //   /slow         200 after a second and a half
+//   /closes       no answer, as the connection is closed
+//   /closed       200 with the number of /closes requests so far
 
 declare(strict_types=1);
 
@@ -52,6 +54,7 @@ $name = (string) stream_socket_get_name($server, false);
 fwrite(STDOUT, substr($name, (int) strrpos($name, ':') + 1) . "\n");
 fflush(STDOUT);
 
+$closed = 0;
 while (true) {
     $waited = microtime(true);
     $connection = stream_socket_accept($server, 30);
@@ -95,6 +98,13 @@ while (true) {
         case '/slow':
             usleep(1500000);
             fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            break;
+        case '/closes':
+            ++$closed;
+            break;
+        case '/closed':
+            fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Length: " . strlen((string) $closed) .
+                "\r\nConnection: close\r\n\r\n" . $closed);
             break;
         default:
             fwrite($connection, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");

@@ -41,7 +41,10 @@ interface HttpClient
      * @param array<string, string> $headers the request headers by name
      * @param int $maxBytes the most of the body that is read, past which
      *   the request fails
-     * @param int $timeoutMs the time limit on the whole request
+     * @param int $timeoutMs the time limit on the whole request, which
+     *   counts only the time the request is waited on, and not the time
+     *   between two waits. A request the client ends for its own reasons,
+     *   such as a time limit it counts from the start, is a failed fetch.
      */
     public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer;
 }

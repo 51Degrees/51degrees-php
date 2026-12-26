@@ -243,23 +243,18 @@ final class DirectoryFetcher
 
     /**
      * Logs what a read of the registries that ended early left unread, which
-     * is the card it was on, how many cards of that registry could not be
-     * read, and each registry it had not read. The cards read so far are its
-     * result.
+     * is how many cards of the registry it was on could not be read, and each
+     * registry it had not read. A registry or card that fails doesn't end the
+     * read, so only an exception thrown while a response is read does. The
+     * cards read so far are its result.
      *
-     * @param bool $tried whether the request it was on was tried
      * @return array<string, AgentCard> by the address of their keys
      */
-    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): array
+    public function cardsFailed(string $reason): array
     {
-        $reason = Messages::loggable($reason);
-        if ($tried && $request !== null && $request->type === Constants::AGENT_TYPE_CIMD) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $request->url, Constants::AGENT_TYPE_CIMD, $reason, true);
-        }
         $this->logCardsNotRead();
         foreach ($this->registriesLeft as $registry) {
-            $reached = $tried && $request !== null && $request->url === $registry;
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
+            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, Messages::loggable($reason)));
         }
 
         return $this->cardsRead;

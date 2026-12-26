@@ -27,12 +27,18 @@ namespace fiftyone\pipeline\agentsignature\Http;
 
 /**
  * A request curl makes, through its own multi handle so that it runs only
- * while it is waited on, and is left as it is between waits.
+ * while it is waited on, and is left as it is between waits. The time limit
+ * counts only the waits. curl's own limits count from when the request
+ * started, so they are set to the longest curl takes, and this class ends the
+ * request.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
 final class CurlTransfer implements HttpTransfer
 {
+    /** The longest time limit curl takes, in milliseconds, about 25 days. */
+    private const LONGEST_MS = 2147483647;
+
     private string $url;
 
     private int $maxBytes;
@@ -54,6 +60,8 @@ final class CurlTransfer implements HttpTransfer
 
     private bool $couldNotConnect = false;
 
+    private WaitLimit $limit;
+
     /**
      * @param array<string, string> $headers
      * @param null|string $caFile the certificate authorities to trust in
@@ -67,6 +75,7 @@ final class CurlTransfer implements HttpTransfer
     {
         $this->url = $url;
         $this->maxBytes = $maxBytes;
+        $this->limit = new WaitLimit(max(1, $timeoutMs));
         if ($failure !== null) {
             $this->response = HttpResponse::failed($url, $failure);
 
@@ -88,8 +97,9 @@ final class CurlTransfer implements HttpTransfer
             CURLOPT_HTTPHEADER => $lines,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_TIMEOUT_MS => max(1, $timeoutMs),
-            CURLOPT_CONNECTTIMEOUT_MS => max(1, $timeoutMs),
+            // Without a limit of its own, curl takes 300 s to connect at most.
+            CURLOPT_TIMEOUT_MS => self::LONGEST_MS,
+            CURLOPT_CONNECTTIMEOUT_MS => self::LONGEST_MS,
             CURLOPT_NOSIGNAL => true,
             CURLOPT_HEADERFUNCTION => [$this, 'onHeader'],
             CURLOPT_WRITEFUNCTION => [$this, 'onBody'],
@@ -166,21 +176,31 @@ final class CurlTransfer implements HttpTransfer
             return $this->response;
         }
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
-        do {
-            $running = 0;
-            curl_multi_exec($this->multi, $running);
-            $done = curl_multi_info_read($this->multi);
-            if ($done !== false || $running === 0) {
-                $this->finish(is_array($done) ? (int) $done['result'] : CURLE_OK);
+        $this->limit->begin();
+        try {
+            do {
+                $running = 0;
+                curl_multi_exec($this->multi, $running);
+                $done = curl_multi_info_read($this->multi);
+                if ($done !== false || $running === 0) {
+                    $this->finish(is_array($done) ? (int) $done['result'] : CURLE_OK);
 
-                return $this->response;
-            }
-            $left = ($end - hrtime(true)) / 1e9;
-            if ($left <= 0) {
-                return null;
-            }
-            curl_multi_select($this->multi, min($left, 0.05));
-        } while (true);
+                    return $this->response;
+                }
+                if ($this->limit->leftNs() <= 0) {
+                    $this->finish(CURLE_OPERATION_TIMEDOUT);
+
+                    return $this->response;
+                }
+                $left = ($end - hrtime(true)) / 1e9;
+                if ($left <= 0) {
+                    return null;
+                }
+                curl_multi_select($this->multi, max(0, min($left, $this->limit->leftNs() / 1e9, 0.05)));
+            } while (true);
+        } finally {
+            $this->limit->end();
+        }
     }
 
     /**

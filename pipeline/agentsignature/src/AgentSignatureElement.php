@@ -31,7 +31,6 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
-use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
 use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
@@ -705,8 +704,10 @@ class AgentSignatureElement extends FlowElement
      * The card a configured registry lists for a key address. The
      * registries are read on first use, waiting no longer than the end
      * of the request's wait budget, and once for the life of the element.
-     * A card already read is given without waiting for the rest. A request
-     * calls this once, so it tries no registry or card twice.
+     * A card already read is given without waiting for the rest. A read a
+     * request leaves unfinished is carried on by the next one that waits for
+     * a card, however much later. Each registry and each card has the fetch
+     * timeout to itself, which counts only the time requests wait on it.
      */
     private function findCardInRegistries(?string $keyUrl): ?AgentCard
     {
@@ -716,27 +717,24 @@ class AgentSignatureElement extends FlowElement
         // The card gets only what is left of the request's wait budget,
         // which process() sets before any signature is checked.
         $end = $this->waitEnd ?? hrtime(true);
+        // A request with no time left leaves the read as it is. With no wait
+        // budget set no request has any, so each one takes the read one step
+        // on without a wait.
+        $canWait = $this->waitBudgetMs === 0 || hrtime(true) < $end;
         if ($this->cards !== null) {
             $card = $this->registryFetcher->cardsSoFar()[$keyUrl] ?? null;
             if ($card !== null || $this->cards->isFinished()) {
                 return $card;
             }
-            // A read left by an earlier request that has passed its time
-            // limit was not waited on for most of it, so it goes on from
-            // where it stopped. A request with no time left leaves it, as
-            // its try would end at once.
-            if ($this->cards->isExpired()) {
-                if (hrtime(true) >= $end) {
-                    return null;
-                }
-                $this->cards->resume();
-            }
-        } else {
+        }
+        if (!$canWait) {
+            return null;
+        }
+        if ($this->cards === null) {
             $this->cards = $this->cache->start(
                 $this->registryFetcher->fetchCards($this->registries),
-                function (string $reason, ?FetchRequest $request, bool $tried): array {
-                    return $this->registryFetcher->cardsFailed($reason, $request, $tried);
-                }
+                fn (string $reason): array => $this->registryFetcher->cardsFailed($reason),
+                true
             );
         }
         $this->cards->waitUntil($end);

@@ -31,6 +31,7 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
 use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
@@ -117,6 +118,13 @@ class AgentSignatureElement extends FlowElement
     private $clock;
     private DirectoryCache $cache;
     private DirectoryFetcher $fetcher;
+
+    /**
+     * Reads the registries and their cards, and remembers the cards it
+     * warned of apart from the addresses that requests name.
+     */
+    private DirectoryFetcher $registryFetcher;
+
     private EvidenceKeyFilter $evidenceKeyFilter;
     private ?PendingFetch $cards = null;
     /** @var array<string> Registries named in the settings that are not read */
@@ -210,7 +218,9 @@ class AgentSignatureElement extends FlowElement
             }
         }
 
-        $this->fetcher = new DirectoryFetcher($this->clock, fn (string $level, string $message) => $this->log($level, $message), $shared);
+        $log = fn (string $level, string $message) => $this->log($level, $message);
+        $this->fetcher = new DirectoryFetcher($this->clock, $log, $shared);
+        $this->registryFetcher = new DirectoryFetcher($this->clock, $log, $shared, DirectoryFetcher::WARNED_REGISTRY_CARDS);
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,
@@ -703,8 +713,12 @@ class AgentSignatureElement extends FlowElement
         }
         if ($this->cards === null) {
             $this->cards = $this->cache->start(
-                $this->fetcher->fetchCards($this->registries),
-                fn (string $reason): array => $this->registriesFailed($reason)
+                $this->registryFetcher->fetchCards($this->registries),
+                function (string $reason, ?FetchRequest $request, bool $tried): array {
+                    $this->registryFetcher->cardsFailed($reason, $request, $tried);
+
+                    return [];
+                }
             );
         }
         // The card gets only what is left of the request's wait budget,
@@ -716,16 +730,6 @@ class AgentSignatureElement extends FlowElement
         $cards = $this->cards->result();
 
         return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
-    }
-
-    /**
-     * @return array<string, AgentCard>
-     */
-    private function registriesFailed(string $reason): array
-    {
-        $this->log('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registries), Messages::loggable($reason)));
-
-        return [];
     }
 
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void

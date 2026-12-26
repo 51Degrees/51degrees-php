@@ -142,6 +142,11 @@ about 1,000 for each hour, as requests that run at the same time can pass it
 by a few. The count and each address have a small entry each, written with a
 time to live of 60 minutes.
 
+The agent cards a registry names follow the same rules with a count of their
+own, so they take no place among the 1,000 that requests name. Each read of a
+registry ends with one warning that gives how many of its cards could not be
+read, if any.
+
 A request waits for its fetches for one wait budget in all, across every
 signature it checks, and an agent card gets only the time the key
 directories leave. A fetch that has not finished then is left as it is,

@@ -45,8 +45,14 @@ use Psr\SimpleCache\CacheInterface;
  */
 final class DirectoryFetcher
 {
-    /** The key in the shared cache of the count, and the start of each document's */
+    /**
+     * The key in the shared cache of the count of the documents that requests
+     * name, and the start of each document's
+     */
     private const WARNED = 'agentsignature.warned';
+
+    /** The same for the agent cards that registries name */
+    public const WARNED_REGISTRY_CARDS = 'agentsignature.cards';
 
     /** @var callable(): float */
     private $clock;
@@ -63,15 +69,32 @@ final class DirectoryFetcher
     /** Holds the documents warned of, and how many, between requests */
     private ?CacheInterface $shared;
 
+    /** The key in that cache of the count, and the start of each document's */
+    private string $warned;
+
+    /** @var array<string> The registries whose read has not ended */
+    private array $registriesLeft = [];
+
+    /**
+     * The registry whose cards are being read, how many it lists, and how
+     * many of them have not been read
+     *
+     * @var null|array{string, int, int}
+     */
+    private ?array $cardsOf = null;
+
     /**
      * @param callable(): float $clock the time in seconds
      * @param callable(string, string): void $log logs a message at a level
+     * @param string $warned the key in the shared cache of the documents
+     *   warned of, as each fetcher counts its own
      */
-    public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null)
+    public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null, string $warned = self::WARNED)
     {
         $this->clock = $clock;
         $this->log = $log;
         $this->shared = $shared;
+        $this->warned = $warned;
     }
 
     /**
@@ -165,8 +188,9 @@ final class DirectoryFetcher
     }
 
     /**
-     * Fetches a registry and every card it lists, as the cards by the
-     * address of their keys.
+     * Fetches each registry and every card it lists, as the cards by the
+     * address of their keys. The read of a registry ends with one warning
+     * that gives how many of its cards could not be read, if any.
      *
      * @param array<string> $registries
      * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
@@ -174,23 +198,65 @@ final class DirectoryFetcher
     public function fetchCards(array $registries): \Generator
     {
         $cards = [];
+        $this->registriesLeft = $registries;
         foreach ($registries as $registry) {
             $response = yield new FetchRequest($registry, 'text/plain');
             $failure = self::responseFailure($response, $registry, 'the registry', false);
+            array_shift($this->registriesLeft);
             if ($failure !== null) {
                 // The operator gave this address, so it always has a warning.
                 ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure));
                 continue;
             }
-            foreach (self::parseRegistry((string) $response->body) as $cardUrl) {
+            $listed = self::parseRegistry((string) $response->body);
+            $notRead = count($listed);
+            $this->cardsOf = [$registry, count($listed), $notRead];
+            foreach ($listed as $cardUrl) {
                 $card = yield from $this->fetchCard($cardUrl);
-                if ($card !== null && $card->jwksUri !== null && $card->jwksUri !== '') {
+                if ($card === null) {
+                    continue;
+                }
+                $this->cardsOf = [$registry, count($listed), --$notRead];
+                if ($card->jwksUri !== null && $card->jwksUri !== '') {
                     $cards[$card->jwksUri] = $card;
                 }
             }
+            $this->logCardsNotRead();
         }
 
         return $cards;
+    }
+
+    /**
+     * Logs what a read of the registries that ended early left unread, which
+     * is the card it was on, how many cards of that registry could not be
+     * read, and the registries it had not read.
+     *
+     * @param bool $tried whether the request it was on was tried
+     */
+    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): void
+    {
+        $reason = Messages::loggable($reason);
+        if ($tried && $request !== null && $request->type === Constants::AGENT_TYPE_CIMD) {
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $request->url, Constants::AGENT_TYPE_CIMD, $reason, true);
+        }
+        $this->logCardsNotRead();
+        if ($this->registriesLeft !== []) {
+            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, implode(', ', $this->registriesLeft), $reason));
+        }
+    }
+
+    /**
+     * Logs how many cards of the registry being read could not be read, if
+     * any, which ends its read.
+     */
+    private function logCardsNotRead(): void
+    {
+        [$registry, $listed, $notRead] = $this->cardsOf ?? ['', 0, 0];
+        $this->cardsOf = null;
+        if ($notRead > 0) {
+            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, $notRead, $listed, $registry));
+        }
     }
 
     /**
@@ -458,14 +524,14 @@ final class DirectoryFetcher
         }
         if ($this->shared !== null) {
             try {
-                [$since, $count] = self::sharedCount($this->shared->get(self::WARNED), (int) ($this->clock)(), $period);
+                [$since, $count] = self::sharedCount($this->shared->get($this->warned), (int) ($this->clock)(), $period);
                 // A document is kept with the start of the period it was
                 // warned of in, so one from an earlier period does not count.
-                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get(self::WARNED . '.' . $document) === $since) {
+                if ($count >= Constants::MAX_LOGGED_KEYS || $this->shared->get($this->warned . '.' . $document) === $since) {
                     return false;
                 }
-                $this->shared->set(self::WARNED . '.' . $document, $since, $period);
-                $this->shared->set(self::WARNED, ['since' => $since, 'count' => $count + 1], $period);
+                $this->shared->set($this->warned . '.' . $document, $since, $period);
+                $this->shared->set($this->warned, ['since' => $since, 'count' => $count + 1], $period);
             } catch (\Throwable $e) {
                 // The element's own count still limits the warnings.
             }

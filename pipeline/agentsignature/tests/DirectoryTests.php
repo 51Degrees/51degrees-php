@@ -32,6 +32,7 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
+use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
 use fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
@@ -52,6 +53,8 @@ require_once __DIR__ . '/classes/ElapsedTime.php';
  */
 class DirectoryTests extends TestCase
 {
+    private const REGISTRY = 'https://registry.example/list';
+
     private float $now = Harness::NOW;
 
     public function testManyRequestsForOneAgentMakeOneFetch(): void
@@ -1170,9 +1173,9 @@ class DirectoryTests extends TestCase
     }
 
     /**
-     * Whether a request, an agent card or a registry names the address, it
-     * has a warning for each kind of document it is fetched as, and none
-     * when it fails as the same kind again.
+     * Whether a request or an agent card names the address, it has a
+     * warning for each kind of document it is fetched as, and none when it
+     * fails as the same kind again.
      */
     public function testAnAddressHasAWarningForEachKindOfDocument(): void
     {
@@ -1206,7 +1209,7 @@ class DirectoryTests extends TestCase
                 $level($fetcher->fetch($cardUrl, 'cimd')),
                 $level($fetcher->fetch($address, 'jwks_uri')),
                 $level($fetcher->fetch($address, 'cimd')),
-                $level($fetcher->fetchCard($address)),
+                $level($fetcher->fetch($address, 'cimd')),
                 $level($fetcher->fetch($address, 'directory')),
             ]
         );
@@ -1432,6 +1435,148 @@ class DirectoryTests extends TestCase
 
         $this->assertCount(1, $logger->messages['warning'] ?? []);
         $this->assertStringContainsString("'https://registry.example/list'", $logger->messages['warning'][0]);
+    }
+
+    /**
+     * Each card a registry lists that can't be read has a warning once an
+     * hour, and each read of the registry ends with one that gives how many
+     * there were.
+     */
+    public function testARegistryReadEndsWithTheNumberOfCardsNotRead(): void
+    {
+        $client = self::registry(['good1', 'good2', 'bad1', 'bad2', 'bad3'], ['good1', 'good2']);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        $closing = "3 of the 5 agent cards in the registry at '" . self::REGISTRY . "' could not be read.";
+        foreach ([[3, 0, 1], [3, 3, 2]] as [$warned, $debug, $closed]) {
+            self::readRegistries($element, $pipeline);
+
+            $this->assertCount($warned, self::cardLines($logger, 'warning'));
+            $this->assertCount($debug, self::cardLines($logger, 'debug'));
+            $this->assertSame($closed, count(array_keys($logger->messages['warning'] ?? [], $closing, true)));
+            $this->assertCount($warned + $closed, $logger->messages['warning'] ?? []);
+        }
+    }
+
+    public function testARegistryWithEveryCardReadHasNoWarning(): void
+    {
+        $client = self::registry(['good1', 'good2'], ['good1', 'good2']);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $this->assertContains('https://good2.example/card', $client->started);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A registry with a line of each kind. A card counts where it was read,
+     * where its name has only addresses the element refuses, where its fetch
+     * was tried and failed, and where the time ran out before it. An address
+     * refused as it is written and a comment do not count. The cards are read
+     * one after another, so none can fail to start because too many fetches
+     * are running.
+     */
+    public function testTheCardsNotReadAreCountedByKindOfLine(): void
+    {
+        $card = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $client = self::registry(['good', 'refused', 'failed', 'skipped'], ['good'], "# cards\n\nhttps://10.0.0.1/card\n");
+        $client->add($card('refused'), HttpResponse::failed($card('refused'), CurlHttpClient::REFUSED_ADDRESS));
+        $client->heldUrls = [$card('failed')];
+        // Starting the requests uses some of the fetch's time, so it ends
+        // before the time limit of the request it is on.
+        $client->startMs = 20;
+        $later = 'https://registry.example/later';
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $later], 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(3, $warnings);
+        $this->assertStringContainsString("The agent card at '" . $card('failed') . "' could not be read because the fetch took longer than 1000ms", $warnings[0]);
+        $this->assertSame("3 of the 4 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        $this->assertStringContainsString("The agent card registry at '" . $later . "' could not be read because the fetch took longer than 1000ms", $warnings[2]);
+        $this->assertCount(1, self::cardLines($logger, 'debug'));
+        $this->assertStringContainsString("'" . $card('refused') . "'", self::cardLines($logger, 'debug')[0]);
+        $this->assertNotContains($card('skipped'), $client->started);
+    }
+
+    /**
+     * More than 1,000 cards of a registry that can't be read leave the
+     * warning of a card that a request names, and that warning leaves
+     * theirs, with a supplied cache and without one.
+     */
+    public function testRegistryCardsHaveALimitOfTheirOwn(): void
+    {
+        foreach ([null, new ArrayCache()] as $cache) {
+            $client = self::registry(array_map(static fn (int $i): string => 'bad' . $i, range(0, 1009)), []);
+            $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 10000, 'FetchTimeout' => 10000, 'Cache' => $cache]);
+            $logger = self::keepingLogger();
+            $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+            $request = static fn (string $name) => Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => 'https://' . $name . '.example/card', 'agentParameters' => ';type=cimd',
+            ]));
+
+            $request('bad0');
+            $this->assertCount(1, $logger->messages['warning'] ?? []);
+
+            self::readRegistries($element, $pipeline);
+            $this->assertCount(1002, $logger->messages['warning'] ?? []);
+            $this->assertCount(10, self::cardLines($logger, 'debug'));
+            $this->assertStringStartsWith('1010 of the 1010 agent cards', $logger->messages['warning'][1001]);
+
+            $request('bad1');
+            $this->assertCount(1003, $logger->messages['warning'] ?? []);
+            $this->assertStringContainsString("'https://bad1.example/card'", $logger->messages['warning'][1002]);
+            foreach (array_keys($cache->values ?? []) as $key) {
+                $this->assertMatchesRegularExpression('~^[A-Za-z0-9_.]{1,64}$~', $key);
+            }
+        }
+    }
+
+    /**
+     * A client that serves a registry of the cards with these names, and
+     * those of them to be read, with the test directory.
+     *
+     * @param array<string> $listed
+     * @param array<string> $read
+     */
+    private static function registry(array $listed, array $read, string $before = ''): FakeHttpClient
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $client = Harness::answering();
+        $client->add(self::REGISTRY, new HttpResponse(200, ['content-type' => ['text/plain']], $before . implode("\n", array_map($url, $listed)), self::REGISTRY));
+        foreach ($read as $name) {
+            $client->addDirectory($url($name), (string) json_encode([
+                'client_id' => $url($name), 'client_name' => 'Agent', 'jwks_uri' => 'https://' . $name . '.example/keys',
+            ]), 'application/json');
+        }
+
+        return $client;
+    }
+
+    /**
+     * Reads the registries with a request, as though none had yet.
+     */
+    private static function readRegistries(AgentSignatureElement $element, Pipeline $pipeline): void
+    {
+        (function (): void {
+            $this->cards = null;
+        })->call($element);
+        Harness::process($pipeline, Harness::signed());
+    }
+
+    /**
+     * The messages at a level about one agent card.
+     *
+     * @return array<string>
+     */
+    private static function cardLines(Logger $logger, string $level): array
+    {
+        return array_values(array_filter($logger->messages[$level] ?? [], static fn (string $m): bool => strpos($m, 'The agent card at') === 0));
     }
 
     public function testTextIsLoggedAsPrintableCharactersCutTo200(): void

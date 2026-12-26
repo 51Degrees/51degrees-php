@@ -416,7 +416,7 @@ class AgentSignatureElement extends FlowElement
         $outcome->algorithm = $candidate->algorithm;
 
         if (SignatureBase::hasRepeatedIdentifier($candidate->coveredComponents)) {
-            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_REPEATED_COMPONENT);
+            return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
         }
         foreach (['created', 'expires'] as $name) {
             $time = $candidate->{$name};
@@ -454,7 +454,7 @@ class AgentSignatureElement extends FlowElement
             $base
         );
         if ($built === SignatureBase::TOO_LARGE) {
-            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_BASE_TOO_LARGE);
+            return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_NOT_SENT);
         }
         if ($built !== SignatureBase::BUILT) {
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_COMPONENT_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);

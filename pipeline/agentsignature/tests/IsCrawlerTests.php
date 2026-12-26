@@ -201,7 +201,7 @@ class IsCrawlerTests extends TestCase
         $this->assertSame('Invalid', Harness::status($flowData));
         $this->assertSame('Malformed', Harness::reason($flowData));
         $this->assertSame(
-            'The signature listed one part of the request more than once, so it was not checked.',
+            'The signature headers could not be read',
             $flowData->get('agent-signature')->get('AgentSignatureCreated')->noValueMessage
         );
         $this->assertTrue(Harness::isCrawler($flowData));
@@ -225,6 +225,10 @@ class IsCrawlerTests extends TestCase
         $this->assertTrue(Harness::isCrawler($under));
         $this->assertSame('Unverified', Harness::status($over));
         $this->assertSame('BaseTooLarge', Harness::reason($over));
+        $this->assertSame(
+            'The signature did not carry this information',
+            $over->get('agent-signature')->get('AgentSignatureNonce')->noValueMessage
+        );
         $this->assertTrue(Harness::isCrawler($over));
     }
 

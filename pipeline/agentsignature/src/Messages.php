@@ -39,8 +39,6 @@ final class Messages
     public const NO_VALUE_UNBOUND = 'The signature covered nothing that ties it to this request, so it was not checked.';
     public const NO_VALUE_INLINE_DIRECTORY = 'The agent sent its key with the request rather than publishing it, which this element does not accept.';
     public const NO_VALUE_NOT_SENT = 'The signature did not carry this information';
-    public const NO_VALUE_REPEATED_COMPONENT = 'The signature listed one part of the request more than once, so it was not checked.';
-    public const NO_VALUE_BASE_TOO_LARGE = 'The signature covered more of the request than this element checks, so it was not checked.';
     public const NO_VALUE_PURPOSE_NOT_READ = 'The signature was not verified so the directory was not read';
     public const NO_VALUE_PURPOSE_NOT_STATED = 'The agent does not say what its keys are for';
     public const NO_VALUE_NO_CARD = 'No agent card available';

@@ -269,11 +269,11 @@ class Evidence
 
     /**
      * The request line Evidence, from REQUEST_METHOD and REQUEST_URI, which
-     * PHP's built-in server, Apache, and NGINX with PHP-FPM fill with the
-     * method and the request target as sent, except that NGINX leaves out
-     * the scheme and the authority of a target in absolute form. The target
-     * is split at its first ? with no decoding, and the query is empty when
-     * there is none.
+     * PHP's built-in server and NGINX with PHP-FPM fill with the method and
+     * the request target as sent, except that NGINX leaves out the scheme
+     * and the authority of a target in absolute form. The target is split at
+     * its first ? with no decoding, and the query is empty when there is
+     * none.
      * A target in absolute form, such as http://example.com/page, gives the
      * path after its authority, which is empty when it has none.
      * All three keys are given together, and only when an element in the
@@ -292,15 +292,11 @@ class Evidence
         }
 
         $target = (string) $server['REQUEST_URI'];
+        $target = self::absoluteForm($target)['rest'] ?? $target;
         $queryStart = strpos($target, '?');
         $path = $queryStart === false
             ? $target
             : substr($target, 0, $queryStart);
-
-        // The scheme and authority of a target in absolute form.
-        if (preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://[^/]*#', $path, $match) === 1) {
-            $path = substr($path, strlen($match[0]));
-        }
 
         return [
             self::REQUEST_METHOD_KEY => (string) $server['REQUEST_METHOD'],
@@ -308,6 +304,31 @@ class Evidence
             self::REQUEST_QUERY_KEY => $queryStart === false
                 ? ''
                 : substr($target, $queryStart + 1),
+        ];
+    }
+
+    /**
+     * The parts of a request target in absolute form, such as
+     * http://example.com/page, each as sent. The rest is all that follows
+     * the authority. An http or https target counts as one without the two
+     * slashes too, with an empty authority. It is null for any other target.
+     *
+     * @return null|array{scheme: string, authority: string, rest: string}
+     */
+    private static function absoluteForm(string $target): ?array
+    {
+        if (preg_match('~^([A-Za-z][A-Za-z0-9+.-]*):(?://([^/?#]*))?~', $target, $match) !== 1) {
+            return null;
+        }
+        $scheme = strtolower($match[1]);
+        if (!isset($match[2]) && !in_array($scheme, ['http', 'https'], true)) {
+            return null;
+        }
+
+        return [
+            'scheme' => $scheme,
+            'authority' => $match[2] ?? '',
+            'rest' => substr($target, strlen($match[0])),
         ];
     }
 
@@ -320,18 +341,19 @@ class Evidence
      */
     private static function authorityOf(string $target): ?string
     {
-        if (preg_match('~^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)~', $target, $match) !== 1) {
+        $form = self::absoluteForm($target);
+        if ($form === null) {
             return null;
         }
-        $userEnd = strrpos($match[2], '@');
-        $authority = $userEnd === false ? $match[2] : substr($match[2], $userEnd + 1);
+        $userEnd = strrpos($form['authority'], '@');
+        $authority = $userEnd === false ? $form['authority'] : substr($form['authority'], $userEnd + 1);
 
         // A port alone names no host.
         if ($authority !== '' && $authority[0] !== ':') {
             return $authority;
         }
 
-        return in_array(strtolower($match[1]), ['http', 'https'], true) ? '' : null;
+        return in_array($form['scheme'], ['http', 'https'], true) ? '' : null;
     }
 
     /**

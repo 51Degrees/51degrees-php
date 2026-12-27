@@ -216,6 +216,7 @@ class SignedRequestEvidenceTests extends TestCase
             'http://a@b@target.example:8080/a' => 'target.example:8080',
             'http://@target.example/a@b' => 'target.example',
             'http://target.example?a@b' => 'target.example',
+            'http://target.example#a@b/c' => 'target.example',
         ] as $target => $expected) {
             $flowData = self::flowData([
                 'REQUEST_METHOD' => 'GET',
@@ -291,6 +292,9 @@ class SignedRequestEvidenceTests extends TestCase
             'http:///a',
             'http://?a@b',
             'HTTPS://user@/a',
+            'http:',
+            'http:/a',
+            'HTTPS:/a?b',
         ] as $target) {
             $flowData = self::flowData([
                 'REQUEST_METHOD' => 'GET',

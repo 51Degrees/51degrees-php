@@ -28,6 +28,8 @@ namespace fiftyone\pipeline\agentsignature\tests;
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
+use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -228,7 +230,8 @@ class CurlTransferTests extends TestCase
     /**
      * A registry as long as the default limit allows is read by waits that
      * have no time, after a host name lookup and an address that refuses the
-     * connection.
+     * connection. Each pause uses a whole part of the time limit, so the read
+     * fails where it needs more waits than there are parts.
      */
     public function testARequestIsReadByWaitsWithNoTime(): void
     {
@@ -240,16 +243,25 @@ class CurlTransferTests extends TestCase
             [PHP_BINARY, '-r', 'echo json_encode(["8.8.8.8", "1.1.1.1"]);', '--'],
             true
         );
-        $transfer = $client->start('https://directory.example:' . self::$port . '/largest', [], Constants::DEFAULT_MAX_RESPONSE_BYTES, 5000);
-
-        $waits = 0;
-        do {
+        $read = (static fn (): \Generator => yield new FetchRequest('https://directory.example:' . self::$port . '/largest', 'text/plain'))();
+        $fetch = new PendingFetch(
+            $read,
+            $client,
+            'test',
+            Constants::DEFAULT_MAX_RESPONSE_BYTES,
+            5000,
+            static fn (string $reason): HttpResponse => HttpResponse::failed('', $reason),
+            true,
+            true
+        );
+        while (!$fetch->wait(0)) {
             // The pause lets the server answer, so each wait has a step to take.
-            usleep(100000);
-            $response = $transfer->wait(0);
-        } while (++$waits < 200 && $response === null);
+            usleep(intdiv(5000000, PendingFetch::PARTS));
+        }
+        $response = $fetch->result();
 
-        $this->assertNotNull($response);
+        $this->assertInstanceOf(HttpResponse::class, $response);
+        $this->assertNull($response->error);
         $this->assertSame(200, $response->status);
         $this->assertSame(Constants::DEFAULT_MAX_RESPONSE_BYTES, strlen((string) $response->body));
     }

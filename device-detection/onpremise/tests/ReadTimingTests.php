@@ -123,7 +123,7 @@ class ReadTimingTests extends TestCase
     // each read through a method call, strtolower and an array lookup. Each
     // round times all three, in an order that turns round each round. Prints
     // the names timed, whether a read by name and by position gave the same
-    // value for each, and the mean time of a read in each round, in
+    // value for each, and the mean processor time of a read in each round, in
     // nanoseconds. The arguments are the autoloader, the User-Agent, the
     // properties to time, the rounds, the requests in a round and the reads
     // of each value in a request.
@@ -173,57 +173,56 @@ class ReadTimingTests extends TestCase
         $requests = (int) $argv[5];
         $reads = (int) $argv[6];
         $perRead = $requests * $reads * count($names);
+        // The processor time this PHP has used, in nanoseconds, which other
+        // work on the machine adds nothing to.
+        $used = static function (): int {
+            $usage = getrusage();
+            return (($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1000000 +
+                $usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1000;
+        };
+        // Each request is processed and has its first reads before the time
+        // starts, and all of them are then read in one timed loop, as that
+        // time is counted in microseconds.
+        $time = static function (\Closure $way) use ($engine, $evidence, $names, $requests, $used): int {
+            $processed = [];
+            for ($request = 0; $request < $requests; ++$request) {
+                $results = $engine->process($evidence);
+                foreach ($names as $name => $accessor) {
+                    $results->{$accessor}($name);
+                }
+                $processed[] = $results;
+            }
+            $start = $used();
+            $way($processed);
+            return $used() - $start;
+        };
         $ways = [
-            'name' => static function () use ($engine, $evidence, $names, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'name' => static function (array $requests) use ($names, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($name);
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
-            'position' => static function () use ($engine, $evidence, $names, $positions, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'position' => static function (array $requests) use ($names, $positions, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($positions[$name]);
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
-            'found' => static function () use ($engine, $evidence, $names, $finder, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'found' => static function (array $requests) use ($names, $finder, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($finder->position($name));
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
         ];
         $order = array_keys($ways);
@@ -231,7 +230,7 @@ class ReadTimingTests extends TestCase
         for ($round = 0; $round < (int) $argv[4]; ++$round) {
             $figures = [];
             foreach ($order as $way) {
-                $figures[$way] = $ways[$way]() / $perRead;
+                $figures[$way] = $time($ways[$way]) / $perRead;
             }
             $rounds[] = $figures;
             $order[] = array_shift($order);
@@ -317,6 +316,7 @@ class ReadTimingTests extends TestCase
      * A read by name is timed against a read by position, which is what the
      * specification's exception for reading by name rests on, and against a
      * read by a position found for each read in PHP, which is printed only.
+     * The times are processor time, so waiting for a processor adds nothing.
      */
     public function testReadingByNameAgainstByPosition(): void
     {

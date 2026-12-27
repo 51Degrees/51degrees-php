@@ -51,6 +51,6 @@ if ($problems) {
     foreach ($problem in $problems) {
         Write-Host "::error::$problem"
     }
-    throw "The copy of the JavaScript templates is not the javascript-templates submodule at $commit. Run pipeline/core/ci/update-packages.ps1, or copy the files by hand, and commit the result."
+    throw "The copy of the JavaScript templates is not the javascript-templates submodule at $commit. Run ci/update-packages.ps1 with -Branch rc, or copy the files by hand, and commit the result."
 }
 Write-Host "The copy of the JavaScript templates matches javascript-templates at $commit"

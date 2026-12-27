@@ -1,7 +1,10 @@
 param (
     [Parameter(Mandatory)][string]$RepoName,
     [Parameter(Mandatory)][string]$OrgName,
-    [bool]$DryRun = $false
+    [bool]$DryRun = $false,
+    # The branch the update goes into. Without it, the update-packages/ branch
+    # that is checked out says so.
+    [string]$Branch
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -18,7 +21,8 @@ $source = Join-Path $root 'derived-properties' 'scripts'
 $copy = Join-Path $RepoName 'scripts'
 
 . (Join-Path $root 'ci' 'submodules.ps1')
-Update-Submodule -Root $root -Path 'derived-properties'
+$Branch = Get-UpdateBranch -Root $root -Branch $Branch
+Update-Submodule -Root $root -Path 'derived-properties' -Branch $Branch
 
 Write-Host "Copying the scripts into the package directory..."
 $extensions = @('.yaml', '.yml', '.json')

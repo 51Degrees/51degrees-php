@@ -398,6 +398,19 @@ lists and checks on every pull request. A change that needs a new name adds it
 to the list in the same piece of work. A name that is no longer read is named
 in the pull request that removes it, never in the code.
 
+## The copied submodules
+
+`ci/update-packages.ps1` moves `javascript-templates` and `derived-properties`
+to the head of their branch with the same name as the branch the update goes
+into, so `rc` here follows their `rc`. A release from `rc` therefore carries
+commits those repositories haven't released yet. A submodule only moves
+forward. When the head of its branch doesn't hold the commit recorded here, the
+submodule stays and the update writes a warning, until the submodule's `main`
+is merged back into its `rc`. The nightly update reads the branch from its own
+`update-packages/rc`. To run the script on any other branch, name the branch,
+which from the repository root is
+`ci/update-packages.ps1 -RepoName . -OrgName 51Degrees -Branch rc`.
+
 ## Directories
 
 - `pipeline/core`: `51degrees/fiftyone.pipeline.core`
@@ -409,8 +422,8 @@ in the pull request that removes it, never in the code.
   Its `scripts` folder is a copy of the `scripts` folder of the
   `derived-properties` submodule at the root, and its tests run the
   submodule's case files, so never edit a script there. Change the script in
-  derived-properties, then run `pipeline/derivedproperty/ci/update-packages.ps1`,
-  which also rewrites the compiled scripts in its `compiled` folder.
+  derived-properties, then run `ci/update-packages.ps1` from the root, which
+  also rewrites the compiled scripts in its `compiled` folder.
 - `pipeline/agentsignature`: `51degrees/fiftyone.pipeline.agentsignature`.
   It sets IsCrawler in the device data, through `FlowData::setValue` and
   the `device` key it lists in `getSharedDataKeys`, so it goes after device

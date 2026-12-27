@@ -1,7 +1,10 @@
 param (
     [Parameter(Mandatory)][string]$RepoName,
     [Parameter(Mandatory)][string]$OrgName,
-    [bool]$DryRun = $false
+    [bool]$DryRun = $false,
+    # The branch the update goes into. Without it, the update-packages/ branch
+    # that is checked out says so.
+    [string]$Branch
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -16,7 +19,8 @@ $root = Join-Path $RepoName '../..'
 $source = Join-Path $root 'javascript-templates'
 
 . (Join-Path $root 'ci' 'submodules.ps1')
-Update-Submodule -Root $root -Path 'javascript-templates'
+$Branch = Get-UpdateBranch -Root $root -Branch $Branch
+Update-Submodule -Root $root -Path 'javascript-templates' -Branch $Branch
 
 Write-Host "Copying the templates into the package directory..."
 Copy-Item -Path (Join-Path $source '*.mustache') -Destination "$RepoName/javascript-templates" -Force

@@ -74,8 +74,8 @@ class BuiltInScriptsTests extends TestCase
             $copied,
             'pipeline/derivedproperty/scripts is not the scripts folder of the ' .
                 'derived-properties submodule. Run ' .
-                'pipeline/derivedproperty/ci/update-packages.ps1, or copy the ' .
-                'files by hand, and commit the result.'
+                'ci/update-packages.ps1 with -Branch rc, or copy the files by ' .
+                'hand, and commit the result.'
         );
     }
 

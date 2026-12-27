@@ -1470,6 +1470,51 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * Of cards that name the same keys, the first one read stands, in the
+     * order of the registries and of the cards in each, while the read goes
+     * on and after it. Each of the others has a debug line.
+     */
+    public function testTheFirstOfTwoCardsForTheSameKeysStands(): void
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $second = 'https://second.example/list';
+        $client = self::registry(['first', 'same'], [])
+            ->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], $url('later'), $second));
+        foreach (['first', 'same', 'later'] as $name) {
+            $client->addDirectory($url($name), (string) json_encode([
+                'client_id' => $url($name), 'client_name' => $name, 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+            ]), 'application/json');
+        }
+        // With no wait budget each request reads one document.
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second], 'WaitBudget' => 0]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $names = [];
+        for ($i = 0; $i < 10; $i++) {
+            $name = Harness::process($pipeline, Harness::signed())->get('agent-signature')->get('AgentSignatureName');
+            $names[] = $name->hasValue ? $name->value : null;
+        }
+        // A request that finds its card carries no read on, so the rest is
+        // read for keys that no card names.
+        (function (): void {
+            while ($this->cards !== null && !$this->cards->isFinished()) {
+                $this->findCardInRegistries('https://none.example/keys');
+            }
+        })->call($element);
+        $names[] = Harness::process($pipeline, Harness::signed())->get('agent-signature')->get('AgentSignatureName')->value;
+
+        $this->assertContains('first', $names);
+        $this->assertSame([], array_diff(array_filter($names), ['first']));
+        $ignored = array_values(array_filter(self::cardLines($logger, 'debug'), static fn (string $m): bool => strpos($m, 'is ignored') !== false));
+        $this->assertSame(array_map(
+            static fn (string $name): string => sprintf(Messages::LOG_CARD_IGNORED, $url($name), $url('first')),
+            ['same', 'later']
+        ), $ignored);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
     public function testARegistryWithEveryCardReadHasNoWarning(): void
     {
         $client = self::registry(['good1', 'good2'], ['good1', 'good2']);

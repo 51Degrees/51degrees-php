@@ -213,9 +213,11 @@ PHP also does where the request ended with an error.
 The registries are read once for the life of the element. A registry or card
 that counts as failed is not fetched again until the element is built again,
 and only the card properties are affected. A request whose card has been read
-gets it at once, without waiting for the rest of the read. A read that one
-request leaves unfinished is carried on by the next request that waits for a
-card, however much later, from the fetch it stopped on.
+gets it at once, without waiting for the rest of the read. Where two cards name
+the same keys, the first one read stands, in the order of the registries and of
+the cards in each. A read that one request leaves unfinished is carried on by
+the next request that waits for a card, however much later, from the fetch it
+stopped on.
 
 Each registry and each card is a fetch of its own, with a fetch timeout of its
 own. Only the time that requests have waited on it counts, added up over those

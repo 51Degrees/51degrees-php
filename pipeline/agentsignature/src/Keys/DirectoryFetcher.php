@@ -192,8 +192,10 @@ final class DirectoryFetcher
 
     /**
      * Fetches each registry and every card it lists, as the cards by the
-     * address of their keys. The read of a registry ends with one warning
-     * that gives how many of its cards could not be read, if any.
+     * address of their keys. Of cards that name the same keys, the first one
+     * read stands, so an agent has the same card while the read goes on and
+     * after it. The read of a registry ends with one warning that gives how
+     * many of its cards could not be read, if any.
      *
      * @param array<string> $registries
      * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
@@ -221,8 +223,12 @@ final class DirectoryFetcher
                     continue;
                 }
                 $this->cardsOf = [$registry, count($listed), --$notRead];
-                if ($card->jwksUri !== null && $card->jwksUri !== '') {
-                    $this->cardsRead[$card->jwksUri] = $card;
+                if ($card->jwksUri === null || $card->jwksUri === '') {
+                    continue;
+                }
+                $first = $this->cardsRead[$card->jwksUri] ??= $card;
+                if ($first !== $card) {
+                    ($this->log)('debug', sprintf(Messages::LOG_CARD_IGNORED, Messages::loggable($card->clientId), Messages::loggable($first->clientId)));
                 }
             }
             $this->logCardsNotRead();

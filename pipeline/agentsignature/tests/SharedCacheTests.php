@@ -553,6 +553,22 @@ class SharedCacheTests extends TestCase
         }
     }
 
+    /**
+     * The ID holds the boot ID and the time namespace of the process, as
+     * each has a part in which clock the process reads.
+     */
+    public function testTheIdOfTheClockHoldsTheBootIdAndTheTimeNamespace(): void
+    {
+        $bootId = '/proc/sys/kernel/random/boot_id';
+        $namespace = '/proc/self/ns/time';
+        if (!is_readable($bootId) || !is_link($namespace)) {
+            $this->markTestSkipped('This system gives no boot ID, or its kernel has no time namespaces.');
+        }
+
+        self::setClockId(null, false);
+        $this->assertSame(trim((string) file_get_contents($bootId)) . ' ' . readlink($namespace), HostClock::id());
+    }
+
     public function testTheEntryIsKeptForTwoLifetimesAndItsKeyIsOnePsr16Allows(): void
     {
         $cache = new ArrayCache();

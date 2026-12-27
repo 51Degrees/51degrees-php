@@ -48,7 +48,9 @@ final class HostClock
 
     /**
      * The ID, or null where the system gives none that this process may
-     * read. It is read once for each process.
+     * read. It is read once and then kept. PHP clears what is kept here at
+     * the end of each web request, so there it is read once for each request
+     * that needs it.
      */
     public static function id(): ?string
     {

@@ -173,11 +173,11 @@ than the cache lifetime is refreshed, the request waits on the refresh for the w
 budget. Where the refresh has not finished by then, or has failed, the
 directory last fetched answers while it is less than twice the cache
 lifetime old. An element holds at most 20 fetches for agents' keys
-unfinished, each with its connection open. The read of the registries is one
-more, and it is never dropped. A request that would start one more is answered in the
-same way where a directory fetched earlier may still answer, and otherwise
-reports Timeout. A fetch past its fetch timeout is dropped on the next
-lookup. A fetch cannot outlive the PHP request that started it.
+unfinished, each with its connection open. A request that would start one more
+is answered in the same way where a directory fetched earlier may still answer,
+and otherwise reports Timeout. A fetch past its fetch timeout is dropped on the
+next lookup. A fetch cannot outlive the PHP request that started it. The read of
+the registries is not one of those 20, and it is never dropped.
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,
@@ -225,9 +225,10 @@ read goes on with the next one. None is fetched twice. A request whose key
 directories used all of its wait budget leaves the read as it is.
 
 With `WaitBudget` 0 no request waits, so the time between two requests counts
-too, up to a twentieth of the fetch timeout for each. A registry or card that
-never answers then takes at least 20 requests before it counts as failed and
-its warning is logged.
+too, up to a twentieth of the fetch timeout for each. Only requests that look
+for a card not yet read carry the read on. A registry or card that never answers
+then takes about 20 of them before it counts as failed and its warning is
+logged.
 
 A registry of many cards that never answer takes long to read. Each of them
 uses its whole fetch timeout in waiting, spread over the requests, and no

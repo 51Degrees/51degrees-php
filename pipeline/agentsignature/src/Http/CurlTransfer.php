@@ -54,7 +54,7 @@ final class CurlTransfer implements HttpTransfer
 
     private bool $couldNotConnect = false;
 
-    private ?string $connectTo;
+    private bool $answered = false;
 
     /**
      * @param array<string, string> $headers
@@ -69,7 +69,6 @@ final class CurlTransfer implements HttpTransfer
     {
         $this->url = $url;
         $this->maxBytes = $maxBytes;
-        $this->connectTo = $connectTo;
         if ($failure !== null) {
             $this->response = HttpResponse::failed($url, $failure);
 
@@ -170,6 +169,9 @@ final class CurlTransfer implements HttpTransfer
         }
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
         do {
+            // curl_multi_exec can use up the sign that the address has
+            // answered, so this looks for it first.
+            $this->select(0);
             $running = 0;
             curl_multi_exec($this->multi, $running);
             $done = curl_multi_info_read($this->multi);
@@ -182,7 +184,7 @@ final class CurlTransfer implements HttpTransfer
             if ($left <= 0) {
                 return null;
             }
-            curl_multi_select($this->multi, min($left, 0.05));
+            $this->select(min($left, 0.05));
         } while (true);
     }
 
@@ -195,12 +197,41 @@ final class CurlTransfer implements HttpTransfer
     }
 
     /**
-     * The address and port it connects to, joined by '|', or null where curl
-     * resolves the host.
+     * Whether the address has taken the connection or refused it. curl's
+     * socket is ready then. Where curl connects within one call, it is not
+     * ready again until the server speaks, so what curl says of the
+     * connection counts too, which some versions of curl say only after TLS.
      */
-    public function connectTo(): ?string
+    public function hasAnswered(): bool
     {
-        return $this->connectTo;
+        return $this->answered || ($this->handle !== null && (
+            curl_getinfo($this->handle, CURLINFO_CONNECT_TIME) > 0 ||
+            curl_getinfo($this->handle, CURLINFO_PRIMARY_PORT) > 0
+        ));
+    }
+
+    /**
+     * Ends the request and closes its connection. curl holds this object for
+     * its callbacks, so dropping it is not enough.
+     */
+    public function close(): void
+    {
+        $this->release();
+    }
+
+    /**
+     * Waits until curl's socket is ready, for at most the time given, and
+     * keeps that it was. It is ready once the address has answered.
+     */
+    private function select(float $seconds): void
+    {
+        $ready = curl_multi_select($this->multi, $seconds);
+        if ($ready > 0) {
+            $this->answered = true;
+        } elseif ($ready < 0 && $seconds > 0) {
+            // A select that fails returns at once.
+            usleep(1000);
+        }
     }
 
     private function finish(int $result): void

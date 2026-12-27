@@ -30,13 +30,9 @@ namespace fiftyone\pipeline\agentsignature\Http;
  * each of them in turn within the fetch's time limit. Each address has an
  * equal share of the time left among the addresses still to try, and the
  * last has all that is left. An address that takes no connection in its
- * share is given up like one that refuses it. The share is for the
- * connection alone, so once an address has answered, TLS and the response
- * have the time left.
- *
- * A quarter of the way into a share, or when the request stops waiting if
- * that is sooner, a ConnectionCheck asks whether the address answers. No
- * check is made where the request has ended by then, or for the last address.
+ * share is given up like one that refuses it, and its request is closed
+ * before the next one starts. The share is for the connection alone, so once
+ * an address has answered, TLS and the response have the time left.
  */
 final class CheckedAddressTransfer implements HttpTransfer
 {
@@ -51,16 +47,11 @@ final class CheckedAddressTransfer implements HttpTransfer
 
     private CurlTransfer $transfer;
 
-    /** The time the address is asked whether it answers, from hrtime in nanoseconds. */
-    private int $checkAt = 0;
-
     /**
      * The time the share ends, from hrtime in nanoseconds, or null where the
      * address has the time left, being the last or having answered.
      */
     private ?int $shareEnd = null;
-
-    private ?ConnectionCheck $check = null;
 
     /**
      * @param array<string> $addresses the checked addresses, at least one,
@@ -80,19 +71,22 @@ final class CheckedAddressTransfer implements HttpTransfer
     {
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
         while (true) {
-            $next = $this->shareEnd === null || $this->check !== null ? $this->shareEnd : $this->checkAt;
-            $endsFirst = $next === null || $end <= $next;
+            $shareFirst = $this->shareEnd !== null && $this->shareEnd < $end;
             // Rounded up where the share ends first, so the wait never ends
             // just short of it.
-            $left = max(0, ($endsFirst ? $end : $next) - hrtime(true)) + ($endsFirst ? 0 : 999999);
+            $left = max(0, ($shareFirst ? $this->shareEnd : $end) - hrtime(true)) + ($shareFirst ? 999999 : 0);
             $response = $this->transfer->wait(intdiv($left, 1000000));
-            if ($response === null && !$this->isShareUsed()) {
-                if ($endsFirst) {
-                    return null;
+            if ($response === null) {
+                if ($this->transfer->hasAnswered()) {
+                    $this->shareEnd = null;
                 }
-                continue;
-            }
-            if ($response !== null && (!$this->transfer->couldNotConnect() || $this->addresses === [])) {
+                if ($this->shareEnd === null || hrtime(true) < $this->shareEnd) {
+                    if (!$shareFirst) {
+                        return null;
+                    }
+                    continue;
+                }
+            } elseif (!$this->transfer->couldNotConnect() || $this->addresses === []) {
                 return $response;
             }
             $remaining = intdiv($this->deadline - hrtime(true), 1000000);
@@ -104,6 +98,7 @@ final class CheckedAddressTransfer implements HttpTransfer
                 $this->shareEnd = null;
                 continue;
             }
+            $this->transfer->close();
             $this->transfer = $this->startNext($remaining);
         }
     }
@@ -116,38 +111,8 @@ final class CheckedAddressTransfer implements HttpTransfer
         $share = intdiv($timeoutMs * 1000000, count($this->addresses));
         $address = (string) array_shift($this->addresses);
         $now = hrtime(true);
-        $this->check = null;
-        $this->checkAt = $now + intdiv($share, 4);
         $this->shareEnd = $this->addresses === [] ? null : $now + $share;
 
         return ($this->start)($address, $timeoutMs);
-    }
-
-    /**
-     * Whether the address has used its share and not answered. It starts the
-     * check where there is none, and ends the share where the address has
-     * answered.
-     */
-    private function isShareUsed(): bool
-    {
-        if ($this->shareEnd === null) {
-            return false;
-        }
-        $now = hrtime(true);
-        if ($this->check === null) {
-            $this->check = new ConnectionCheck((string) $this->transfer->connectTo());
-            // A request that comes back late still gives the check its time.
-            $this->shareEnd = max($this->shareEnd, $now + $this->shareEnd - $this->checkAt);
-
-            return false;
-        }
-        if (!$this->check->isSilent()) {
-            $this->check = null;
-            $this->shareEnd = null;
-
-            return false;
-        }
-
-        return $now >= $this->shareEnd;
     }
 }

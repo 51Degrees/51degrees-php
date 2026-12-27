@@ -35,8 +35,8 @@ use PHPUnit\Framework\TestCase;
  * directory.example: a
  * response read, a connection refused, plain HTTP refused, an untrusted
  * certificate refused, a redirect not followed, the size cap with and
- * without a Content-Length, the time limit, and the addresses it connects
- * to. Most tests reach the server through a client whose lookup gives
+ * without a Content-Length, the time limit, the addresses it connects to,
+ * and the share of the time each one gets. Most tests reach the server through a client whose lookup gives
  * 8.8.8.8 for directory.example and which connects to 127.0.0.1 for it.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
@@ -375,8 +375,11 @@ class CurlTransferTests extends TestCase
 
         $this->assertSame(200, $response->status);
         $this->assertSame(['8.8.8.8', '8.8.4.4', '1.1.1.1'], array_keys($started));
+        // Each share is 1.5 s. Half of the limit is 2.25 s.
         $this->assertGreaterThan(1.4, $started['8.8.4.4'] - $started['8.8.8.8']);
+        $this->assertLessThan(2.1, $started['8.8.4.4'] - $started['8.8.8.8']);
         $this->assertGreaterThan(1.3, $started['1.1.1.1'] - $started['8.8.4.4']);
+        $this->assertLessThan(2.1, $started['1.1.1.1'] - $started['8.8.4.4']);
     }
 
     public function testWhereNoAddressAnswersTheFetchEndsAtItsTimeLimit(): void
@@ -396,7 +399,7 @@ class CurlTransferTests extends TestCase
         $this->assertSame($one->error, $response->error);
         $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
         $this->assertGreaterThan(1.9, $seconds);
-        $this->assertLessThan(3.5, $seconds);
+        $this->assertLessThan(2.8, $seconds);
     }
 
     public function testAnAddressThatIsRefusedTakesNoShare(): void
@@ -469,30 +472,126 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
     }
 
-    public function testOneAddressIsConnectedToOnce(): void
+    public function testAnAddressGetsOneConnection(): void
     {
-        $listener = stream_socket_server('tcp://127.0.0.1:0');
-        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
-        $transfer = self::clientFor(['1.1.1.1' => $plain], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1000);
+        foreach (['8.8.8.8', '1.1.1.1'] as $address) {
+            $listener = stream_socket_server('tcp://127.0.0.1:0');
+            $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+            $transfer = self::clientFor([$address => $plain], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1200);
 
-        $this->assertNull($transfer->wait(100));
-        $this->assertSame(0, self::wait($transfer)->status);
-        $this->assertSame(1, self::connectionsTo($listener));
+            $this->assertNull($transfer->wait(100));
+            $this->assertSame(0, self::wait($transfer)->status);
+            $this->assertSame([$address], array_keys($started));
+            $this->assertSame(1, self::connectionsTo($listener), $address);
+        }
     }
 
-    public function testAWaitThatEndsFirstAsksWhetherTheAddressAnswers(): void
+    public function testAnAddressThatTakesOnlyOneConnectionKeepsTheTimeLeft(): void
     {
-        $listener = stream_socket_server('tcp://127.0.0.1:0');
-        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
-        $transfer = self::clientFor(['8.8.8.8' => $plain], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 20000);
+        [$address, $listener, $held] = self::silentAddress();
+        // The last one held is still waiting. Without it, taking one from
+        // the queue leaves room there for exactly one more.
+        fclose(array_pop($held));
+        $taken = stream_socket_accept($listener, 5);
+        $this->assertNotFalse($taken);
 
-        // The wait ends well before a quarter of the 10 s share.
-        $this->assertNull($transfer->wait(100));
-        // curl's connection, and the one that asks.
-        $this->assertSame(2, self::connectionsTo($listener));
-        unset($transfer);
+        $response = self::wait(self::clientFor(['8.8.8.8' => $address], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500));
+
+        $this->assertSame(0, $response->status);
+        $this->assertSame(['8.8.8.8'], array_keys($started));
+    }
+
+    public function testAnAddressThatConnectedDuringAPauseKeepsTheTimeLeft(): void
+    {
+        // A pause before the first wait, within the share of 1.5 s and past it.
+        foreach ([300000, 1700000] as $pause) {
+            // It takes the connection and never answers TLS.
+            $listener = stream_socket_server('tcp://127.0.0.1:0');
+            $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+            $begun = hrtime(true);
+            $transfer = self::clientFor(['8.8.8.8' => $plain], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000);
+            usleep($pause);
+            $response = self::wait($transfer);
+            $seconds = (hrtime(true) - $begun) / 1e9;
+            fclose($listener);
+
+            $this->assertSame(0, $response->status);
+            $this->assertSame(['8.8.8.8'], array_keys($started), 'After a pause of ' . $pause . ' microseconds.');
+            $this->assertGreaterThan(2.9, $seconds);
+        }
+    }
+
+    public function testAnAddressGivenUpIsClosedBeforeTheNextOneStarts(): void
+    {
+        if (!is_dir('/proc/self/fd')) {
+            $this->markTestSkipped('This test counts the open sockets in /proc/self/fd, which only Linux has.');
+        }
+        $silent = self::silentAddress();
+        $local = ['8.8.8.8' => $silent[0], '8.8.4.4' => $silent[0], '9.9.9.9' => $silent[0], '1.1.1.1' => '127.0.0.1'];
+        $open = [];
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static fn (string $host): array => array_keys($local),
+            static function (string $address) use ($local, &$open): string {
+                $open[] = self::openSockets();
+
+                return $local[$address];
+            }
+        );
+        $collects = gc_enabled();
+        gc_disable();
+        try {
+            $before = self::openSockets();
+            $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 4000);
+            $response = self::wait($transfer);
+            unset($transfer);
+            $after = self::openSockets();
+        } finally {
+            if ($collects) {
+                gc_enable();
+            }
+        }
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame([$before, $before, $before, $before], $open);
+        $this->assertSame($before, $after);
+    }
+
+    public function testTheNextAddressIsTriedWithTheStreamFunctionsOff(): void
+    {
+        $silent = self::silentAddress();
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'disable_functions=stream_select,stream_socket_client', __DIR__ . '/scripts/silent-address-first.php',
+                self::$folder . '/ca.pem', (string) self::$port, $silent[0]],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        $output = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        $this->assertSame('', $errors);
+        $this->assertSame('[200,null,["8.8.8.8","1.1.1.1"]]', $output);
+    }
+
+    /**
+     * How many sockets this process has open.
+     */
+    private static function openSockets(): int
+    {
+        $count = 0;
+        foreach ((array) scandir('/proc/self/fd') as $name) {
+            $file = '/proc/self/fd/' . $name;
+            // The folder scandir read is closed by now, and its link gone.
+            if (is_link($file) && strpos((string) readlink($file), 'socket:') === 0) {
+                ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /**

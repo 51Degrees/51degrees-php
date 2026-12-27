@@ -336,8 +336,8 @@ class Evidence
      * The host and any port of a request target in absolute form, as sent
      * and without any user information, which ends at the last @. It is
      * empty where an http or https target names no host, which RFC 9110
-     * section 4.2.1 does not allow. It is null where a target of another
-     * scheme names none, and for any other target.
+     * section 4.2.1 does not allow. It is null where the host comes from the
+     * Host header.
      */
     private static function authorityOf(string $target): ?string
     {

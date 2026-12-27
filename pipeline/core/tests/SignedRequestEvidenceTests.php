@@ -328,20 +328,21 @@ class SignedRequestEvidenceTests extends TestCase
                     'HTTPS' => $scheme === 'https' ? 'on' : 'off',
                     'REQUEST_SCHEME' => $scheme,
                 ] + $referer);
+                $row = $scheme . ' and ' . $target . ($referer === [] ? '' : ' with the Referer ' . $referer['HTTP_REFERER']);
 
                 $evidence = $flowData->evidence->getAllIncludingUnaccepted();
-                $this->assertSame($expected, $evidence['header.host'] ?? null, $scheme . ' and ' . $target);
+                $this->assertSame($expected, $evidence['header.host'] ?? null, $row);
                 $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
                 $this->assertInstanceOf(HttpRequest::class, $request);
-                $this->assertSame($expected, $request->getHeaders()['host'] ?? null, $scheme . ' and ' . $target);
+                $this->assertSame($expected, $request->getHeaders()['host'] ?? null, $row);
             }
         }
     }
 
     /**
-     * A target of another scheme that names no host leaves the Host header.
+     * The host of each of these requests is the one in the Host header.
      */
-    public function testTheHostHeaderStaysWhereATargetOfAnotherSchemeNamesNone(): void
+    public function testTheHostHeaderGivesTheHost(): void
     {
         foreach (['file:///a', 'file://user@/a'] as $target) {
             $flowData = self::flowData([

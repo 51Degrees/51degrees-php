@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\cloudrequestengine;
 
 use fiftyone\pipeline\core\AggregateException;
 use fiftyone\pipeline\core\AspectPropertyValue;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
@@ -59,6 +60,21 @@ class DerivedCloudEngine extends CloudEngine
         'on a request that carries a sealed Human Confidence result, in ' .
         'the Evidence query.humanconfidence. Add a Cloud Request Engine ' .
         'before this engine to get the value from the cloud service.';
+
+    /**
+     * The sealed result and the page id sent back with it, so the Cloud
+     * Request Engine redeems the sealed result whatever keys the cloud
+     * service lists.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+     */
+    public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter([
+            SealedHumanConfidence::EVIDENCE,
+            SealedHumanConfidence::PAGE_EVIDENCE,
+        ]);
+    }
 
     /**
      * Takes the Properties from the Cloud Request Engine, as any cloud

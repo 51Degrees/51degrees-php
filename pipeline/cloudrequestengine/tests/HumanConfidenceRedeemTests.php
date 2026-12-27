@@ -33,6 +33,7 @@ use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidencePage;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
 use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\LicenseKey;
@@ -158,7 +159,8 @@ class HumanConfidenceRedeemTests extends TestCase
         array $settings = [],
         ?DataKeyedCache $cache = null,
         ?callable $evidenceKeys = null,
-        bool $suppress = true
+        bool $suppress = true,
+        ?DerivedCloudEngine $derived = null
     ): Pipeline {
         $this->calls = [];
         $this->logged = [];
@@ -216,7 +218,7 @@ class HumanConfidenceRedeemTests extends TestCase
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
             'suppressProcessExceptions' => $suppress,
-        ]))->addLogger($logger)->add($engine)->add(new DerivedCloudEngine())->build();
+        ]))->addLogger($logger)->add($engine)->add($derived ?? new DerivedCloudEngine())->build();
     }
 
     /**
@@ -1276,6 +1278,34 @@ PHP
     }
 
     /**
+     * The derived cloud engine accepts the sealed result and its page id,
+     * so the Cloud Request Engine redeems whatever the cloud service lists,
+     * and its own accepted keys, which make its cache key, hold neither.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+     */
+    public function testASealedResultTheCloudServiceDoesNotListIsRedeemed(): void
+    {
+        $pipeline = $this->pipeline(
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
+            [],
+            null,
+            static fn (): string => '["header.user-agent"]'
+        );
+        $page = $this->newPage();
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(self::SEALED, $this->calls[0]['humanconfidence']);
+        $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
+        $this->assertArrayNotHasKey('humanconfidencepage', $this->calls[0]);
+        $this->assertSame(['High', 'Active'], self::read($flowData));
+        $filter = $pipeline->getElement(Constants::DATA_KEY)->getEvidenceKeyFilter();
+        foreach (['query.humanconfidence', 'query.humanconfidencepage'] as $key) {
+            $this->assertFalse($filter->filterEvidenceKey($key), $key);
+        }
+    }
+
+    /**
      * Where no element in the Pipeline accepts query.humanconfidence, the
      * call carries neither the sealed result nor a transaction, the page's
      * transaction stays kept, and the sealed result reads Medium as not
@@ -1287,7 +1317,14 @@ PHP
             self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             [],
             null,
-            static fn (): string => '["header.user-agent"]'
+            static fn (): string => '["header.user-agent"]',
+            true,
+            new class () extends DerivedCloudEngine {
+                public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+                {
+                    return new BasicListEvidenceKeyFilter([]);
+                }
+            }
         );
         $page = $this->newPage();
         $flowData = $this->process($pipeline, [], $page->pageId());

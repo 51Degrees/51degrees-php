@@ -84,7 +84,8 @@ final class DirectoryEntry
     /**
      * The entry as plain values, for a shared cache, holding the documents
      * as they were fetched and no objects. It gives when it was fetched as
-     * the system time, as another process or host reads it.
+     * the system time, for another host, and by now() with the ID of the
+     * clock that reads, for another process on this one.
      *
      * @return array<string, mixed>
      */
@@ -93,6 +94,8 @@ final class DirectoryEntry
         return [
             'success' => $this->success,
             'fetchedAt' => microtime(true) - $this->age(),
+            'elapsedAt' => $this->fetchedAt,
+            'clockId' => HostClock::id(),
             'reason' => $this->failureReason,
             'maxAge' => $this->maxAge,
             'directory' => $this->directoryJson,
@@ -103,8 +106,8 @@ final class DirectoryEntry
 
     /**
      * The entry toArray gave, read again, or null where the values cannot
-     * be read as one. Its age is worked out here once, and is never below
-     * zero. It then grows with now().
+     * be read as one. Its age is worked out here once, and then grows with
+     * now().
      *
      * @param mixed $values
      */
@@ -114,7 +117,7 @@ final class DirectoryEntry
             (!is_int($values['fetchedAt'] ?? null) && !is_float($values['fetchedAt'] ?? null))) {
             return null;
         }
-        $fetchedAt = self::now() - max(0.0, microtime(true) - (float) $values['fetchedAt']);
+        $fetchedAt = self::now() - self::ageOf($values);
         if (!$values['success']) {
             return self::failed($fetchedAt, is_string($values['reason'] ?? null) ? $values['reason'] : 'the fetch failed');
         }
@@ -135,5 +138,23 @@ final class DirectoryEntry
         $entry->directoryJson = $json;
 
         return $entry;
+    }
+
+    /**
+     * How long ago the values toArray gave were fetched, in seconds, and
+     * never below zero. It is measured by now() where the values were made
+     * on the clock this process reads, and otherwise by the system time.
+     *
+     * @param array<mixed> $values
+     */
+    private static function ageOf(array $values): float
+    {
+        $elapsedAt = $values['elapsedAt'] ?? null;
+        $clockId = $values['clockId'] ?? null;
+        $age = (is_int($elapsedAt) || is_float($elapsedAt)) && is_string($clockId) && $clockId === HostClock::id()
+            ? self::now() - $elapsedAt
+            : microtime(true) - $values['fetchedAt'];
+
+        return max(0.0, (float) $age);
     }
 }

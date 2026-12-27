@@ -28,7 +28,9 @@ namespace fiftyone\pipeline\agentsignature\tests;
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\DirectoryEntry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\HostClock;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
 use fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
@@ -411,7 +413,7 @@ class SharedCacheTests extends TestCase
         $cache = new ArrayCache();
         self::processed($this->element(Harness::answering(), $cache));
         $key = (string) array_key_first($cache->values);
-        $cache->values[$key] = ['fetchedAt' => ElapsedTime::systemTime() + 60 * 60] + $cache->values[$key];
+        $cache->values[$key] = ['fetchedAt' => ElapsedTime::systemTime() + 60 * 60, 'clockId' => 'another'] + $cache->values[$key];
         $element = $this->element(Harness::answering(), $cache);
 
         $counts = [$this->fetchesAfterARequest($element)];
@@ -422,6 +424,133 @@ class SharedCacheTests extends TestCase
         $counts[] = $this->fetchesAfterARequest($element);
 
         $this->assertSame([0, 0, 1], $counts);
+    }
+
+    /**
+     * Which clock gives the age of a shared directory. The values are what
+     * the entry holds in place of what was written, null for none, the ID
+     * this process has, and whether the entry is on its clock.
+     *
+     * @return array<string, array{0: array<string, mixed>, 1: ?string, 2: bool}>
+     */
+    public static function sharedEntries(): array
+    {
+        return [
+            'the same ID' => [['clockId' => 'one'], 'one', true],
+            'another ID' => [['clockId' => 'another'], 'one', false],
+            'no ID in this process' => [['clockId' => 'one'], null, false],
+            'no ID in the entry' => [['clockId' => null], 'one', false],
+            'no ID in either' => [['clockId' => null], null, false],
+            'an entry with the system time alone' => [['clockId' => null, 'elapsedAt' => null], 'one', false],
+            'an ID with no time' => [['clockId' => 'one', 'elapsedAt' => null], 'one', false],
+        ];
+    }
+
+    /**
+     * An element that reads a directory another process kept measures its
+     * age on the clock they share, whatever the system time is set to, and
+     * otherwise by the system time. The age is never below zero.
+     *
+     * @dataProvider sharedEntries
+     *
+     * @param array<string, mixed> $held
+     */
+    #[DataProvider('sharedEntries')]
+    public function testTheAgeOfASharedDirectoryIsMeasuredOnTheClockTheProcessesShare(array $held, ?string $id, bool $shared): void
+    {
+        $day = 24 * 60 * 60;
+        $fetches = function (float $elapsed, float $set) use ($held, $id): int {
+            self::setClockId($id);
+            $cache = new ArrayCache();
+            self::processed($this->element(Harness::answering(), $cache), (int) $this->now);
+            $key = (string) array_key_first($cache->values);
+            $cache->values[$key] = array_filter(
+                $held + $cache->values[$key],
+                static fn ($value): bool => $value !== null
+            );
+            $this->pass($elapsed);
+            $this->setSystemTime($set);
+
+            return $this->fetchesAfterARequest($this->element(Harness::answering(), $cache));
+        };
+
+        try {
+            $this->assertSame(0, $fetches($day - 10, 0), 'within its lifetime');
+            $this->assertSame(1, $fetches($day + 10, 0), 'past its lifetime');
+            $this->assertSame($shared ? 0 : 1, $fetches(60, 3 * $day), 'set forward');
+            $this->assertSame($shared ? 1 : 0, $fetches($day + 10, -60 * 60), 'set back');
+            $this->assertSame(0, $fetches(60, -60 * 60), 'dated in the future');
+        } finally {
+            self::setClockId(null, false);
+        }
+    }
+
+    /**
+     * An entry whose time on the shared clock is still to come has an age of
+     * zero.
+     */
+    public function testATimeStillToComeOnTheSharedClockGivesAnAgeOfZero(): void
+    {
+        self::setClockId('one');
+        try {
+            $values = DirectoryEntry::failed(DirectoryEntry::now() + 60 * 60, 'reason')->toArray();
+            $entry = DirectoryEntry::fromArray($values);
+
+            $this->assertNotNull($entry);
+            $this->assertEqualsWithDelta(0, $entry->age(), 5);
+        } finally {
+            self::setClockId(null, false);
+        }
+    }
+
+    /**
+     * What a PHP process of its own says the ID is, with the options given,
+     * and all it writes besides.
+     *
+     * @return array<string, array{0: array<string>, 1: bool}>
+     */
+    public static function phpOptions(): array
+    {
+        return [
+            'none' => [[], true],
+            'open_basedir' => [['-d', 'open_basedir=' . dirname(__DIR__)], false],
+            'file_get_contents off' => [['-d', 'disable_functions=file_get_contents'], false],
+            'readlink off' => [['-d', 'disable_functions=readlink'], false],
+        ];
+    }
+
+    /**
+     * Reading the ID writes nothing, and gives null where this process may
+     * not read it. Another process on this host reads the same one.
+     *
+     * @dataProvider phpOptions
+     *
+     * @param array<string> $options
+     */
+    #[DataProvider('phpOptions')]
+    public function testReadingTheIdOfTheClockWritesNoWarning(array $options, bool $readable): void
+    {
+        if (!function_exists('proc_open')) {
+            $this->markTestSkipped('This PHP cannot start a process, as disable_functions turns proc_open off.');
+        }
+        $code = 'require ' . var_export(dirname(__DIR__) . '/src/Keys/HostClock.php', true) . ';'
+            . 'set_error_handler(static function (int $level, string $message): bool { echo $message; return true; });'
+            . 'echo json_encode([\\' . HostClock::class . '::id(), \\' . HostClock::class . '::id()]);';
+        $process = proc_open(
+            array_merge([PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_reporting=-1'], $options, ['-r', $code]),
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($process);
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        self::setClockId(null, false);
+        $id = $readable ? HostClock::id() : null;
+        $this->assertSame(json_encode([$id, $id]), $output);
+        if ($readable && is_readable('/proc/sys/kernel/random/boot_id')) {
+            $this->assertNotNull($id);
+        }
     }
 
     public function testTheEntryIsKeptForTwoLifetimesAndItsKeyIsOnePsr16Allows(): void
@@ -484,6 +613,20 @@ class SharedCacheTests extends TestCase
         $this->expectException(\InvalidArgumentException::class);
 
         new AgentSignatureElement(['Cache' => new \stdClass()]);
+    }
+
+    /**
+     * Has HostClock give the ID, or read its own again where $read is false.
+     */
+    private static function setClockId(?string $id, bool $read = true): void
+    {
+        foreach (['id' => $id, 'read' => $read] as $name => $value) {
+            $property = new \ReflectionProperty(HostClock::class, $name);
+            if (PHP_VERSION_ID < 80100) {
+                $property->setAccessible(true);
+            }
+            $property->setValue(null, $value);
+        }
     }
 
     /**

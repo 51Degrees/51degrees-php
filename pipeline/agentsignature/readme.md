@@ -125,9 +125,9 @@ limit of its own rather than sharing a store the application needs. Each
 directory entry is written with a time to live of twice the cache lifetime,
 as keys already held answer for one more lifetime while refreshes fail, and
 each warning entry with a time to live of 60 minutes. On Linux, processes on
-one host measure how old an entry is on a clock that setting the system time
-does not move. Elsewhere, and between hosts, its age comes from the system
-time, so keep the clocks of hosts that share a cache in step. A cache that
+one host measure how old a directory entry is on a clock that setting the
+system time does not move. Elsewhere, and between hosts, its age comes from the
+system time, so keep the clocks of hosts that share a cache in step. A cache that
 fails to read or write is left out, and the element's own cache answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
@@ -226,9 +226,9 @@ Each registry and each card is a fetch of its own, with a fetch timeout of its
 own. Only the time that requests have waited on it counts, added up over those
 requests. One that uses up its fetch timeout, answers with an error, or loses
 its connection between two requests counts as failed, with its warning, and the
-read goes on with the next one. None is fetched twice, and a card that is listed
-twice counts once. A request whose key directories used all of its wait budget
-leaves the read as it is.
+read goes on with the next one. No card is fetched twice, and a card that is
+listed twice counts once. A request whose key directories used all of its wait
+budget leaves the read as it is.
 
 With `WaitBudget` 0 no request waits, so the time between two requests counts
 too, up to a twentieth of the fetch timeout for each. Only requests that look

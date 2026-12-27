@@ -141,32 +141,41 @@ class ElementTests extends TestCase
     /**
      * A signature over the authority or the target URI is checked against
      * the authority of a request target in absolute form, and not against
-     * the Host header.
+     * the Host header. An empty port is left out of both, and the host
+     * Evidence keeps it.
      *
      * @see https://www.rfc-editor.org/rfc/rfc9421#section-2.2.3
      */
     public function testAnAbsoluteTargetIsCheckedAgainstItsAuthority(): void
     {
         $pipeline = Harness::pipeline([Harness::element(Harness::answering())]);
-        $results = [];
-        foreach (['target.example:8080', 'other.example'] as $host) {
-            foreach (['"@authority"' => $host, '"@target-uri"' => 'http://' . $host . '/a?b=1'] as $component => $value) {
-                $server = [
-                    'REQUEST_METHOD' => 'GET',
-                    'REQUEST_URI' => 'http://target.example:8080/a?b=1',
-                    'HTTP_HOST' => 'other.example',
-                ];
-                foreach (Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]) as $name => $header) {
-                    $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $header;
-                }
-                $flowData = $pipeline->createFlowData();
-                $flowData->evidence->setFromWebRequest($server, [], []);
-                $flowData->process();
-                $results[] = Harness::reason($flowData);
-            }
-        }
+        foreach ([
+            'target.example:8080' => 'target.example:8080',
+            'target.example:' => 'target.example',
+            '[::1]:' => '[::1]',
+        ] as $sent => $authority) {
+            $results = [];
+            foreach ([$authority, 'other.example'] as $host) {
+                foreach (['"@authority"' => $host, '"@target-uri"' => 'http://' . $host . '/a?b=1'] as $component => $value) {
+                    $server = [
+                        'REQUEST_METHOD' => 'GET',
+                        'REQUEST_URI' => 'http://' . $sent . '/a?b=1',
+                        'HTTP_HOST' => 'other.example',
+                    ];
+                    foreach (Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]) as $name => $header) {
+                        $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $header;
+                    }
+                    $flowData = $pipeline->createFlowData();
+                    $flowData->evidence->setFromWebRequest($server, [], []);
+                    $flowData->process();
+                    $results[] = Harness::reason($flowData);
 
-        $this->assertSame(['Verified', 'Verified', 'SignatureMismatch', 'SignatureMismatch'], $results);
+                    $this->assertSame($sent, $flowData->evidence->get('header.host'));
+                }
+            }
+
+            $this->assertSame(['Verified', 'Verified', 'SignatureMismatch', 'SignatureMismatch'], $results, $sent);
+        }
     }
 
     /**
@@ -236,7 +245,7 @@ class ElementTests extends TestCase
 
     /**
      * An empty port after the host is left out of the authority and the
-     * target URI, as the default one is. The host Evidence keeps it.
+     * target URI, as the default one is.
      */
     public function testAnEmptyPortIsLeftOutOfTheAuthorityAndTheTargetUri(): void
     {
@@ -249,7 +258,6 @@ class ElementTests extends TestCase
                     $flowData = Harness::process($pipeline, $headers, ['header.protocol' => $scheme, 'server.request-path' => '/p', 'server.request-query' => ''], $host);
 
                     $this->assertSame(['Verified', 'Verified'], [Harness::status($flowData), Harness::reason($flowData)], $component . ' from "' . $host . '" over ' . $scheme);
-                    $this->assertSame($host, $flowData->evidence->get('header.host'));
                 }
             }
         }

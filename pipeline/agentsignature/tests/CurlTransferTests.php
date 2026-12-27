@@ -426,6 +426,55 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8' => 0.0, '8.8.4.4' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
+    public function testAtMostEightCheckedAddressesAreTried(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $closed = str_replace(':', '|', (string) stream_socket_get_name($socket, false));
+        fclose($socket);
+        $refusing = [];
+        for ($last = 1; $last <= 8; $last++) {
+            $refusing['8.8.8.' . $last] = [$closed];
+        }
+        $url = 'https://directory.example:' . self::$port . '/ok';
+
+        // The ninth would answer.
+        $response = self::finish(self::clientFor($refusing, $started)->start($url, [], 1000, 60000));
+        $this->assertSame(0, $response->status);
+        $this->assertSame(array_keys($refusing), array_keys($started));
+
+        // One that may not be fetched isn't counted.
+        array_pop($refusing);
+        $response = self::finish(self::clientFor(['10.0.0.1' => [$closed]] + $refusing, $started)->start($url, [], 1000, 60000));
+        $this->assertSame(200, $response->status);
+        $this->assertSame([...array_keys($refusing), '1.1.1.1'], array_keys($started));
+    }
+
+    public function testARequestDroppedWhileItRunsClosesItsConnection(): void
+    {
+        if (!is_dir('/proc/self/fd')) {
+            $this->markTestSkipped('This test counts the open sockets in /proc/self/fd, which only Linux has.');
+        }
+        $silent = self::silentAddress();
+        $collects = gc_enabled();
+        gc_disable();
+        try {
+            $before = self::openSockets();
+            $transfer = self::clientFor(['8.8.8.8' => $silent], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
+            $this->assertNull($transfer->wait(100));
+            $during = self::openSockets();
+            unset($transfer);
+            $after = self::openSockets();
+        } finally {
+            if ($collects) {
+                gc_enable();
+            }
+        }
+
+        $this->assertGreaterThan($before, $during);
+        $this->assertSame($before, $after);
+    }
+
     public function testAnAddressThatHasConnectedKeepsTheTimeLeftForTls(): void
     {
         // A plain listener takes the connection and never answers TLS.

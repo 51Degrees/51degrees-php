@@ -37,7 +37,7 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
         /**
          * How many times in a row a wait finds nothing before the time moves
          * on anyway, as a curl that connects within its first call can have
-         * nothing to report. It is about 10 seconds.
+         * nothing to report. It is about 5 seconds.
          */
         private const EMPTY_WAITS = 200;
 

@@ -67,6 +67,14 @@ final class CheckedAddressTransfer implements HttpTransfer
         $this->transfer = $this->startNext($timeoutMs);
     }
 
+    /**
+     * Closes the connection of a request dropped while it runs.
+     */
+    public function __destruct()
+    {
+        $this->transfer->close();
+    }
+
     public function wait(int $milliseconds): ?HttpResponse
     {
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;

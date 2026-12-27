@@ -310,6 +310,32 @@ class SignedRequestEvidenceTests extends TestCase
     }
 
     /**
+     * Only the request target decides whether the request has a host. The
+     * scheme that the server or a proxy in front gives has no part in it.
+     */
+    public function testTheSchemeOfTheServerOrAProxyDecidesNoHost(): void
+    {
+        foreach (['/a?b' => 'other.example', '//a' => 'other.example', 'http:/a' => null] as $target => $expected) {
+            foreach (['http', 'https'] as $scheme) {
+                $flowData = self::flowData([
+                    'REQUEST_METHOD' => 'GET',
+                    'REQUEST_URI' => $target,
+                    'HTTP_HOST' => 'other.example',
+                    'HTTP_X_FORWARDED_PROTO' => $scheme,
+                    'HTTPS' => $scheme === 'https' ? 'on' : 'off',
+                    'REQUEST_SCHEME' => $scheme,
+                ]);
+
+                $evidence = $flowData->evidence->getAllIncludingUnaccepted();
+                $this->assertSame($expected, $evidence['header.host'] ?? null, $scheme . ' and ' . $target);
+                $request = $flowData->evidence->get(Evidence::HTTP_REQUEST_KEY);
+                $this->assertInstanceOf(HttpRequest::class, $request);
+                $this->assertSame($expected, $request->getHeaders()['host'] ?? null, $scheme . ' and ' . $target);
+            }
+        }
+    }
+
+    /**
      * A target of another scheme that names no host leaves the Host header.
      */
     public function testTheHostHeaderStaysWhereATargetOfAnotherSchemeNamesNone(): void

@@ -87,7 +87,8 @@ final class DirectoryFetcher
     private array $cardsRead = [];
 
     /**
-     * @param callable(): float $clock the time in seconds
+     * @param callable(): float $clock the time in seconds, for the places in
+     *   the shared cache
      * @param callable(string, string): void $log logs a message at a level
      * @param string $warned the start of the key of each place in the shared
      *   cache, as each fetcher has places of its own
@@ -117,7 +118,7 @@ final class DirectoryFetcher
                 return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
             }
             if ($card->jwks !== null) {
-                return DirectoryEntry::succeeded($card->jwks, $card, ($this->clock)(), null);
+                return DirectoryEntry::succeeded($card->jwks, $card, DirectoryEntry::now(), null);
             }
             if ($card->jwksUri === null || $card->jwksUri === '') {
                 return $this->failed($url, $type, 'the agent card names no keys');
@@ -143,7 +144,7 @@ final class DirectoryFetcher
         }
         $this->reportMillisecondTimes($url, $directory);
 
-        return DirectoryEntry::succeeded($directory, null, ($this->clock)(), null);
+        return DirectoryEntry::succeeded($directory, null, DirectoryEntry::now(), null);
     }
 
     /**
@@ -333,7 +334,7 @@ final class DirectoryFetcher
             return $this->failed($url, $type, $signatureFailure);
         }
 
-        $entry = DirectoryEntry::succeeded($directory, $card, ($this->clock)(), $response->maxAge());
+        $entry = DirectoryEntry::succeeded($directory, $card, DirectoryEntry::now(), $response->maxAge());
         $entry->directoryJson = $body;
 
         return $entry;
@@ -497,7 +498,7 @@ final class DirectoryFetcher
     {
         $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $type, $reason, $tried);
 
-        return DirectoryEntry::failed(($this->clock)(), $reason);
+        return DirectoryEntry::failed(DirectoryEntry::now(), $reason);
     }
 
     /**

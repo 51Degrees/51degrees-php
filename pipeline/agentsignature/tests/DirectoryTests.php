@@ -263,7 +263,7 @@ class DirectoryTests extends TestCase
         $first = Harness::process($pipeline, Harness::signed());
         $client->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
         $client->needsMs = 50;
-        $this->now += 1.5;
+        $this->pass(1.5);
         $second = Harness::process($pipeline, Harness::signed());
 
         $this->assertSame('Verified', Harness::status($first));
@@ -307,9 +307,9 @@ class DirectoryTests extends TestCase
         for ($i = 0; $i < $limit; ++$i) {
             Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
         }
-        $this->now += 1.5;
+        $this->pass(1.5);
         $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
-        $this->now += 1.0;
+        $this->pass(1.0);
         $gone = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
 
         $this->assertSame('Verified', Harness::status($first));
@@ -330,7 +330,7 @@ class DirectoryTests extends TestCase
         for ($i = 0; $i < $limit; ++$i) {
             Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
         }
-        $this->now += 1.5;
+        $this->pass(1.5);
         $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
 
         $this->assertSame('DirectoryUnavailable', Harness::reason($first));
@@ -352,13 +352,13 @@ class DirectoryTests extends TestCase
 
         $first = Harness::process($pipeline, Harness::signed());
         $client->addStatus(RequestSigner::DIRECTORY_URL, 503);
-        $this->now += 10.5;
+        $this->pass(10.5);
         $refreshed = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
         $client->held = true;
         for ($i = 0; $i < $limit; ++$i) {
             Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://agent' . $i . '.example']));
         }
-        $this->now += 1.5;
+        $this->pass(1.5);
         $held = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
 
         $this->assertSame('Verified', Harness::status($first));
@@ -375,9 +375,9 @@ class DirectoryTests extends TestCase
 
         $first = Harness::process($pipeline, Harness::signed());
         $client->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directory());
-        $this->now += 60;
+        $this->pass(60);
         $within = Harness::process($pipeline, Harness::signed());
-        $this->now += 300;
+        $this->pass(300);
         $after = Harness::process($pipeline, Harness::signed());
 
         $this->assertSame('DirectoryUnavailable', Harness::reason($first));
@@ -394,13 +394,128 @@ class DirectoryTests extends TestCase
 
         Harness::process($pipeline, Harness::signed());
         $client->addStatus(RequestSigner::DIRECTORY_URL, 500);
-        $this->now += 1.5;
+        $this->pass(1.5);
         $stale = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
-        $this->now += 1.0;
+        $this->pass(1.0);
         $gone = Harness::process($pipeline, Harness::signed(['created' => (string) (int) $this->now]));
 
         $this->assertSame('Verified', Harness::status($stale));
         $this->assertSame('DirectoryUnavailable', Harness::reason($gone));
+    }
+
+    /**
+     * How long an address is not tried again for is measured on a clock that
+     * setting the system time does not move. That holds for a directory and a
+     * card that cannot be read, a card whose keys are at an address the
+     * element refuses, and a card that names no keys.
+     */
+    public function testSettingTheSystemTimeDoesNotChangeHowLongAFailureIsKept(): void
+    {
+        $refused = 'https://refused.example/card';
+        $noKeys = 'https://keyless.example/card';
+        $documents = [
+            [RequestSigner::AGENT_ORIGIN, ''],
+            ['https://absent.example/card', ';type=cimd'],
+            [$refused, ';type=cimd'],
+            [$noKeys, ';type=cimd'],
+        ];
+        foreach ($documents as [$agent, $type]) {
+            foreach ([-60 * 60, 60 * 60] as $forward) {
+                $client = (new FakeHttpClient())
+                    ->addDirectory($refused, self::card($refused, ['jwks_uri' => 'https://127.0.0.1/keys']), 'application/json')
+                    ->addDirectory($noKeys, self::card($noKeys, []), 'application/json');
+                $answer = $this->answers($this->element($client), $agent, $type);
+
+                $answers = [$answer()];
+                $this->setSystemTime($forward);
+                $answers[] = $answer();
+                $this->pass(5 * 60 - 10);
+                $answers[] = $answer();
+                $this->pass(10);
+                $answers[] = $answer();
+
+                $this->assertSame(
+                    ['Unverified 1', 'Unverified 1', 'Unverified 1', 'Unverified 2'],
+                    $answers,
+                    $agent . ' ' . $forward
+                );
+            }
+        }
+    }
+
+    /**
+     * How long keys are kept is measured on a clock that setting the system
+     * time does not move, for a directory, a card that points to one, and a
+     * card with keys of its own. They are used for their lifetime with no
+     * other fetch, and while refreshes fail for one lifetime more.
+     */
+    public function testSettingTheSystemTimeDoesNotChangeHowLongKeysAreKept(): void
+    {
+        $day = 24 * 60 * 60;
+        $card = 'https://agent.example/card';
+        $own = 'https://own.example/card';
+        $documents = [
+            [RequestSigner::AGENT_ORIGIN, '', RequestSigner::DIRECTORY_URL],
+            [$card, ';type=cimd', $card],
+            [$own, ';type=cimd', $own],
+        ];
+        foreach ($documents as [$agent, $type, $url]) {
+            foreach ([3 * $day, -60 * 60] as $forward) {
+                $client = Harness::answering()
+                    ->addDirectory($card, self::card($card, ['jwks_uri' => RequestSigner::DIRECTORY_URL]), 'application/json')
+                    ->addDirectory($own, self::card($own, ['jwks' => json_decode(RequestSigner::directory())]), 'application/json');
+                $answer = $this->answers($this->element($client), $agent, $type);
+
+                $answers = [$answer()];
+                $client->addStatus($url, 503);
+                $this->setSystemTime($forward);
+                $answers[] = $answer();
+                $this->pass($day - 10);
+                $answers[] = $answer();
+                $this->pass($day);
+                $answers[] = $answer();
+                $this->pass(5 * 60);
+                $answers[] = $answer();
+
+                $this->assertSame(
+                    ['Verified 1', 'Verified 1', 'Verified 1', 'Verified 2', 'Unverified 3'],
+                    $answers,
+                    $agent . ' ' . $forward
+                );
+            }
+        }
+    }
+
+    /**
+     * Gives the status of a request signed at the system time, and how many
+     * fetches the element has made in all, each time it is called.
+     *
+     * @return \Closure(): string
+     */
+    private function answers(AgentSignatureElement $element, string $agent, string $type): \Closure
+    {
+        $pipeline = self::pipeline($element);
+
+        return function () use ($element, $pipeline, $agent, $type): string {
+            $flowData = Harness::process($pipeline, Harness::signed([
+                'signatureAgent' => $agent,
+                'agentParameters' => $type,
+                'created' => (string) (int) $this->now,
+                'expires' => (string) (int) ($this->now + 60),
+            ]));
+
+            return Harness::status($flowData) . ' ' . $element->fetchCount();
+        };
+    }
+
+    /**
+     * An agent card at the address, with the members given.
+     *
+     * @param array<string, mixed> $members
+     */
+    private static function card(string $url, array $members): string
+    {
+        return (string) json_encode(['client_id' => $url, 'client_name' => 'Agent'] + $members);
     }
 
     public function testMaxAgeShortensTheLifetime(): void
@@ -415,10 +530,10 @@ class DirectoryTests extends TestCase
         $pipeline = self::pipeline($element);
 
         Harness::process($pipeline, Harness::signed());
-        $this->now += 5;
+        $this->pass(5);
         Harness::process($pipeline, Harness::signed());
         $this->assertSame(1, $element->fetchCount());
-        $this->now += 10;
+        $this->pass(10);
         Harness::process($pipeline, Harness::signed());
         $this->assertSame(2, $element->fetchCount());
     }
@@ -1227,10 +1342,19 @@ class DirectoryTests extends TestCase
     /**
      * Moves both the system clock and the time hrtime gives.
      */
-    private function pass(int $seconds): void
+    private function pass(float $seconds): void
     {
         $this->now += $seconds;
         ElapsedTime::advance($seconds);
+    }
+
+    /**
+     * Sets the system time forward, or back where the seconds are negative.
+     */
+    private function setSystemTime(float $seconds): void
+    {
+        $this->now += $seconds;
+        ElapsedTime::setSystemTime($seconds);
     }
 
     /**

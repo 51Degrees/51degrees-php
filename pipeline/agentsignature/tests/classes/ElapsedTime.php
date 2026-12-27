@@ -26,21 +26,19 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests\classes {
     /**
      * The time hrtime gives the element and its fetcher, which a test moves
-     * forward, or stops so that only the test moves it. This file declares an hrtime in their namespaces, which PHP
-     * calls in place of its own, so a test that moves the time loads this
-     * file before any test runs.
+     * forward or stops, and the system time the entries of a shared cache
+     * are dated by, which a test can also set. This file declares an hrtime
+     * and a microtime in their namespaces, which PHP calls in place of its
+     * own, so a test that moves the time loads this file before any test runs.
      */
     final class ElapsedTime
     {
         private static int $added = 0;
 
+        private static float $set = 0.0;
+
         /** The time the clock stopped at, or null while it runs */
         private static ?int $stopped = null;
-
-        public static function advance(int $seconds): void
-        {
-            self::advanceMs($seconds * 1000);
-        }
 
         public static function advanceMs(int $milliseconds): void
         {
@@ -63,6 +61,28 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
         public static function isStopped(): bool
         {
             return self::$stopped !== null;
+        }
+
+        /**
+         * Lets time pass, which moves both.
+         */
+        public static function advance(float $seconds): void
+        {
+            self::$added += (int) round($seconds * 1000000000);
+        }
+
+        /**
+         * Sets the system time forward, or back where the seconds are
+         * negative.
+         */
+        public static function setSystemTime(float $seconds): void
+        {
+            self::$set += $seconds;
+        }
+
+        public static function systemTime(): float
+        {
+            return \microtime(true) + self::$added / 1e9 + self::$set;
         }
 
         /**
@@ -98,5 +118,13 @@ namespace fiftyone\pipeline\agentsignature\Keys {
     function hrtime(bool $asNumber = false)
     {
         return ElapsedTime::hrtime($asNumber);
+    }
+
+    /**
+     * @return float|string
+     */
+    function microtime(bool $asFloat = false)
+    {
+        return $asFloat ? ElapsedTime::systemTime() : \microtime();
     }
 }

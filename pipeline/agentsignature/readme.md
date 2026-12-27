@@ -82,8 +82,8 @@ letter case, as a Pipeline configuration file gives them under
 | CacheSize | 1000 | The number of key directories held. |
 | CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
 | NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
-| WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. |
-| FetchTimeout | 5000 | The time limit on each fetch. For an agent's keys it counts from when the fetch started, and a fetch left unfinished past it is started again. For a registry or one of its cards it counts only the time requests wait on it. |
+| WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. A site with few requests can set it high enough to read a registry or an agent card in one request, as a server may close a connection that is left open between two. |
+| FetchTimeout | 5000 | The time limit on each fetch. For an agent's keys it counts from when the fetch started, and a fetch left unfinished past it is started again. For a registry or one of its cards it counts only the time requests wait on it, or with `WaitBudget` 0 the time between requests as described below. |
 | ClockSkew | 60000 | The tolerance on `created` and `expires`. |
 | MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
 | Registry | none | The address of a registry of agent cards, or a list of them. |
@@ -172,8 +172,9 @@ failure. The registries are read as described below. Where a directory older
 than the cache lifetime is refreshed, the request waits on the refresh for the wait
 budget. Where the refresh has not finished by then, or has failed, the
 directory last fetched answers while it is less than twice the cache
-lifetime old. An element holds at most 20 fetches unfinished, each with its
-connection open. A request that would start one more is answered in the
+lifetime old. An element holds at most 20 fetches for agents' keys
+unfinished, each with its connection open. The read of the registries is one
+more, and it is never dropped. A request that would start one more is answered in the
 same way where a directory fetched earlier may still answer, and otherwise
 reports Timeout. A fetch past its fetch timeout is dropped on the next
 lookup. A fetch cannot outlive the PHP request that started it.
@@ -222,6 +223,15 @@ requests. One that uses up its fetch timeout, answers with an error, or loses
 its connection between two requests counts as failed, with its warning, and the
 read goes on with the next one. None is fetched twice. A request whose key
 directories used all of its wait budget leaves the read as it is.
+
+With `WaitBudget` 0 no request waits, so the time between two requests counts
+too, up to a twentieth of the fetch timeout for each. A registry or card that
+never answers then takes at least 20 requests before it counts as failed and
+its warning is logged.
+
+A registry of many cards that never answer takes long to read. Each of them
+uses its whole fetch timeout in waiting, spread over the requests, and no
+request waits longer than its wait budget.
 
 ## Human Confidence on a data file without IsCrawler
 

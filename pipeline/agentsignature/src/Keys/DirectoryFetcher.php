@@ -195,7 +195,8 @@ final class DirectoryFetcher
      * address of their keys. Of cards that name the same keys, the first one
      * read stands, so an agent has the same card while the read goes on and
      * after it. The read of a registry ends with one warning that gives how
-     * many of its cards could not be read, if any.
+     * many of its cards could not be read, if any. An address that is listed
+     * again, there or in a later registry, is fetched once and counts once.
      *
      * @param array<string> $registries
      * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
@@ -205,6 +206,7 @@ final class DirectoryFetcher
         $this->cardsRead = [];
         $this->cardsOf = null;
         $this->registriesLeft = $registries;
+        $tried = [];
         foreach ($registries as $registry) {
             $response = yield new FetchRequest($registry, 'text/plain');
             $failure = self::responseFailure($response, $registry, 'the registry', false);
@@ -214,7 +216,8 @@ final class DirectoryFetcher
                 ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure));
                 continue;
             }
-            $listed = self::parseRegistry((string) $response->body);
+            $listed = array_keys(array_diff_key(array_fill_keys(self::parseRegistry((string) $response->body), true), $tried));
+            $tried += array_fill_keys($listed, true);
             $notRead = count($listed);
             $this->cardsOf = [$registry, count($listed), $notRead];
             foreach ($listed as $cardUrl) {

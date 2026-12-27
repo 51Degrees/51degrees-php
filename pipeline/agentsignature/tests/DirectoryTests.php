@@ -1515,6 +1515,33 @@ class DirectoryTests extends TestCase
         $this->assertSame([], $logger->messages['warning'] ?? []);
     }
 
+    /**
+     * A card that is listed again, in the same registry or in a later one, is
+     * fetched once and counts once, whether or not it could be read.
+     */
+    public function testACardThatIsListedTwiceIsFetchedOnce(): void
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $second = 'https://second.example/list';
+        $client = self::registry(['good', 'bad', 'good', 'bad'], ['good'])
+            ->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], implode("\n", array_map($url, ['bad', 'good', 'gone'])), $second));
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second]]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $started = array_count_values($client->started);
+        foreach (['good', 'bad', 'gone'] as $name) {
+            $this->assertSame(1, $started[$url($name)] ?? 0, $name);
+        }
+        $this->assertCount(2, self::cardLines($logger, 'warning'));
+        $this->assertSame([], self::cardLines($logger, 'debug'));
+        $this->assertSame([
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 2, self::REGISTRY),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 1, $second),
+        ], array_values(array_filter($logger->messages['warning'], static fn (string $m): bool => strpos($m, 'agent cards in the registry') !== false)));
+    }
+
     public function testARegistryWithEveryCardReadHasNoWarning(): void
     {
         $client = self::registry(['good1', 'good2'], ['good1', 'good2']);

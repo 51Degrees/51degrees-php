@@ -31,7 +31,8 @@ use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 
 /**
  * An HttpClient that answers from responses set by address, and can hold
- * every request unanswered until it is released.
+ * every request unanswered until it is released. Where ElapsedTime is
+ * stopped, a request that takes time moves it on and doesn't sleep.
  */
 final class FakeHttpClient implements HttpClient
 {

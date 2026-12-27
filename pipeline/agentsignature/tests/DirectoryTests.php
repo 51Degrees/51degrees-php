@@ -725,9 +725,17 @@ class DirectoryTests extends TestCase
                 'signature-input' => ['d=' . substr($base, strlen('"@signature-params": '))],
             ]);
 
-            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+            $logger = self::keepingLogger();
+
+            $flowData = Harness::process(Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client)], $logger), Harness::signed());
 
             $this->assertSame($reason, Harness::reason($flowData), $length . ' bytes');
+            $said = implode("\n", $logger->messages['warning'] ?? []);
+            $this->assertSame(
+                $reason === 'Verified' ? 0 : 1,
+                substr_count($said, 'the signature base of the response is too long'),
+                $length . ' bytes: ' . $said
+            );
         }
     }
 

@@ -58,6 +58,7 @@ class CurlTransferTests extends TestCase
 
     public static function setUpBeforeClass(): void
     {
+        require_once __DIR__ . '/classes/ElapsedTime.php';
         if (!function_exists('curl_init')) {
             return;
         }
@@ -550,17 +551,38 @@ class CurlTransferTests extends TestCase
         gc_disable();
         try {
             foreach ($addresses as $lookup => $client) {
-                foreach (['abandoned' => 60000, 'past its time limit' => 3000] as $end => $timeoutMs) {
+                foreach (['abandoned', 'past its time limit'] as $end) {
                     // It takes the connection and never answers TLS.
                     $listener = stream_socket_server('tcp://127.0.0.1:0');
                     $name = (string) stream_socket_get_name($listener, false);
                     $url = 'https://directory.example:' . substr($name, (int) strrpos($name, ':') + 1) . '/ok';
                     // The request has more time than the fetch, so the fetch
-                    // is what ends it.
+                    // is what ends it. Its limit passes in a wait, once the
+                    // test asks for that.
+                    $timePasses = new \ArrayObject();
                     $slower = $this->createStub(HttpClient::class);
                     $slower->method('start')->willReturnCallback(
-                        static fn (string $url, array $headers, int $maxBytes, int $ms): \fiftyone\pipeline\agentsignature\Http\HttpTransfer =>
-                            $client->start($url, $headers, $maxBytes, 60000)
+                        static fn (string $url, array $headers, int $maxBytes, int $ms): \fiftyone\pipeline\agentsignature\Http\HttpTransfer => new class ($client->start($url, $headers, $maxBytes, 600000), $timePasses) implements \fiftyone\pipeline\agentsignature\Http\HttpTransfer {
+                            private \fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer;
+
+                            private \ArrayObject $timePasses;
+
+                            public function __construct(\fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer, \ArrayObject $timePasses)
+                            {
+                                $this->transfer = $transfer;
+                                $this->timePasses = $timePasses;
+                            }
+
+                            public function wait(int $milliseconds): ?HttpResponse
+                            {
+                                if (count($this->timePasses) === 0) {
+                                    return $this->transfer->wait($milliseconds);
+                                }
+                                \fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime::advance($milliseconds / 1000);
+
+                                return $this->transfer->wait(0);
+                            }
+                        }
                     );
                     $fetch = new PendingFetch(
                         (static function () use ($url): \Generator {
@@ -569,11 +591,13 @@ class CurlTransferTests extends TestCase
                         $slower,
                         'test',
                         1000,
-                        $timeoutMs,
+                        60000,
                         static fn (string $reason): string => $reason
                     );
                     $connection = false;
-                    for ($i = 0; $i < 50 && $connection === false && !$fetch->isFinished(); ++$i) {
+                    // It ends once the connection is there. The limit of the
+                    // fetch, 60 s, only ends a hang.
+                    while ($connection === false && !$fetch->isFinished()) {
                         $fetch->wait(50);
                         $read = [$listener];
                         $write = null;
@@ -586,7 +610,8 @@ class CurlTransferTests extends TestCase
                     if ($end === 'abandoned') {
                         $fetch->abandon();
                     } else {
-                        $this->assertTrue($fetch->wait(10000));
+                        $timePasses->append(true);
+                        $this->assertTrue($fetch->wait(60000));
                     }
 
                     // What the client sent of TLS comes first, then its end.
@@ -603,6 +628,21 @@ class CurlTransferTests extends TestCase
                 gc_enable();
             }
         }
+    }
+
+    public function testAWaitAfterCloseGivesAFailure(): void
+    {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $address = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $transfer = new \fiftyone\pipeline\agentsignature\Http\CurlTransfer('https://directory.example/ok', [], 1000, 60000, null, $address);
+        $transfer->close();
+
+        $response = $transfer->wait(100);
+        fclose($listener);
+
+        $this->assertNotNull($response);
+        $this->assertSame('the request was closed', $response->error);
+        $this->assertSame($response, $transfer->wait(100));
     }
 
     public function testWhereNoProcessCanStartTheNameIsLookedUpOnTheRequest(): void

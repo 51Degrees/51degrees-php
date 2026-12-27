@@ -162,6 +162,9 @@ final class CurlTransfer implements HttpTransfer
 
     public function wait(int $milliseconds): ?HttpResponse
     {
+        if ($this->response === null && $this->multi === null) {
+            $this->response = HttpResponse::failed($this->url, 'the request was closed');
+        }
         if ($this->response !== null) {
             return $this->response;
         }

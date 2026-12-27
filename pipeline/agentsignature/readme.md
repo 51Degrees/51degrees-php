@@ -183,7 +183,12 @@ lookup. A fetch cannot outlive the PHP request that started it.
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,
-with no proxy. The address rule is the IANA Special-Purpose Address
+with no proxy. It tries the addresses that passed in order. Each has an
+equal share of the fetch time left to take the connection, and the last has
+all of it. Where an address has not finished its answer a quarter of the
+way into its share, or by the end of the wait, the client opens a second
+connection to it, which sends nothing and shows whether the address answers.
+The address rule is the IANA Special-Purpose Address
 Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
 RFC 8190 section 2.1 defines it), and a multicast address is refused too.
 The lookup runs in a PHP process of its own, which the client starts with

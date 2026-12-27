@@ -34,7 +34,8 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  *
  * The client resolves the host name itself, once, checks each address it
  * gets with AddressCheck::isGloballyReachable, and has curl connect to the
- * first address that passed, then to the next where curl can't connect.
+ * first address that passed, then to the next where curl can't connect or
+ * the address takes no connection in its share of the time left.
  * The lookup runs in a PHP process of its own, read without waiting on it,
  * so a request waits for it only for the time it can spare, and the process
  * is stopped where the fetch's time limit ends first. Where this PHP can't

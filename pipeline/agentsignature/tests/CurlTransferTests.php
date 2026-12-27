@@ -355,6 +355,228 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8', '1.1.1.1'], $connects);
     }
 
+    public function testTheNextCheckedAddressIsTriedWhereOneNeverAnswers(): void
+    {
+        $silent = self::silentAddress();
+        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000));
+
+        $this->assertNull($response->error);
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
+        $this->assertGreaterThan(1.4, $started['1.1.1.1'] - $started['8.8.8.8']);
+    }
+
+    public function testEachAddressThatNeverAnswersHasAnEqualShare(): void
+    {
+        $silent = self::silentAddress();
+        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0], '8.8.4.4' => $silent[0]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 4500));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '8.8.4.4', '1.1.1.1'], array_keys($started));
+        $this->assertGreaterThan(1.4, $started['8.8.4.4'] - $started['8.8.8.8']);
+        $this->assertGreaterThan(1.3, $started['1.1.1.1'] - $started['8.8.4.4']);
+    }
+
+    public function testWhereNoAddressAnswersTheFetchEndsAtItsTimeLimit(): void
+    {
+        $silent = self::silentAddress();
+        $url = 'https://directory.example:' . self::$port . '/ok';
+        $one = self::wait(self::clientFor(['1.1.1.1' => $silent[0]], $started)->start($url, [], 1000, 300));
+        $this->assertSame(['1.1.1.1'], array_keys($started));
+
+        $begun = hrtime(true);
+        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0], '1.1.1.1' => $silent[0]], $started)
+            ->start($url, [], 1000, 2000));
+        $seconds = (hrtime(true) - $begun) / 1e9;
+
+        $this->assertSame(0, $response->status);
+        $this->assertNotNull($response->error);
+        $this->assertSame($one->error, $response->error);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
+        $this->assertGreaterThan(1.9, $seconds);
+        $this->assertLessThan(3.5, $seconds);
+    }
+
+    public function testAnAddressThatIsRefusedTakesNoShare(): void
+    {
+        $silent = self::silentAddress();
+        $response = self::wait(self::clientFor(['10.0.0.1' => '127.0.0.1', '8.8.8.8' => $silent[0]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
+        // Half of the limit, where a share for each of the three is 1 s.
+        $this->assertGreaterThan(1.4, $started['1.1.1.1'] - $started['8.8.8.8']);
+    }
+
+    public function testAnAddressThatRefusesAConnectionLeavesItsTimeToTheNext(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $closed = str_replace(':', '|', (string) stream_socket_get_name($socket, false));
+        fclose($socket);
+        $silent = self::silentAddress();
+        $response = self::wait(self::clientFor(['8.8.8.8' => $closed, '8.8.4.4' => $silent[0]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '8.8.4.4', '1.1.1.1'], array_keys($started));
+        // Windows takes about 2 seconds to report a refused connection, so
+        // the share is worked out from when the second address started.
+        $share = (5 - ($started['8.8.4.4'] - $started['8.8.8.8'])) / 2;
+        $this->assertGreaterThan($share - 0.1, $started['1.1.1.1'] - $started['8.8.4.4']);
+    }
+
+    public function testAnAddressThatHasConnectedKeepsTheTimeLeftForTls(): void
+    {
+        // A plain listener takes the connection and never answers TLS.
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $begun = hrtime(true);
+        $response = self::wait(self::clientFor(['8.8.8.8' => $plain], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500));
+        $seconds = (hrtime(true) - $begun) / 1e9;
+        fclose($listener);
+
+        $this->assertSame(0, $response->status);
+        $this->assertSame(['8.8.8.8'], array_keys($started));
+        $this->assertGreaterThan(1.4, $seconds);
+    }
+
+    public function testAnAddressThatHasConnectedKeepsTheTimeLeftForTheResponse(): void
+    {
+        // The response takes 1.5 s, and a share is 1.4 s.
+        $response = self::wait(self::clientFor(['8.8.8.8' => '127.0.0.1'], $started)
+            ->start('https://directory.example:' . self::$port . '/slow', [], 1000, 2800));
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8'], array_keys($started));
+    }
+
+    public function testAShareThatEndsBetweenTwoWaitsLeadsToTheNextAddress(): void
+    {
+        $silent = self::silentAddress();
+        $transfer = self::clientFor(['8.8.8.8' => $silent[0]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000);
+
+        $this->assertNull($transfer->wait(100));
+        $this->assertSame(['8.8.8.8'], array_keys($started));
+        usleep(2600000);
+        $response = self::wait($transfer);
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
+    }
+
+    public function testOneAddressIsConnectedToOnce(): void
+    {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $transfer = self::clientFor(['1.1.1.1' => $plain], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1000);
+
+        $this->assertNull($transfer->wait(100));
+        $this->assertSame(0, self::wait($transfer)->status);
+        $this->assertSame(1, self::connectionsTo($listener));
+    }
+
+    public function testAWaitThatEndsFirstAsksWhetherTheAddressAnswers(): void
+    {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $transfer = self::clientFor(['8.8.8.8' => $plain], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 20000);
+
+        // The wait ends well before a quarter of the 10 s share.
+        $this->assertNull($transfer->wait(100));
+        // curl's connection, and the one that asks.
+        $this->assertSame(2, self::connectionsTo($listener));
+        unset($transfer);
+    }
+
+    /**
+     * A client whose lookup gives the addresses named and then 1.1.1.1. It
+     * connects to the local address given for each, and to the local server
+     * for 1.1.1.1 where none is given.
+     *
+     * @param array<string, string> $local a local address, or an address and
+     *   port joined by '|', for each address the lookup gives
+     * @param null|array<string, float> $started gets the time each address
+     *   was started, in seconds
+     */
+    private static function clientFor(array $local, ?array &$started): CurlHttpClient
+    {
+        $started = [];
+        $local += ['1.1.1.1' => '127.0.0.1'];
+
+        return new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            static fn (string $host): array => array_keys($local),
+            static function (string $address) use ($local, &$started): string {
+                $started[$address] = hrtime(true) / 1e9;
+
+                // A port given here is used in place of the URL's.
+                return $local[$address];
+            }
+        );
+    }
+
+    /**
+     * How many connections wait at a listener, which this takes and closes.
+     *
+     * @param resource $listener
+     */
+    private static function connectionsTo($listener): int
+    {
+        $count = 0;
+        while (true) {
+            $read = [$listener];
+            $write = null;
+            $except = null;
+            if (stream_select($read, $write, $except, 0, 300000) !== 1) {
+                fclose($listener);
+
+                return $count;
+            }
+            stream_socket_accept($listener, 0);
+            ++$count;
+        }
+    }
+
+    /**
+     * A local address that answers no connection, as its listener accepts
+     * none and its queue is full. Windows refuses a connection there after
+     * about 2 seconds, so a test gives it a share shorter than that, or
+     * holds either way.
+     *
+     * @return array{string, resource, array<int, resource>} the address and
+     *   port joined by '|', and the sockets to keep while it is used
+     */
+    private static function silentAddress(): array
+    {
+        $listener = stream_socket_server(
+            'tcp://127.0.0.1:0',
+            $code,
+            $message,
+            STREAM_SERVER_BIND | STREAM_SERVER_LISTEN,
+            stream_context_create(['socket' => ['backlog' => 1]])
+        );
+        $name = (string) stream_socket_get_name($listener, false);
+        $held = [];
+        for ($i = 0; $i < 100; ++$i) {
+            $socket = stream_socket_client('tcp://' . $name, $code, $message, 5, STREAM_CLIENT_CONNECT | STREAM_CLIENT_ASYNC_CONNECT);
+            $held[] = $socket;
+            $read = null;
+            $write = [$socket];
+            $except = null;
+            if (stream_select($read, $write, $except, 0, 500000) === 0) {
+                return [str_replace(':', '|', $name), $listener, $held];
+            }
+        }
+        self::fail('The listener took every connection.');
+    }
+
     public function testANameWithOnlyRefusedAddressesIsNotConnectedTo(): void
     {
         $listener = stream_socket_server('tcp://127.0.0.1:0');

@@ -54,6 +54,8 @@ final class CurlTransfer implements HttpTransfer
 
     private bool $couldNotConnect = false;
 
+    private ?string $connectTo;
+
     /**
      * @param array<string, string> $headers
      * @param null|string $caFile the certificate authorities to trust in
@@ -67,6 +69,7 @@ final class CurlTransfer implements HttpTransfer
     {
         $this->url = $url;
         $this->maxBytes = $maxBytes;
+        $this->connectTo = $connectTo;
         if ($failure !== null) {
             $this->response = HttpResponse::failed($url, $failure);
 
@@ -189,6 +192,15 @@ final class CurlTransfer implements HttpTransfer
     public function couldNotConnect(): bool
     {
         return $this->couldNotConnect;
+    }
+
+    /**
+     * The address and port it connects to, joined by '|', or null where curl
+     * resolves the host.
+     */
+    public function connectTo(): ?string
+    {
+        return $this->connectTo;
     }
 
     private function finish(int $result): void

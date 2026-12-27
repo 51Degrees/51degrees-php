@@ -223,8 +223,9 @@ Each registry and each card is a fetch of its own, with a fetch timeout of its
 own. Only the time that requests have waited on it counts, added up over those
 requests. One that uses up its fetch timeout, answers with an error, or loses
 its connection between two requests counts as failed, with its warning, and the
-read goes on with the next one. None is fetched twice. A request whose key
-directories used all of its wait budget leaves the read as it is.
+read goes on with the next one. None is fetched twice, and a card that is listed
+twice counts once. A request whose key directories used all of its wait budget
+leaves the read as it is.
 
 With `WaitBudget` 0 no request waits, so the time between two requests counts
 too, up to a twentieth of the fetch timeout for each. Only requests that look

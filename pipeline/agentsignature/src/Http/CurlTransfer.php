@@ -164,6 +164,9 @@ final class CurlTransfer implements HttpTransfer
 
     public function wait(int $milliseconds): ?HttpResponse
     {
+        if ($this->response === null && $this->multi === null) {
+            $this->response = HttpResponse::failed($this->url, 'the request was closed');
+        }
         if ($this->response !== null) {
             return $this->response;
         }
@@ -201,6 +204,7 @@ final class CurlTransfer implements HttpTransfer
      * socket is ready then. Where curl connects within one call, it is not
      * ready again until the server speaks, so what curl says of the
      * connection counts too, which some versions of curl say only after TLS.
+     * An address that shows neither sign counts as one that has not answered.
      */
     public function hasAnswered(): bool
     {

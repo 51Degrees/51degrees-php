@@ -28,6 +28,9 @@ namespace fiftyone\pipeline\agentsignature\tests;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use PHPUnit\Framework\TestCase;
+use fiftyone\pipeline\agentsignature\tests\classes\ClientTime;
+
+require_once __DIR__ . '/classes/ClientTime.php';
 
 /**
  * The client the element makes for itself, against an HTTPS server this
@@ -104,6 +107,11 @@ class CurlTransferTests extends TestCase
         if (self::$folder !== '' && is_dir(self::$folder)) {
             rmdir(self::$folder);
         }
+    }
+
+    protected function tearDown(): void
+    {
+        ClientTime::start();
     }
 
     protected function setUp(): void
@@ -358,60 +366,51 @@ class CurlTransferTests extends TestCase
     public function testTheNextCheckedAddressIsTriedWhereOneNeverAnswers(): void
     {
         $silent = self::silentAddress();
-        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0]], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000));
+        $response = self::finish(self::clientFor(['8.8.8.8' => $silent], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000));
 
         $this->assertNull($response->error);
         $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
-        $this->assertGreaterThan(1.4, $started['1.1.1.1'] - $started['8.8.8.8']);
+        $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
     public function testEachAddressThatNeverAnswersHasAnEqualShare(): void
     {
         $silent = self::silentAddress();
-        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0], '8.8.4.4' => $silent[0]], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 4500));
+        $transfer = self::transferFor(['8.8.8.8' => $silent, '8.8.4.4' => $silent, '1.1.1.1' => $silent], 90000, $started);
 
-        $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8', '8.8.4.4', '1.1.1.1'], array_keys($started));
-        // Each share is 1.5 s. Half of the limit is 2.25 s.
-        $this->assertGreaterThan(1.4, $started['8.8.4.4'] - $started['8.8.8.8']);
-        $this->assertLessThan(2.1, $started['8.8.4.4'] - $started['8.8.8.8']);
-        $this->assertGreaterThan(1.3, $started['1.1.1.1'] - $started['8.8.4.4']);
-        $this->assertLessThan(2.1, $started['1.1.1.1'] - $started['8.8.4.4']);
+        $this->assertNull($transfer->wait(89000));
+        // Each has a third of the time, and curl gets all that is left, so
+        // the last one has the whole of it.
+        $this->assertSame([['8.8.8.8', 0.0, 90000], ['8.8.4.4', 30000.0, 60000], ['1.1.1.1', 60000.0, 30000]], $started);
+        $this->assertSame(89000.0, ClientTime::moved());
     }
 
     public function testWhereNoAddressAnswersTheFetchEndsAtItsTimeLimit(): void
     {
         $silent = self::silentAddress();
-        $url = 'https://directory.example:' . self::$port . '/ok';
-        $one = self::wait(self::clientFor(['1.1.1.1' => $silent[0]], $started)->start($url, [], 1000, 300));
-        $this->assertSame(['1.1.1.1'], array_keys($started));
+        $one = self::endOf(self::transferFor(['1.1.1.1' => $silent], 60000, $started, 1));
+        $this->assertSame([['1.1.1.1', 0.0, 60000]], $started);
 
-        $begun = hrtime(true);
-        $response = self::wait(self::clientFor(['8.8.8.8' => $silent[0], '1.1.1.1' => $silent[0]], $started)
-            ->start($url, [], 1000, 2000));
-        $seconds = (hrtime(true) - $begun) / 1e9;
+        $response = self::endOf(self::transferFor(['8.8.8.8' => $silent, '1.1.1.1' => $silent], 60000, $started, 1));
 
+        // The time the first used and the limit given to the second make the
+        // limit of the fetch.
+        $this->assertSame([['8.8.8.8', 0.0, 60000], ['1.1.1.1', 30000.0, 30000]], $started);
         $this->assertSame(0, $response->status);
         $this->assertNotNull($response->error);
         $this->assertSame($one->error, $response->error);
-        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
-        $this->assertGreaterThan(1.9, $seconds);
-        $this->assertLessThan(2.8, $seconds);
     }
 
     public function testAnAddressThatIsRefusedTakesNoShare(): void
     {
         $silent = self::silentAddress();
-        $response = self::wait(self::clientFor(['10.0.0.1' => '127.0.0.1', '8.8.8.8' => $silent[0]], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000));
+        $response = self::finish(self::clientFor(['10.0.0.1' => ['127.0.0.1'], '8.8.8.8' => $silent], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000));
 
         $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
-        // Half of the limit, where a share for each of the three is 1 s.
-        $this->assertGreaterThan(1.4, $started['1.1.1.1'] - $started['8.8.8.8']);
+        // Half of the limit, where a share for each of the three is 20 s.
+        $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
     public function testAnAddressThatRefusesAConnectionLeavesItsTimeToTheNext(): void
@@ -420,15 +419,11 @@ class CurlTransferTests extends TestCase
         $closed = str_replace(':', '|', (string) stream_socket_get_name($socket, false));
         fclose($socket);
         $silent = self::silentAddress();
-        $response = self::wait(self::clientFor(['8.8.8.8' => $closed, '8.8.4.4' => $silent[0]], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+        $response = self::finish(self::clientFor(['8.8.8.8' => [$closed], '8.8.4.4' => $silent], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000));
 
         $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8', '8.8.4.4', '1.1.1.1'], array_keys($started));
-        // Windows takes about 2 seconds to report a refused connection, so
-        // the share is worked out from when the second address started.
-        $share = (5 - ($started['8.8.4.4'] - $started['8.8.8.8'])) / 2;
-        $this->assertGreaterThan($share - 0.1, $started['1.1.1.1'] - $started['8.8.4.4']);
+        $this->assertSame(['8.8.8.8' => 0.0, '8.8.4.4' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
     public function testAnAddressThatHasConnectedKeepsTheTimeLeftForTls(): void
@@ -436,39 +431,39 @@ class CurlTransferTests extends TestCase
         // A plain listener takes the connection and never answers TLS.
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
-        $begun = hrtime(true);
-        $response = self::wait(self::clientFor(['8.8.8.8' => $plain], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500));
-        $seconds = (hrtime(true) - $begun) / 1e9;
-        fclose($listener);
+        $transfer = self::clientFor(['8.8.8.8' => [$plain]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
 
-        $this->assertSame(0, $response->status);
-        $this->assertSame(['8.8.8.8'], array_keys($started));
-        $this->assertGreaterThan(1.4, $seconds);
+        // Past the share of 30 s once it has connected.
+        ClientTime::waitUntilReady(40000);
+        $this->assertNull($transfer->wait(35000));
+        $this->assertSame(40000.0, ClientTime::moved());
+        $this->assertSame(['8.8.8.8' => 0.0], $started);
     }
 
     public function testAnAddressThatHasConnectedKeepsTheTimeLeftForTheResponse(): void
     {
-        // The response takes 1.5 s, and a share is 1.4 s.
-        $response = self::wait(self::clientFor(['8.8.8.8' => '127.0.0.1'], $started)
-            ->start('https://directory.example:' . self::$port . '/slow', [], 1000, 2800));
+        $transfer = self::clientFor(['8.8.8.8' => ['127.0.0.1']], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
 
-        $this->assertSame(200, $response->status);
-        $this->assertSame(['8.8.8.8'], array_keys($started));
+        // Past the share of 30 s once it has connected.
+        ClientTime::waitUntilReady(40000);
+        $this->assertSame(200, self::finish($transfer)->status);
+        $this->assertSame(40000.0, ClientTime::moved());
+        $this->assertSame(['8.8.8.8' => 0.0], $started);
     }
 
     public function testAShareThatEndsBetweenTwoWaitsLeadsToTheNextAddress(): void
     {
         $silent = self::silentAddress();
-        $transfer = self::clientFor(['8.8.8.8' => $silent[0]], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000);
+        $transfer = self::clientFor(['8.8.8.8' => $silent], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
 
         $this->assertNull($transfer->wait(100));
         $this->assertSame(['8.8.8.8'], array_keys($started));
-        usleep(2600000);
-        $response = self::wait($transfer);
+        ClientTime::move(31000);
 
-        $this->assertSame(200, $response->status);
+        $this->assertSame(200, self::finish($transfer)->status);
         $this->assertSame(['8.8.8.8', '1.1.1.1'], array_keys($started));
     }
 
@@ -477,11 +472,15 @@ class CurlTransferTests extends TestCase
         foreach (['8.8.8.8', '1.1.1.1'] as $address) {
             $listener = stream_socket_server('tcp://127.0.0.1:0');
             $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
-            $transfer = self::clientFor([$address => $plain], $started)
-                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1200);
+            $transfer = self::clientFor([$address => [$plain]], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
 
+            // Two waits, as two requests make them, one on each side of the
+            // end of a share.
+            ClientTime::waitUntilReady(40000);
             $this->assertNull($transfer->wait(100));
-            $this->assertSame(0, self::wait($transfer)->status);
+            ClientTime::moveWhileWaiting();
+            $this->assertNull($transfer->wait(10000));
             $this->assertSame([$address], array_keys($started));
             $this->assertSame(1, self::connectionsTo($listener), $address);
         }
@@ -496,31 +495,30 @@ class CurlTransferTests extends TestCase
         $taken = stream_socket_accept($listener, 5);
         $this->assertNotFalse($taken);
 
-        $response = self::wait(self::clientFor(['8.8.8.8' => $address], $started)
-            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500));
+        $transfer = self::clientFor(['8.8.8.8' => [$address]], $started)
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
+        ClientTime::waitUntilReady(40000);
 
-        $this->assertSame(0, $response->status);
-        $this->assertSame(['8.8.8.8'], array_keys($started));
+        $this->assertNull($transfer->wait(35000));
+        $this->assertSame(['8.8.8.8' => 0.0], $started);
     }
 
     public function testAnAddressThatConnectedDuringAPauseKeepsTheTimeLeft(): void
     {
-        // A pause before the first wait, within the share of 1.5 s and past it.
-        foreach ([300000, 1700000] as $pause) {
+        // A pause before the first wait, within the share of 30 s and past it.
+        foreach ([10000, 40000] as $pause) {
             // It takes the connection and never answers TLS.
             $listener = stream_socket_server('tcp://127.0.0.1:0');
             $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
-            $begun = hrtime(true);
-            $transfer = self::clientFor(['8.8.8.8' => $plain], $started)
-                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 3000);
-            usleep($pause);
-            $response = self::wait($transfer);
-            $seconds = (hrtime(true) - $begun) / 1e9;
-            fclose($listener);
+            $transfer = self::clientFor(['8.8.8.8' => [$plain]], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
+            $connection = stream_socket_accept($listener, 60);
+            $this->assertNotFalse($connection);
+            ClientTime::move($pause);
+            ClientTime::moveWhileWaiting();
 
-            $this->assertSame(0, $response->status);
-            $this->assertSame(['8.8.8.8'], array_keys($started), 'After a pause of ' . $pause . ' microseconds.');
-            $this->assertGreaterThan(2.9, $seconds);
+            $this->assertNull($transfer->wait(55000 - $pause));
+            $this->assertSame(['8.8.8.8' => 0.0], $started, 'After a pause of ' . $pause . ' milliseconds.');
         }
     }
 
@@ -530,23 +528,20 @@ class CurlTransferTests extends TestCase
             $this->markTestSkipped('This test counts the open sockets in /proc/self/fd, which only Linux has.');
         }
         $silent = self::silentAddress();
-        $local = ['8.8.8.8' => $silent[0], '8.8.4.4' => $silent[0], '9.9.9.9' => $silent[0], '1.1.1.1' => '127.0.0.1'];
         $open = [];
-        $client = new CurlHttpClient(
-            self::$folder . '/ca.pem',
-            static fn (string $host): array => array_keys($local),
-            static function (string $address) use ($local, &$open): string {
+        $client = self::clientFor(
+            ['8.8.8.8' => $silent, '8.8.4.4' => $silent, '9.9.9.9' => $silent],
+            $started,
+            static function () use (&$open): void {
                 $open[] = self::openSockets();
-
-                return $local[$address];
             }
         );
         $collects = gc_enabled();
         gc_disable();
         try {
             $before = self::openSockets();
-            $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 4000);
-            $response = self::wait($transfer);
+            $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 120000);
+            $response = self::finish($transfer);
             unset($transfer);
             $after = self::openSockets();
         } finally {
@@ -560,7 +555,23 @@ class CurlTransferTests extends TestCase
         $this->assertSame($before, $after);
     }
 
-    public function testTheNextAddressIsTriedWithTheStreamFunctionsOff(): void
+    public function testAWaitOnAClosedRequestGivesAFailure(): void
+    {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $transfer = new \fiftyone\pipeline\agentsignature\Http\CurlTransfer('https://directory.example/ok', [], 1000, 5000, null, $plain);
+        $transfer->close();
+
+        $response = $transfer->wait(100);
+        fclose($listener);
+
+        $this->assertNotNull($response);
+        $this->assertSame(0, $response->status);
+        $this->assertSame('the request was closed', $response->error);
+        $this->assertSame($response, $transfer->wait(100));
+    }
+
+    public function testTryingTheNextAddressNeedsNoStreamFunctions(): void
     {
         $silent = self::silentAddress();
         $process = proc_open(
@@ -597,28 +608,105 @@ class CurlTransferTests extends TestCase
     /**
      * A client whose lookup gives the addresses named and then 1.1.1.1. It
      * connects to the local address given for each, and to the local server
-     * for 1.1.1.1 where none is given.
+     * for 1.1.1.1 where none is given. The time stops, and moves only while
+     * an address that never answers is waited on.
      *
-     * @param array<string, string> $local a local address, or an address and
-     *   port joined by '|', for each address the lookup gives
+     * @param array<string, array<int, mixed>> $local what silentAddress gives,
+     *   or a list of one local address, or of an address and port joined by
+     *   '|', for each address the lookup gives
      * @param null|array<string, float> $started gets the time each address
-     *   was started, in seconds
+     *   was started, in milliseconds
+     * @param null|\Closure(): void $onStart is called as each address starts
      */
-    private static function clientFor(array $local, ?array &$started): CurlHttpClient
+    private static function clientFor(array $local, ?array &$started, ?\Closure $onStart = null): CurlHttpClient
     {
         $started = [];
-        $local += ['1.1.1.1' => '127.0.0.1'];
+        $local += ['1.1.1.1' => ['127.0.0.1']];
+        ClientTime::stop();
 
         return new CurlHttpClient(
             self::$folder . '/ca.pem',
             static fn (string $host): array => array_keys($local),
-            static function (string $address) use ($local, &$started): string {
-                $started[$address] = hrtime(true) / 1e9;
+            static function (string $address) use ($local, &$started, $onStart): string {
+                $started[$address] = ClientTime::moved();
+                self::timeFor($local[$address]);
+                if ($onStart !== null) {
+                    $onStart();
+                }
 
                 // A port given here is used in place of the URL's.
-                return $local[$address];
+                return $local[$address][0];
             }
         );
+    }
+
+    /**
+     * A request that tries addresses that never answer. The time stops, as
+     * in clientFor.
+     *
+     * @param array<string, array<int, mixed>> $local what silentAddress gives
+     *   for each address
+     * @param null|array<int, array{0: string, 1: float, 2: int}> $started gets
+     *   each address, the time it was started, and the time limit its request
+     *   was given, in milliseconds
+     * @param null|int $lastLimitMs the time limit curl gets for the last
+     *   address in place of the one given, so that its end is not waited for
+     */
+    private static function transferFor(array $local, int $timeoutMs, ?array &$started, ?int $lastLimitMs = null): \fiftyone\pipeline\agentsignature\Http\CheckedAddressTransfer
+    {
+        $started = [];
+        ClientTime::stop();
+
+        return new \fiftyone\pipeline\agentsignature\Http\CheckedAddressTransfer(
+            array_keys($local),
+            static function (string $address, int $timeLeftMs) use ($local, &$started, $lastLimitMs): \fiftyone\pipeline\agentsignature\Http\CurlTransfer {
+                $started[] = [$address, ClientTime::moved(), $timeLeftMs];
+                self::timeFor($local[$address]);
+                if ($lastLimitMs !== null && count($started) === count($local)) {
+                    $timeLeftMs = $lastLimitMs;
+                }
+
+                return new \fiftyone\pipeline\agentsignature\Http\CurlTransfer('https://directory.example/ok', [], 1000, $timeLeftMs, null, $local[$address][0]);
+            },
+            $timeoutMs
+        );
+    }
+
+    /**
+     * @param array<int, mixed> $local what silentAddress gives, or a list of
+     *   one local address that answers
+     */
+    private static function timeFor(array $local): void
+    {
+        if (count($local) > 1) {
+            ClientTime::moveWhileWaiting();
+        } else {
+            ClientTime::waitUntilReady();
+        }
+    }
+
+    /**
+     * The response of a request made while the time is stopped, which has more
+     * of that time than the request's own limit.
+     */
+    private static function finish(\fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer): HttpResponse
+    {
+        $response = $transfer->wait(150000);
+        self::assertNotNull($response, 'The request did not finish.');
+
+        return $response;
+    }
+
+    /**
+     * The response of a request whose last address never answers. curl ends a
+     * request by its own clock, so the time runs again for that.
+     */
+    private static function endOf(\fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer): HttpResponse
+    {
+        $response = $transfer->wait(150000);
+        ClientTime::start();
+
+        return $response ?? self::wait($transfer);
     }
 
     /**
@@ -646,8 +734,8 @@ class CurlTransferTests extends TestCase
     /**
      * A local address that answers no connection, as its listener accepts
      * none and its queue is full. Windows refuses a connection there after
-     * about 2 seconds, so a test gives it a share shorter than that, or
-     * holds either way.
+     * about 2 seconds, and the tests end their waits on it well before that,
+     * as the time moves without waiting.
      *
      * @return array{string, resource, array<int, resource>} the address and
      *   port joined by '|', and the sockets to keep while it is used

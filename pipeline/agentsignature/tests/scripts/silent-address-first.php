@@ -25,7 +25,8 @@
 // whose first address never answers, and prints, as JSON, the status, the
 // error, and the addresses it started. It takes the file of the server's
 // certificate, the server's port, and the address that never answers with
-// its port, joined by '|'. The test runs it with functions turned off.
+// its port, joined by '|'. The test turns the stream functions off, as the
+// client needs none to move on to the next address.
 
 declare(strict_types=1);
 
@@ -37,8 +38,13 @@ while (!is_file($folder . '/vendor/autoload.php') && dirname($folder) !== $folde
 }
 require $folder . '/vendor/autoload.php';
 
-use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+require dirname(__DIR__) . '/classes/ClientTime.php';
 
+use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\tests\classes\ClientTime;
+
+// The time moves without waiting until the second address starts.
+ClientTime::stop();
 $started = [];
 $local = ['8.8.8.8' => $argv[3], '1.1.1.1' => '127.0.0.1'];
 $client = new CurlHttpClient(
@@ -46,9 +52,12 @@ $client = new CurlHttpClient(
     static fn (string $host): array => array_keys($local),
     static function (string $address) use ($local, &$started): string {
         $started[] = $address;
+        if ($address === '1.1.1.1') {
+            ClientTime::waitUntilReady();
+        }
 
         return $local[$address];
     }
 );
-$response = $client->start('https://directory.example:' . $argv[2] . '/ok', [], 1000, 3000)->wait(10000);
+$response = $client->start('https://directory.example:' . $argv[2] . '/ok', [], 1000, 60000)->wait(60000);
 echo json_encode([$response === null ? null : $response->status, $response === null ? null : $response->error, $started]);

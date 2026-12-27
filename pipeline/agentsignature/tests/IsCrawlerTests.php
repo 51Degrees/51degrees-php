@@ -253,6 +253,130 @@ class IsCrawlerTests extends TestCase
         $this->assertTrue(Harness::isCrawler($flowData));
     }
 
+    /**
+     * The Signature and the Signature-Input, null where the header is not
+     * sent, and whether the request is read as one with no signature. Two
+     * empty lines are a comma, which is not empty.
+     *
+     * @return array<string, array{0: string, 1: null|string, 2: null|string, 3: bool}>
+     */
+    public static function emptyHeaders(): array
+    {
+        $s = Harness::signed();
+        $cases = [];
+        foreach (['header.', 'query.'] as $prefix) {
+            foreach (['no characters' => '', 'a space and a tab' => " \t"] as $what => $empty) {
+                foreach ([
+                    'both empty' => [$empty, $empty, true],
+                    'Signature empty, no Signature-Input' => [$empty, null, true],
+                    'no Signature, Signature-Input empty' => [null, $empty, true],
+                    'Signature empty, Signature-Input good' => [$empty, $s['Signature-Input'], false],
+                    'Signature good, Signature-Input empty' => [$s['Signature'], $empty, false],
+                    'Signature a comma, Signature-Input good' => [',' . $empty, $s['Signature-Input'], false],
+                    'Signature a comma, Signature-Input empty' => [',' . $empty, $empty, false],
+                    'Signature a comma, no Signature-Input' => [',' . $empty, null, false],
+                    'both a comma' => [',' . $empty, ',' . $empty, false],
+                ] as $name => $case) {
+                    $cases[$prefix . ' ' . $what . ', ' . $name] = array_merge([$prefix], $case);
+                }
+            }
+        }
+
+        return $cases;
+    }
+
+    /**
+     * A Signature or a Signature-Input whose whole value is empty, once the
+     * spaces and tabs at its ends are taken off, is read as if it was not
+     * sent, under the header keys and under trusted query keys.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9651#section-3.2
+     * @dataProvider emptyHeaders
+     */
+    #[DataProvider('emptyHeaders')]
+    public function testAnEmptySignatureHeaderIsReadAsNotSent(string $prefix, ?string $signature, ?string $input, bool $absent): void
+    {
+        $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering(), ['TrustForwardedEvidence' => $prefix === 'query.']));
+        $evidence = array_filter([
+            $prefix . 'signature' => $signature,
+            $prefix . 'signature-input' => $input,
+            $prefix . 'signature-agent' => Harness::signed()['Signature-Agent'],
+        ], 'is_string');
+
+        $flowData = Harness::process($pipeline, [], $evidence);
+
+        $this->assertSame([], $flowData->errors);
+        if ($absent) {
+            $this->assertSame(['Absent', 'NoSignature'], [Harness::status($flowData), Harness::reason($flowData)]);
+            $this->assertSame(self::properties(Harness::process($pipeline, [])), self::properties($flowData));
+        } else {
+            $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
+        }
+        $this->assertFalse(Harness::isCrawler($flowData));
+        $this->assertSame('High', Harness::humanConfidence($flowData));
+    }
+
+    /**
+     * An empty Signature-Agent gives what a request without one gives.
+     */
+    public function testAnEmptySignatureAgentIsReadAsNotSent(): void
+    {
+        foreach (['header.', 'query.'] as $prefix) {
+            $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering(), ['TrustForwardedEvidence' => $prefix === 'query.']));
+            $evidence = [$prefix . 'host' => 'site.example', $prefix . 'protocol' => 'https'];
+            foreach (Harness::signed() as $name => $value) {
+                $evidence[$prefix . strtolower($name)] = $value;
+            }
+            unset($evidence[$prefix . 'signature-agent']);
+            $without = Harness::process($pipeline, [], $evidence);
+            foreach (['', " \t"] as $empty) {
+                $flowData = Harness::process($pipeline, [], [$prefix . 'signature-agent' => $empty] + $evidence);
+
+                $this->assertSame(['Unverified', 'NoAgent'], [Harness::status($flowData), Harness::reason($flowData)]);
+                $this->assertSame(self::properties($without), self::properties($flowData));
+                $this->assertTrue(Harness::isCrawler($flowData));
+            }
+        }
+    }
+
+    /**
+     * Empty query keys leave the request to the header keys, and one query
+     * key that is not empty does not.
+     */
+    public function testEmptyQueryKeysLeaveTheHeaderKeys(): void
+    {
+        $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering(), ['TrustForwardedEvidence' => true]));
+        $s = Harness::signed();
+        foreach (['', " \t"] as $empty) {
+            $neither = Harness::process($pipeline, $s, ['query.signature' => $empty, 'query.signature-input' => $empty]);
+            $one = Harness::process($pipeline, $s, ['query.signature' => $empty, 'query.signature-input' => $s['Signature-Input']]);
+
+            $this->assertSame(['Verified', 'Invalid'], [Harness::status($neither), Harness::status($one)]);
+        }
+    }
+
+    /**
+     * Each Property's value, with a date as text, or its message where it has
+     * none.
+     *
+     * @return array<string, mixed>
+     */
+    private static function properties(FlowData $flowData): array
+    {
+        $data = $flowData->get('agent-signature');
+        $values = [];
+        foreach ($flowData->pipeline->getElement('agent-signature')->getProperties() as $property) {
+            $value = $data->get($property['name']);
+            $given = $value->hasValue ? $value->value : null;
+            if ($given instanceof \DateTimeInterface) {
+                $given = $given->format(DATE_ATOM);
+            }
+            $values[$property['name']] = $value->hasValue ? [$given] : $value->noValueMessage;
+        }
+
+        return $values;
+    }
+
     public function testASignatureUnderTrustedQueryKeysCounts(): void
     {
         $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering(), ['TrustForwardedEvidence' => true]));

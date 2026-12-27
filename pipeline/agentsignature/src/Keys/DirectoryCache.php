@@ -176,7 +176,8 @@ final class DirectoryCache
             $this->maxResponseBytes,
             $this->fetchTimeoutMs,
             $onFailure,
-            $limitEach
+            $limitEach,
+            $limitEach && $this->waitBudgetMs === 0
         );
     }
 

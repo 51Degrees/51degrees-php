@@ -61,6 +61,22 @@ final class FakeHttpClient implements HttpClient
     public array $needsMsOf = [];
 
     /**
+     * How many waits a request for an address needs before it answers,
+     * however short they are, as each moves a real request on by a step.
+     *
+     * @var array<string, int>
+     */
+    public array $needsWaitsOf = [];
+
+    /**
+     * How long a request for an address takes to answer once it has had the
+     * waits it needs, in milliseconds, whether or not it is waited on.
+     *
+     * @var array<string, int>
+     */
+    public array $sendsForMsOf = [];
+
+    /**
      * How long each wait on a request for an address blocks, in
      * milliseconds, as a client that pays no heed to the time it is given
      * does. It then gives the response.
@@ -119,6 +135,7 @@ final class FakeHttpClient implements HttpClient
             private int $maxBytes;
             private int $waits = 0;
             private int $waited = 0;
+            private ?int $sendsFrom = null;
 
             public function __construct(FakeHttpClient $client, string $url, int $maxBytes)
             {
@@ -135,6 +152,13 @@ final class FakeHttpClient implements HttpClient
                 }
                 if (++$this->waits > 1 && in_array($this->url, $this->client->closes, true)) {
                     return HttpResponse::failed($this->url, 'the server closed the connection');
+                }
+                if ($this->waits < ($this->client->needsWaitsOf[$this->url] ?? 0)) {
+                    return null;
+                }
+                $this->sendsFrom ??= ElapsedTime::hrtime(true);
+                if (ElapsedTime::hrtime(true) - $this->sendsFrom < ($this->client->sendsForMsOf[$this->url] ?? 0) * 1000000) {
+                    return null;
                 }
                 FakeHttpClient::pause($this->client->blocksMs[$this->url] ?? 0);
                 $needs = $this->client->needsMsOf[$this->url] ?? $this->client->needsMs;

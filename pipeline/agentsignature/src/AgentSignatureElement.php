@@ -707,7 +707,8 @@ class AgentSignatureElement extends FlowElement
      * A card already read is given without waiting for the rest. A read a
      * request leaves unfinished is carried on by the next one that waits for
      * a card, however much later. Each registry and each card has the fetch
-     * timeout to itself, which counts only the time requests wait on it.
+     * timeout to itself, which counts only the time requests wait on it, and
+     * with no wait budget also part of the time between them.
      */
     private function findCardInRegistries(?string $keyUrl): ?AgentCard
     {

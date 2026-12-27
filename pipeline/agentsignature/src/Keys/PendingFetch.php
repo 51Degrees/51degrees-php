@@ -35,12 +35,21 @@ use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
  * HttpResponse, and returns its result. A fetch not finished when a wait
  * ends is left as it is, so a later wait carries on with it. The time limit
  * is either on the whole fetch, from when it started, or on each request it
- * makes, where only the time that request is waited on counts.
+ * makes, where only the time that request is waited on counts. Where no wait
+ * has any time, part of the time between two waits counts too, so a request
+ * that gives no answer ends.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
 final class PendingFetch
 {
+    /**
+     * The most of the time limit that the time between two waits counts for,
+     * where it counts at all, as one part in this many. A document that is
+     * read one step at a time has at least this many waits for its steps.
+     */
+    public const PARTS = 20;
+
     private \Generator $fetch;
     private HttpClient $client;
     private string $userAgent;
@@ -57,6 +66,11 @@ final class PendingFetch
     private ?FetchRequest $request = null;
     /** How long that request took to start and was waited on, in nanoseconds. */
     private int $usedNs = 0;
+    private bool $countBetween;
+    /** The time between waits that counts against that request, in nanoseconds. */
+    private int $betweenNs = 0;
+    /** When the last wait on that request ended, from hrtime in nanoseconds, or null where there was none. */
+    private ?int $leftAt = null;
 
     /**
      * The time starting the fetch took before it was first waited on, in
@@ -78,6 +92,9 @@ final class PendingFetch
      * @param bool $limitEach whether each request has the time limit to
      *   itself, counted only while that request is waited on. A request that
      *   uses it all has failed, and the fetch goes on to the next.
+     * @param bool $countBetween whether the time between two waits on a
+     *   request counts too, up to one part in PARTS of the time limit each
+     *   time, for a fetch whose waits have no time
      */
     public function __construct(
         \Generator $fetch,
@@ -86,7 +103,8 @@ final class PendingFetch
         int $maxBytes,
         int $timeoutMs,
         callable $onFailure,
-        bool $limitEach = false
+        bool $limitEach = false,
+        bool $countBetween = false
     ) {
         $this->fetch = $fetch;
         $this->client = $client;
@@ -95,6 +113,7 @@ final class PendingFetch
         $this->timeoutMs = $timeoutMs;
         $this->deadline = $limitEach ? null : hrtime(true) + $timeoutMs * 1000000;
         $this->onFailure = $onFailure;
+        $this->countBetween = $countBetween;
         $started = hrtime(true);
         $this->step(null);
         $this->startedNs = hrtime(true) - $started;
@@ -159,6 +178,9 @@ final class PendingFetch
     public function waitUntil(int $end): bool
     {
         $this->startedNs = 0;
+        if ($this->countBetween && $this->leftAt !== null) {
+            $this->betweenNs += min(hrtime(true) - $this->leftAt, intdiv($this->timeoutMs * 1000000, self::PARTS));
+        }
         while (!$this->finished && $this->request !== null) {
             if ($this->startFailure !== null) {
                 $this->step($this->startFailure);
@@ -194,6 +216,11 @@ final class PendingFetch
                 }
                 $response = HttpResponse::failed($this->request->url, $this->tooLong());
             }
+            // The time between waits is looked at only where the wait gave
+            // nothing, so an answer that arrived in that time is used.
+            if ($response === null && $this->countBetween && $this->leftNs() <= $this->betweenNs) {
+                $response = HttpResponse::failed($this->request->url, $this->tooLong());
+            }
             if ($response === null) {
                 if (hrtime(true) >= $end) {
                     break;
@@ -209,6 +236,7 @@ final class PendingFetch
                 break;
             }
         }
+        $this->leftAt = $this->transfer === null ? null : hrtime(true);
 
         return $this->finished;
     }
@@ -275,6 +303,7 @@ final class PendingFetch
             $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
         }
         $this->usedNs = hrtime(true) - $started;
+        $this->betweenNs = 0;
     }
 
     private function tooLong(): string

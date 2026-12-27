@@ -27,6 +27,7 @@
 //   /ok           200 with a small JSON body
 //   /big          200 with a 300,000 byte body and no Content-Length
 //   /big-length   200 that gives a Content-Length of 300,000 first
+//   /largest      200 with a 262,144 byte body
 //   /redirect     302 to /ok
 //   /slow         200 after a second and a half
 //   /closes       no answer, as the connection is closed
@@ -91,6 +92,10 @@ while (true) {
         case '/big-length':
             fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 300000\r\nConnection: close\r\n\r\n");
             fwrite($connection, str_repeat('x', 300000));
+            break;
+        case '/largest':
+            fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 262144\r\nConnection: close\r\n\r\n");
+            fwrite($connection, str_repeat('x', 262144));
             break;
         case '/redirect':
             fwrite($connection, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");

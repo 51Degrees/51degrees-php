@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\agentsignature\tests;
 
+use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use PHPUnit\Framework\TestCase;
@@ -210,17 +211,47 @@ class CurlTransferTests extends TestCase
 
     /**
      * A request left alone for longer than its time limit is read by the next
-     * wait, as it was waited on for less than the limit.
+     * wait, as it was waited on for less than the limit. One wait with no
+     * time leaves it before the end of the TLS handshake.
      */
     public function testAPauseLongerThanTheTimeLimitDoesNotEndTheRequest(): void
     {
         $transfer = self::client(self::$folder . '/ca.pem')
-            ->start('https://directory.example:' . self::$port . '/slow', [], 1000, 2500);
+            ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500);
 
-        $this->assertNull($transfer->wait(100));
-        usleep(2700000);
+        $this->assertNull($transfer->wait(0));
+        usleep(1700000);
 
         $this->assertSame(200, self::wait($transfer)->status);
+    }
+
+    /**
+     * A registry as long as the default limit allows is read by waits that
+     * have no time, after a host name lookup and an address that refuses the
+     * connection.
+     */
+    public function testARequestIsReadByWaitsWithNoTime(): void
+    {
+        $this->requireARefusedAddress();
+        $client = new CurlHttpClient(
+            self::$folder . '/ca.pem',
+            null,
+            static fn (string $address): string => $address === '8.8.8.8' ? '::1' : '127.0.0.1',
+            [PHP_BINARY, '-r', 'echo json_encode(["8.8.8.8", "1.1.1.1"]);', '--'],
+            true
+        );
+        $transfer = $client->start('https://directory.example:' . self::$port . '/largest', [], Constants::DEFAULT_MAX_RESPONSE_BYTES, 5000);
+
+        $waits = 0;
+        do {
+            // The pause lets the server answer, so each wait has a step to take.
+            usleep(100000);
+            $response = $transfer->wait(0);
+        } while (++$waits < 200 && $response === null);
+
+        $this->assertNotNull($response);
+        $this->assertSame(200, $response->status);
+        $this->assertSame(Constants::DEFAULT_MAX_RESPONSE_BYTES, strlen((string) $response->body));
     }
 
     /**
@@ -232,13 +263,13 @@ class CurlTransferTests extends TestCase
             self::$folder . '/ca.pem',
             null,
             static fn (string $address): string => '127.0.0.1',
-            [PHP_BINARY, '-r', 'usleep(500000); echo json_encode(["8.8.8.8"]);', '--'],
+            [PHP_BINARY, '-r', 'usleep(100000); echo json_encode(["8.8.8.8"]);', '--'],
             true
         );
-        $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 2000);
+        $transfer = $client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 1500);
 
-        $this->assertNull($transfer->wait(100));
-        usleep(2200000);
+        $this->assertNull($transfer->wait(0));
+        usleep(1700000);
 
         $this->assertSame(200, self::wait($transfer)->status);
     }

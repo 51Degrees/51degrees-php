@@ -37,13 +37,17 @@ class ExampleWebTests extends TestCase
 {
     public static $process;
 
+    /** @var string The address of the example's page */
+    private static $url;
+
     public static function setUpBeforeClass(): void
     {
         // start server
-        self::$process = new Process('php -S localhost:5151 examples/onpremise/gettingStartedWeb.php');
+        $port = Process::freePort();
+        self::$url = "http://localhost:{$port}/";
+        self::$process = new Process("php -S localhost:{$port} examples/onpremise/gettingStartedWeb.php");
         self::$process->start();
-        if (self::$process->status()) {
-            sleep(1);
+        if (self::$process->waitUntilListening($port)) {
             echo "Getting Started Web example has started running.\n";
         } else {
             throw new \Exception("Could not start the Getting Started Web example. \n");
@@ -69,7 +73,7 @@ class ExampleWebTests extends TestCase
             ]
         ]);
 
-        $data = PhpMessage::read(Constants::URL, $context, $headers);
+        $data = PhpMessage::read(self::$url, $context, $headers);
         $responseHeaders = self::parseHeaders($headers);
 
         $this->assertSame(200, $responseHeaders['response_code']);
@@ -90,11 +94,11 @@ class ExampleWebTests extends TestCase
         ]);
 
         $page = PhpMessage::take(function () use (&$context) {
-            return file_get_contents(Constants::URL, false, $context);
+            return file_get_contents(self::$url, false, $context);
         });
         $this->assertStringContainsString('<script src="/51Degrees.core.js"></script>', $page);
 
-        $script = PhpMessage::read(Constants::URL . '51Degrees.core.js', $context, $headers);
+        $script = PhpMessage::read(self::$url . '51Degrees.core.js', $context, $headers);
         $responseHeaders = self::parseHeaders($headers);
 
         $this->assertSame(200, $responseHeaders['response_code']);
@@ -117,13 +121,13 @@ class ExampleWebTests extends TestCase
     {
         $headers = Constants::UA_HEADER . Constants::CHROME_UA . "\r\n";
 
-        $first = self::getHeaders(Constants::URL . '51Degrees.core.js', $headers);
+        $first = self::getHeaders(self::$url . '51Degrees.core.js', $headers);
         $this->assertSame(200, $first['response_code']);
         $this->assertSame('max-age=1800, private', $first['Cache-Control']);
         $this->assertMatchesRegularExpression('/^W\/"[0-9a-f]{32}"$/', $first['ETag']);
 
         $again = self::getHeaders(
-            Constants::URL . '51Degrees.core.js',
+            self::$url . '51Degrees.core.js',
             $headers . 'If-None-Match: ' . $first['ETag'] . "\r\n"
         );
         $this->assertSame(304, $again['response_code']);

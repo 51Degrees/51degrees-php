@@ -224,7 +224,6 @@ class AgentSignatureElement extends FlowElement
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,
-            $this->clock,
             $cacheSize,
             $cacheLifetime,
             $negativeLifetime,

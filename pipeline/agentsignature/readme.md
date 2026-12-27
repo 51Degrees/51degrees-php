@@ -93,7 +93,7 @@ letter case, as a Pipeline configuration file gives them under
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
-| Clock | the system clock | A callable giving the time in seconds, in code only. |
+| Clock | the system clock | A callable giving the time in seconds that `created` and `expires` are compared with, and that the warnings in a supplied cache are timed by, in code only. How long a directory is kept does not follow it. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
 ## Keys and caching in PHP
@@ -123,8 +123,12 @@ signature has verified with, each up to the maximum response size, and up to
 2,000 small entries for the warnings of failed fetches, so give it a size
 limit of its own rather than sharing a store the application needs. Each
 entry is written with a time to live of twice the cache lifetime, as keys
-already held answer for one more lifetime while refreshes fail. A cache that
-fails to read or write is left out, and the element's own cache answers.
+already held answer for one more lifetime while refreshes fail. On Linux,
+processes on one host measure how old an entry is on a clock that setting the
+system time does not move. Elsewhere, and between hosts, its age comes from
+the system time, so keep the clocks of hosts that share a cache in step.
+A cache that fails to read or write is left out, and the element's own cache
+answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 

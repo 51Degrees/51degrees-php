@@ -49,8 +49,6 @@ final class DirectoryCache
 {
     private DirectoryFetcher $fetcher;
     private HttpClient $client;
-    /** @var callable(): float */
-    private $clock;
     private int $size;
     private float $lifetime;
     private float $negativeLifetime;
@@ -69,13 +67,9 @@ final class DirectoryCache
     /** @var array<int, PendingFetch> The fetches started and not yet finished */
     private array $unfinished = [];
 
-    /**
-     * @param callable(): float $clock the time in seconds
-     */
     public function __construct(
         DirectoryFetcher $fetcher,
         HttpClient $client,
-        callable $clock,
         int $size,
         int $lifetimeMs,
         int $negativeLifetimeMs,
@@ -87,7 +81,6 @@ final class DirectoryCache
     ) {
         $this->fetcher = $fetcher;
         $this->client = $client;
-        $this->clock = $clock;
         $this->size = max(1, $size);
         $this->lifetime = $lifetimeMs / 1000;
         $this->negativeLifetime = $negativeLifetimeMs / 1000;
@@ -215,7 +208,6 @@ final class DirectoryCache
 
                 return $fetch;
             },
-            $this->clock,
             $this->lifetime,
             $this->negativeLifetime,
             $this->waitBudgetMs,

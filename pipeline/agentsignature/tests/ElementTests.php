@@ -30,6 +30,7 @@ use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
 use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
+use fiftyone\pipeline\agentsignature\Verification\SignatureBase;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\PipelineBuilder;
@@ -219,6 +220,39 @@ class ElementTests extends TestCase
         }
 
         $this->assertSame(['Verified', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch', 'SignatureMismatch'], $results);
+    }
+
+    public function testAnEmptyPortIsNoPartOfTheAuthority(): void
+    {
+        foreach (['http', 'https', null] as $scheme) {
+            $authorities = [];
+            foreach (['example.com:', '[::1]:', ':', 'example.com:8080'] as $host) {
+                $authorities[] = SignatureBase::authority($host, $scheme);
+            }
+
+            $this->assertSame(['example.com', '[::1]', null, 'example.com:8080'], $authorities);
+        }
+    }
+
+    /**
+     * An empty port after the host is left out of the authority and the
+     * target URI, as the default one is. The host Evidence keeps it.
+     */
+    public function testAnEmptyPortIsLeftOutOfTheAuthorityAndTheTargetUri(): void
+    {
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]);
+        foreach (['http', 'https'] as $scheme) {
+            foreach (['Example.com:' => 'example.com', '[::1]:' => '[::1]', " example.com: \t" => 'example.com'] as $host => $authority) {
+                foreach (['"@authority"' => $authority, '"@target-uri"' => $scheme . '://' . $authority . '/p'] as $component => $value) {
+                    $headers = Harness::signed(['coverAuthority' => false, 'extra' => [[$component, $value]]]);
+
+                    $flowData = Harness::process($pipeline, $headers, ['header.protocol' => $scheme, 'server.request-path' => '/p', 'server.request-query' => ''], $host);
+
+                    $this->assertSame(['Verified', 'Verified'], [Harness::status($flowData), Harness::reason($flowData)], $component . ' from "' . $host . '" over ' . $scheme);
+                    $this->assertSame($host, $flowData->evidence->get('header.host'));
+                }
+            }
+        }
     }
 
     /**

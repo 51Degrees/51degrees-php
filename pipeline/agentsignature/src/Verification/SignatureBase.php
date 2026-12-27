@@ -129,6 +129,10 @@ final class SignatureBase
             }
             $lines[] = $identifier . ': ' . $value . "\n";
         }
+        // With no component, the signature params line is the whole base.
+        if ($length > $limit) {
+            return self::TOO_LARGE;
+        }
         $text = implode('', $lines) . $paramsLine;
 
         return self::BUILT;

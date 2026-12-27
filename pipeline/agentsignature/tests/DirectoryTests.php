@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
+use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
@@ -707,6 +708,27 @@ class DirectoryTests extends TestCase
         }
 
         $this->assertSame(['Verified', 'DirectoryUnavailable'], $results);
+    }
+
+    /**
+     * The signature params line is the whole base of a response signature
+     * that covers no component, and has the length given.
+     */
+    public function testADirectorySignedOverNoComponentIsUsedWithinTheLimit(): void
+    {
+        foreach ([1024 => 'Verified', Constants::MAX_SIGNATURE_BASE_BYTES + 1 => 'DirectoryUnavailable'] as $length => $reason) {
+            $start = '"@signature-params": ();keyid="' . RequestSigner::ED25519_THUMBPRINT .
+                '";tag="http-message-signatures-directory";nonce="';
+            $base = str_pad($start, $length - 1, 'a') . '"';
+            $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directory(), 'application/http-message-signatures-directory+json', [
+                'signature' => ['d=:' . base64_encode(RequestSigner::signBytes($base)) . ':'],
+                'signature-input' => ['d=' . substr($base, strlen('"@signature-params": '))],
+            ]);
+
+            $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
+
+            $this->assertSame($reason, Harness::reason($flowData), $length . ' bytes');
+        }
     }
 
     public function testADocumentOfUpTo64LevelsIsRead(): void

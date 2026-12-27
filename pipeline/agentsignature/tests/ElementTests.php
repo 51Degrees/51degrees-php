@@ -201,6 +201,40 @@ class ElementTests extends TestCase
     }
 
     /**
+     * A target in absolute form with no path has an empty path in the
+     * Evidence, which a signature covers as /.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9421#section-2.2.6
+     */
+    public function testAnEmptyPathIsCoveredAsASlash(): void
+    {
+        $pipeline = Harness::pipeline([Harness::element(Harness::answering())]);
+        foreach (['', '?b=1'] as $query) {
+            $signed = [
+                ['"@path"', '/', 'Verified'],
+                ['"@path"', '', 'SignatureMismatch'],
+                ['"@target-uri"', 'http://target.example/' . $query, 'Verified'],
+                ['"@target-uri"', 'http://target.example' . $query, 'SignatureMismatch'],
+            ];
+            foreach ($signed as [$component, $value, $reason]) {
+                $server = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => 'http://target.example' . $query, 'HTTP_HOST' => 'target.example'];
+                // A signature has to cover the host too, and @target-uri does.
+                $extra = $component === '"@path"' ? [['"@authority"', 'target.example']] : [];
+                $extra[] = [$component, $value];
+                foreach (Harness::signed(['coverAuthority' => false, 'extra' => $extra]) as $name => $header) {
+                    $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $header;
+                }
+                $flowData = $pipeline->createFlowData();
+                $flowData->evidence->setFromWebRequest($server, [], []);
+                $flowData->process();
+
+                $this->assertSame('', $flowData->evidence->get('server.request-path'));
+                $this->assertSame($reason, Harness::reason($flowData), $component . ' over "' . $value . '"');
+            }
+        }
+    }
+
+    /**
      * The base is ASCII, so a value that is not ASCII cannot be rebuilt,
      * whatever text was signed.
      */

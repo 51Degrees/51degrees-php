@@ -191,6 +191,15 @@ final class CurlTransfer implements HttpTransfer
         return $this->couldNotConnect;
     }
 
+    /**
+     * Ends the request and closes its connection. curl holds this object for
+     * its callbacks, so dropping it is not enough.
+     */
+    public function close(): void
+    {
+        $this->release();
+    }
+
     private function finish(int $result): void
     {
         $this->couldNotConnect = $result === CURLE_COULDNT_CONNECT;

@@ -26,7 +26,10 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
+use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -524,6 +527,82 @@ class CurlTransferTests extends TestCase
         unset($transfer);
 
         $this->assertFalse(self::isRunning($pid), 'The lookup process is still running after the request dropped it.');
+    }
+
+    public function testAFetchDroppedHalfwayClosesItsConnection(): void
+    {
+        $addresses = [
+            'looked up on the request' => new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                static fn (string $host): array => ['8.8.8.8'],
+                static fn (string $address): string => '127.0.0.1'
+            ),
+            'looked up in a process' => new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                null,
+                static fn (string $address): string => '127.0.0.1',
+                [PHP_BINARY, __DIR__ . '/scripts/fixed-lookup.php'],
+                true
+            ),
+        ];
+        $collects = gc_enabled();
+        // The connection must not wait for PHP to collect its cycles.
+        gc_disable();
+        try {
+            foreach ($addresses as $lookup => $client) {
+                foreach (['abandoned' => 60000, 'past its time limit' => 3000] as $end => $timeoutMs) {
+                    // It takes the connection and never answers TLS.
+                    $listener = stream_socket_server('tcp://127.0.0.1:0');
+                    $name = (string) stream_socket_get_name($listener, false);
+                    $url = 'https://directory.example:' . substr($name, (int) strrpos($name, ':') + 1) . '/ok';
+                    // The request has more time than the fetch, so the fetch
+                    // is what ends it.
+                    $slower = $this->createStub(HttpClient::class);
+                    $slower->method('start')->willReturnCallback(
+                        static fn (string $url, array $headers, int $maxBytes, int $ms): \fiftyone\pipeline\agentsignature\Http\HttpTransfer =>
+                            $client->start($url, $headers, $maxBytes, 60000)
+                    );
+                    $fetch = new PendingFetch(
+                        (static function () use ($url): \Generator {
+                            return yield new FetchRequest($url, 'application/json');
+                        })(),
+                        $slower,
+                        'test',
+                        1000,
+                        $timeoutMs,
+                        static fn (string $reason): string => $reason
+                    );
+                    $connection = false;
+                    for ($i = 0; $i < 50 && $connection === false && !$fetch->isFinished(); ++$i) {
+                        $fetch->wait(50);
+                        $read = [$listener];
+                        $write = null;
+                        $except = null;
+                        if (stream_select($read, $write, $except, 0) === 1) {
+                            $connection = stream_socket_accept($listener, 1);
+                        }
+                    }
+                    $this->assertNotFalse($connection, $lookup . ', ' . $end);
+                    if ($end === 'abandoned') {
+                        $fetch->abandon();
+                    } else {
+                        $this->assertTrue($fetch->wait(10000));
+                    }
+
+                    // What the client sent of TLS comes first, then its end.
+                    stream_set_timeout($connection, 5);
+                    stream_get_contents($connection);
+                    $this->assertFalse(stream_get_meta_data($connection)['timed_out'], $lookup . ', ' . $end);
+                    $this->assertTrue(feof($connection), $lookup . ', ' . $end);
+                    fclose($connection);
+                    fclose($listener);
+                }
+            }
+        } finally {
+            if ($collects) {
+                gc_enable();
+            }
+        }
     }
 
     public function testWhereNoProcessCanStartTheNameIsLookedUpOnTheRequest(): void

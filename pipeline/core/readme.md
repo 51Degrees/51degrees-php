@@ -95,7 +95,9 @@ detection Getting Started web examples do.
 
 The `header.host` Evidence is the `Host` header, or the authority of the request target where the
 target is in absolute form, such as `http://example.com/page`. The client-side JavaScript calls back
-to that host, unless the JavaScript builder is given one in its settings.
+to that host, unless the JavaScript builder is given one in its settings. A user name and password in
+the target are left out. An `http` or `https` target that names no host gives no `header.host`, and
+then the JavaScript has no address to call back to.
 
 NGINX leaves the authority out of the `REQUEST_URI` it passes to PHP-FPM, so pass it as `HTTP_HOST`.
 With NGINX 1.29.3 or later, add this line beside the other `fastcgi_param` lines.
@@ -104,7 +106,7 @@ With NGINX 1.29.3 or later, add this line beside the other `fastcgi_param` lines
 fastcgi_param HTTP_HOST $host$is_request_port$request_port;
 ```
 
-An earlier NGINX has no variable for the port. There, `fastcgi_param HTTP_HOST $host;` passes the
+An earlier NGINX doesn't have these two variables. There, `fastcgi_param HTTP_HOST $host;` passes the
 host without its port, which suits a site on the default port only.
 
 ## Flow Data and threads

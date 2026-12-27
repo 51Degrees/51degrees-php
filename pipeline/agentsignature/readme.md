@@ -65,7 +65,7 @@ lines.
 fastcgi_param HTTP_HOST $host$is_request_port$request_port;
 ```
 
-An earlier NGINX has no variable for the port. There,
+An earlier NGINX doesn't have these two variables. There,
 `fastcgi_param HTTP_HOST $host;` passes the host without its port, which
 suits a site on the default port only.
 

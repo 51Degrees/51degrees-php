@@ -1,4 +1,5 @@
-# Tests for ci/submodules.ps1, with Pester 5.
+# Tests for ci/submodules.ps1, and for the way ci/update-packages.ps1 uses it,
+# with Pester 5.
 #
 #   Invoke-Pester ci/submodules.Tests.ps1
 #
@@ -142,6 +143,19 @@ Describe 'Update-Submodule' {
         $message | Should -BeLike "*scripts stays at $main*$rc*usually main, into its rc branch*"
     }
 
+    It 'does not name main as the branch to merge when the update goes into main' {
+        $remote = New-Remote
+        Invoke-Git $remote branch rc
+        $rc = Add-Commit $remote 'rc' 'not released'
+        $main = Add-Commit $remote 'main' 'released'
+        $repo = New-Repository $remote $rc
+
+        $message = "$(Update-Submodule $repo 'scripts' 'main' 6>&1)"
+
+        Get-SubmoduleCommit $repo | Should -Be $rc
+        $message | Should -BeLike "*scripts stays at $rc*$main*merge the branch that holds that commit into its main branch*"
+    }
+
     It 'moves a submodule once its rc holds the commit through a merge' {
         $remote = New-Remote
         Invoke-Git $remote branch rc
@@ -254,5 +268,95 @@ Describe 'Get-UpdateBranch' {
         Invoke-Git $repo checkout --quiet -b my-change
 
         { Get-UpdateBranch $repo } | Should -Throw '*my-change*-Branch*'
+    }
+}
+
+Describe 'update-packages.ps1' {
+    BeforeAll {
+        # A remote with File on main and on rc, each holding its branch's name.
+        function New-CopiedRemote([string]$File) {
+            $remote = New-Remote
+            foreach ($branch in 'main', 'rc') {
+                if ($branch -eq 'rc') { Invoke-Git $remote checkout --quiet -b rc }
+                $null = New-Item -ItemType Directory -Force (Split-Path (Join-Path $remote $File))
+                Set-Content -Path (Join-Path $remote $File) -Value $branch
+                Invoke-Git $remote add .
+                Invoke-Git $remote commit --quiet -m $branch
+            }
+            Invoke-Git $remote checkout --quiet main
+            return $remote
+        }
+
+        # A repository with the two submodules at the commit before their
+        # heads, on the branch Current. It has this repository's own update
+        # scripts for the two packages that copy files, and a PHP script that
+        # does nothing in place of the one that compiles the copied scripts.
+        function New-UpdateRepository([string]$Current) {
+            $repo = New-Folder
+            Invoke-Git $repo init --quiet -b $Current
+            foreach ($submodule in @{ Path = 'javascript-templates'; File = 'copied.mustache' },
+                @{ Path = 'derived-properties'; File = 'scripts/copied.yaml' }) {
+                Invoke-Git $repo submodule --quiet add (New-CopiedRemote $submodule.File) $submodule.Path
+                Invoke-Git (Join-Path $repo $submodule.Path) checkout --quiet HEAD~1
+            }
+            $root = Join-Path $PSScriptRoot '..'
+            $paths = 'pipeline/core', 'pipeline/derivedproperty'
+            $null = New-Item -ItemType Directory (Join-Path $repo 'ci')
+            foreach ($script in 'packages.ps1', 'php-messages.ps1', 'submodules.ps1', 'update-packages.ps1') {
+                Copy-Item (Join-Path $PSScriptRoot $script) (Join-Path $repo 'ci')
+            }
+            $packages = Get-Content -Raw (Join-Path $PSScriptRoot 'packages.json') | ConvertFrom-Json
+            ConvertTo-Json -Depth 10 @($packages | Where-Object Path -in $paths) |
+                Set-Content (Join-Path $repo 'ci/packages.json')
+            foreach ($path in $paths) {
+                $null = New-Item -ItemType Directory (Join-Path $repo $path 'ci')
+                foreach ($file in 'composer.json', 'ci/update-packages.ps1') {
+                    Copy-Item (Join-Path $root $path $file) (Join-Path $repo $path $file)
+                }
+            }
+            $null = New-Item -ItemType Directory (Join-Path $repo 'pipeline/core/javascript-templates'),
+                (Join-Path $repo 'pipeline/derivedproperty/scripts'), (Join-Path $repo 'pipeline/derivedproperty/vendor')
+            foreach ($file in 'vendor/autoload.php', 'ci/compile-built-in-scripts.php') {
+                Set-Content (Join-Path $repo 'pipeline/derivedproperty' $file) '<?php'
+            }
+            return $repo
+        }
+
+        # The branch each package's copy came from.
+        function Get-Copied([string]$Repo) {
+            foreach ($copy in 'pipeline/core/javascript-templates/copied.mustache',
+                'pipeline/derivedproperty/scripts/copied.yaml') {
+                $path = Join-Path $Repo $copy
+                (Test-Path $path) ? (Get-Content $path) : 'none'
+            }
+        }
+    }
+
+    It 'copies from the branch the checked out one names' {
+        $repo = New-UpdateRepository 'update-packages/rc'
+
+        & (Join-Path $repo 'ci/update-packages.ps1') -RepoName $repo -OrgName 'test' 6>$null
+
+        Get-Copied $repo | Should -Be 'rc', 'rc'
+    }
+
+    It 'copies from the branch the caller names' {
+        $repo = New-UpdateRepository 'my-change'
+
+        & (Join-Path $repo 'ci/update-packages.ps1') -RepoName $repo -OrgName 'test' -Branch 'main' 6>$null
+
+        Get-Copied $repo | Should -Be 'main', 'main'
+    }
+
+    It 'copies nothing when no branch says where the update goes' {
+        $repo = New-UpdateRepository 'my-change'
+
+        $said = & {
+            { & (Join-Path $repo 'ci/update-packages.ps1') -RepoName $repo -OrgName 'test' } |
+                Should -Throw 'update-packages failed for pipeline/core, pipeline/derivedproperty'
+        } 6>&1
+
+        "$said" | Should -BeLike '*pipeline/core: *-Branch*pipeline/derivedproperty: *-Branch*'
+        Get-Copied $repo | Should -Be 'none', 'none'
     }
 }

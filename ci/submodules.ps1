@@ -84,9 +84,10 @@ function Update-Submodule {
         Write-Host "$Path stays at $current, because the head of $name, $head, is older"
     } else {
         $warning = $env:CI -eq 'true' ? '::warning::' : ''
+        $usually = $ref -eq 'HEAD' -or $Branch -eq 'main' ? '' : ', which is usually main,'
         Write-Host ("$warning$Path stays at $current, because the head of $name, $head, " +
             "does not hold that commit. In the submodule's repository, merge the branch " +
-            "that holds that commit, which is usually main, into $name. The next update " +
+            "that holds that commit$usually into $name. The next update " +
             'then moves the submodule.')
     }
 }

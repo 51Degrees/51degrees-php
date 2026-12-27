@@ -422,8 +422,10 @@ which from the repository root is
   Its `scripts` folder is a copy of the `scripts` folder of the
   `derived-properties` submodule at the root, and its tests run the
   submodule's case files, so never edit a script there. Change the script in
-  derived-properties, then run `ci/update-packages.ps1` from the root, which
-  also rewrites the compiled scripts in its `compiled` folder.
+  derived-properties and push it to the branch the update follows. Then run
+  `ci/update-packages.ps1` from the root with `-Branch`, as
+  [The copied submodules](#the-copied-submodules) says, which also rewrites the
+  compiled scripts in its `compiled` folder.
 - `pipeline/agentsignature`: `51degrees/fiftyone.pipeline.agentsignature`.
   It sets IsCrawler in the device data, through `FlowData::setValue` and
   the `device` key it lists in `getSharedDataKeys`, so it goes after device

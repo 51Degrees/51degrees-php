@@ -36,8 +36,6 @@ final class DirectorySlot
 {
     /** @var callable(): ?PendingFetch gives null where no more fetches may start */
     private $loader;
-    /** @var callable(): float */
-    private $clock;
     private float $lifetime;
     private float $negativeLifetime;
     private int $waitBudgetMs;
@@ -53,19 +51,16 @@ final class DirectorySlot
     /**
      * @param callable(): ?PendingFetch $loader starts a fetch, or gives null
      *   where no more fetches may start
-     * @param callable(): float $clock
      * @param null|callable(): ?DirectoryEntry $load reads the shared cache
      */
     public function __construct(
         callable $loader,
-        callable $clock,
         float $lifetime,
         float $negativeLifetime,
         int $waitBudgetMs,
         ?callable $load = null
     ) {
         $this->loader = $loader;
-        $this->clock = $clock;
         $this->lifetime = $lifetime;
         $this->negativeLifetime = $negativeLifetime;
         $this->waitBudgetMs = $waitBudgetMs;
@@ -170,7 +165,7 @@ final class DirectorySlot
             ? ($entry->maxAge !== null && $entry->maxAge < $this->lifetime ? (float) $entry->maxAge : $this->lifetime)
             : $this->negativeLifetime;
 
-        return ($this->clock)() - $entry->fetchedAt < $limit;
+        return $entry->age() < $limit;
     }
 
     private static function resultOf(PendingFetch $fetch): DirectoryEntry
@@ -205,6 +200,6 @@ final class DirectorySlot
     private function stillUsable(?DirectoryEntry $known): bool
     {
         return $known !== null &&
-            ($this->clock)() - $known->fetchedAt < $this->lifetime + $this->lifetime;
+            $known->age() < $this->lifetime + $this->lifetime;
     }
 }

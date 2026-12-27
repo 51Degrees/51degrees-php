@@ -30,6 +30,7 @@ use fiftyone\pipeline\agentsignature\AgentSignatureElementBuilder;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
+use fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime;
 use fiftyone\pipeline\agentsignature\tests\classes\FakeHttpClient;
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\RequestSigner;
@@ -37,6 +38,8 @@ use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
 use fiftyone\pipeline\core\FlowData;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/classes/ElapsedTime.php';
 
 /**
  * Key directories are cached by each element, and also in a PSR-16 cache
@@ -333,7 +336,7 @@ class SharedCacheTests extends TestCase
     {
         $cache = new ArrayCache();
         self::processed($this->element(Harness::answering(), $cache));
-        $this->now += 24 * 60 * 60 + 1;
+        $this->pass(24 * 60 * 60 + 1);
         $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
         $client->needsMs = 50;
 
@@ -346,7 +349,7 @@ class SharedCacheTests extends TestCase
     {
         $cache = new ArrayCache();
         self::processed($this->element(Harness::answering(), $cache));
-        $this->now += 24 * 60 * 60 + 1;
+        $this->pass(24 * 60 * 60 + 1);
         $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, RequestSigner::directoryWithoutTheKey());
         $client->needsMs = 1000;
 
@@ -363,13 +366,62 @@ class SharedCacheTests extends TestCase
     {
         $cache = new ArrayCache();
         self::processed($this->element(Harness::answering(), $cache));
-        $this->now += 24 * 60 * 60 + 1;
+        $this->pass(24 * 60 * 60 + 1);
         $client = Harness::answering();
 
         $flowData = self::processed($this->element($client, $cache));
 
         $this->assertSame('Verified', Harness::status($flowData));
         $this->assertCount(1, $client->started);
+    }
+
+    /**
+     * An element works out the age of a shared directory once, when it reads
+     * it, so setting the system time after that does not change how long the
+     * directory is used for.
+     */
+    public function testSettingTheSystemTimeDoesNotChangeTheAgeOfASharedDirectoryAlreadyRead(): void
+    {
+        foreach ([-60 * 60, 3 * 24 * 60 * 60] as $forward) {
+            $cache = new ArrayCache();
+            self::processed($this->element(Harness::answering(), $cache));
+            $element = $this->element(Harness::answering(), $cache);
+
+            $counts = [$this->fetchesAfterARequest($element)];
+            $this->setSystemTime($forward);
+            $counts[] = $this->fetchesAfterARequest($element);
+            $this->pass(24 * 60 * 60 - 10);
+            $counts[] = $this->fetchesAfterARequest($element);
+            // An element whose directory is older than its lifetime reads
+            // the cache again, so the cache is emptied here.
+            $cache->clear();
+            $this->pass(10);
+            $counts[] = $this->fetchesAfterARequest($element);
+
+            $this->assertSame([0, 0, 0, 1], $counts, (string) $forward);
+        }
+    }
+
+    /**
+     * An entry dated after the system time, as another host may date it, has
+     * an age of zero when it is read, and is used for one lifetime from then.
+     */
+    public function testASharedDirectoryDatedInTheFutureIsUsedForOneLifetime(): void
+    {
+        $cache = new ArrayCache();
+        self::processed($this->element(Harness::answering(), $cache));
+        $key = (string) array_key_first($cache->values);
+        $cache->values[$key] = ['fetchedAt' => ElapsedTime::systemTime() + 60 * 60] + $cache->values[$key];
+        $element = $this->element(Harness::answering(), $cache);
+
+        $counts = [$this->fetchesAfterARequest($element)];
+        $this->pass(24 * 60 * 60 - 10);
+        $counts[] = $this->fetchesAfterARequest($element);
+        $cache->clear();
+        $this->pass(10);
+        $counts[] = $this->fetchesAfterARequest($element);
+
+        $this->assertSame([0, 0, 1], $counts);
     }
 
     public function testTheEntryIsKeptForTwoLifetimesAndItsKeyIsOnePsr16Allows(): void
@@ -434,6 +486,36 @@ class SharedCacheTests extends TestCase
         new AgentSignatureElement(['Cache' => new \stdClass()]);
     }
 
+    /**
+     * How many fetches the element has made in all once it has verified one
+     * more request.
+     */
+    private function fetchesAfterARequest(AgentSignatureElement $element): int
+    {
+        $this->assertSame('Verified', Harness::status(self::processed($element, (int) $this->now)));
+
+        return $element->fetchCount();
+    }
+
+    /**
+     * Moves the element's clock, the system time, and the time hrtime gives.
+     */
+    private function pass(float $seconds): void
+    {
+        $this->now += $seconds;
+        ElapsedTime::advance($seconds);
+    }
+
+    /**
+     * Sets the element's clock and the system time forward, or back where
+     * the seconds are negative.
+     */
+    private function setSystemTime(float $seconds): void
+    {
+        $this->now += $seconds;
+        ElapsedTime::setSystemTime($seconds);
+    }
+
     private function element(FakeHttpClient $client, ?ArrayCache $cache): AgentSignatureElement
     {
         $builder = (new AgentSignatureElementBuilder())
@@ -468,11 +550,11 @@ class SharedCacheTests extends TestCase
         return $levels[0];
     }
 
-    private static function processed(AgentSignatureElement $element): FlowData
+    private static function processed(AgentSignatureElement $element, int $created = RequestSigner::CREATED): FlowData
     {
         return Harness::process(
             Harness::pipeline([SourceEngine::desktopChrome(), $element]),
-            Harness::signed(['created' => (string) RequestSigner::CREATED])
+            Harness::signed(['created' => (string) $created])
         );
     }
 }

@@ -56,6 +56,10 @@ class AgentSignatureElementBuilder
     }
 
     /**
+     * The clock that created and expires are compared with, and that the
+     * warnings in a supplied cache are timed by. How long a directory is
+     * kept does not follow it.
+     *
      * @param callable(): float $clock gives the time in seconds
      */
     public function setClock(callable $clock): self

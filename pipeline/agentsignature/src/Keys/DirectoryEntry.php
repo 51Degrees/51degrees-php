@@ -36,7 +36,7 @@ final class DirectoryEntry
     public bool $success;
     public ?KeyDirectory $directory;
     public ?AgentCard $card;
-    /** When it was fetched, in seconds on the element's clock. */
+    /** When it was fetched, by now(). */
     public float $fetchedAt;
     public ?string $failureReason;
     /** The response's max-age in seconds, or null. */
@@ -65,8 +65,26 @@ final class DirectoryEntry
     }
 
     /**
+     * The time in seconds that the age of an entry is measured by, which
+     * setting the system time does not change.
+     */
+    public static function now(): float
+    {
+        return hrtime(true) / 1e9;
+    }
+
+    /**
+     * How long ago it was fetched, in seconds.
+     */
+    public function age(): float
+    {
+        return self::now() - $this->fetchedAt;
+    }
+
+    /**
      * The entry as plain values, for a shared cache, holding the documents
-     * as they were fetched and no objects.
+     * as they were fetched and no objects. It gives when it was fetched as
+     * the system time, as another process or host reads it.
      *
      * @return array<string, mixed>
      */
@@ -74,7 +92,7 @@ final class DirectoryEntry
     {
         return [
             'success' => $this->success,
-            'fetchedAt' => $this->fetchedAt,
+            'fetchedAt' => microtime(true) - $this->age(),
             'reason' => $this->failureReason,
             'maxAge' => $this->maxAge,
             'directory' => $this->directoryJson,
@@ -85,7 +103,8 @@ final class DirectoryEntry
 
     /**
      * The entry toArray gave, read again, or null where the values cannot
-     * be read as one.
+     * be read as one. Its age is worked out here once, and is never below
+     * zero. It then grows with now().
      *
      * @param mixed $values
      */
@@ -95,7 +114,7 @@ final class DirectoryEntry
             (!is_int($values['fetchedAt'] ?? null) && !is_float($values['fetchedAt'] ?? null))) {
             return null;
         }
-        $fetchedAt = (float) $values['fetchedAt'];
+        $fetchedAt = self::now() - max(0.0, microtime(true) - (float) $values['fetchedAt']);
         if (!$values['success']) {
             return self::failed($fetchedAt, is_string($values['reason'] ?? null) ? $values['reason'] : 'the fetch failed');
         }

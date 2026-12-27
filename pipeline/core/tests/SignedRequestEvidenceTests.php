@@ -293,6 +293,8 @@ class SignedRequestEvidenceTests extends TestCase
             'http://?a@b',
             'HTTPS://user@/a',
             'http:',
+            'http:a',
+            'http:a/b',
             'http:/a',
             'HTTPS:/a?b',
         ] as $target) {
@@ -311,12 +313,13 @@ class SignedRequestEvidenceTests extends TestCase
 
     /**
      * Only the request target decides whether the request has a host. The
-     * scheme that the server or a proxy in front gives has no part in it.
+     * scheme that the server, a proxy in front, or the Referer header gives
+     * has no part in it.
      */
     public function testTheSchemeOfTheServerOrAProxyDecidesNoHost(): void
     {
         foreach (['/a?b' => 'other.example', '//a' => 'other.example', 'http:/a' => null] as $target => $expected) {
-            foreach (['http', 'https'] as $scheme) {
+            foreach ([['http', []], ['https', []], ['http', ['HTTP_REFERER' => 'https://page.example/']]] as [$scheme, $referer]) {
                 $flowData = self::flowData([
                     'REQUEST_METHOD' => 'GET',
                     'REQUEST_URI' => $target,
@@ -324,7 +327,7 @@ class SignedRequestEvidenceTests extends TestCase
                     'HTTP_X_FORWARDED_PROTO' => $scheme,
                     'HTTPS' => $scheme === 'https' ? 'on' : 'off',
                     'REQUEST_SCHEME' => $scheme,
-                ]);
+                ] + $referer);
 
                 $evidence = $flowData->evidence->getAllIncludingUnaccepted();
                 $this->assertSame($expected, $evidence['header.host'] ?? null, $scheme . ' and ' . $target);

@@ -55,8 +55,8 @@ class ScriptPropertyElement extends FlowElement
  * Measures what minification adds to the time a Pipeline with the
  * JavaScript Builder takes for one request, by timing the same Pipeline with
  * minification on and off in alternate rounds, and checks the median round
- * against a limit. The time is the processor time PHP used, which other work
- * on the machine adds nothing to.
+ * against a limit. The time is the processor time PHP used, so time that other
+ * processes use is not counted.
  */
 class JavaScriptBuilderPerformanceTests extends TestCase
 {

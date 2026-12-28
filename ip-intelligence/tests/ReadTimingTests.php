@@ -34,8 +34,8 @@ use fiftyone\pipeline\ipintelligence\tests\classes\OnPremiseTestCase;
  * order turns round each round, and prints the figures. A read of a value
  * by name is timed against a read by its position, and process on an engine
  * created with no names against one created with every name. The time is
- * the processor time PHP used, which other work on the machine adds nothing
- * to. Each test fails when its multiple passes the limit set from the
+ * the processor time PHP used, so time that other processes use is not
+ * counted. Each test fails when its multiple passes the limit set from the
  * runners' measurements.
  */
 class ReadTimingTests extends OnPremiseTestCase
@@ -47,15 +47,21 @@ class ReadTimingTests extends OnPremiseTestCase
     private const ROUNDS = 9;
 
     /**
-     * Requests in each round of reads, each processing one address.
+     * Requests read in each pass of a round, each processing one address.
      */
-    private const REQUESTS_PER_ROUND = 500;
+    private const REQUESTS_PER_PASS = 500;
 
     /**
-     * Processes in each round of process, which takes much less time than
-     * the reads of a request.
+     * Processes in each pass of a round of process.
      */
-    private const PROCESSES_PER_ROUND = 5000;
+    private const PROCESSES_PER_PASS = 500;
+
+    /**
+     * The least processor time of a round, which makes passes until it has
+     * used this much. Some systems count processor time in steps of 16 ms, so
+     * a round is many steps long.
+     */
+    private const ROUND_MICROSECONDS = 200000;
 
     /**
      * How many times each value is read in a request, after a first read
@@ -80,9 +86,9 @@ class ReadTimingTests extends OnPremiseTestCase
 
     /**
      * The most a read by name may take, as a multiple of a read by
-     * position, both in their fastest round. The most measured was 2.01, in
-     * 538 runs on GitHub's macOS runners, so the limit is about one and a
-     * half times that. The test fails when reading by name takes more than
+     * position, both in their fastest round. The most measured was 2.01, by
+     * elapsed time in 538 runs on GitHub's macOS runners, so the limit is
+     * about one and a half times that. The test fails when reading by name takes more than
      * three times as long as reading by position, which is how SwigData
      * reads.
      */
@@ -220,8 +226,7 @@ class ReadTimingTests extends OnPremiseTestCase
     /**
      * The mean processor time of one read of a value, by name, or by position
      * when the positions are given. Each request is processed and has its
-     * first reads before the time starts, and all of them are then read in
-     * one timed loop, as that time is counted in microseconds.
+     * first reads before the time starts, and a pass reads all of them.
      *
      * @param array<string, string> $names the accessor of each, keyed by name
      * @param null|array<string, int> $positions keyed by name
@@ -232,38 +237,56 @@ class ReadTimingTests extends OnPremiseTestCase
         ?array $positions
     ): float {
         $processed = [];
-        for ($request = 0; $request < self::REQUESTS_PER_ROUND; ++$request) {
+        for ($request = 0; $request < self::REQUESTS_PER_PASS; ++$request) {
             $results = $engine->engine->process(Constants::IPV4_ADDRESS);
             foreach ($names as $name => $accessor) {
                 $results->{$accessor}($name);
             }
             $processed[] = $results;
         }
-        $start = self::processorMicroseconds();
-        foreach ($processed as $results) {
-            for ($read = 0; $read < self::READS_PER_REQUEST; ++$read) {
-                foreach ($names as $name => $accessor) {
-                    $results->{$accessor}(
-                        $positions === null ? $name : $positions[$name]
-                    );
+        $pass = static function () use ($processed, $names, $positions): void {
+            foreach ($processed as $results) {
+                for ($read = 0; $read < self::READS_PER_REQUEST; ++$read) {
+                    foreach ($names as $name => $accessor) {
+                        $results->{$accessor}(
+                            $positions === null ? $name : $positions[$name]
+                        );
+                    }
                 }
             }
-        }
+        };
 
-        return (self::processorMicroseconds() - $start) *
+        return self::microsecondsPerPass($pass) *
             self::NANOSECONDS_PER_MICROSECOND /
-            (self::REQUESTS_PER_ROUND * self::READS_PER_REQUEST * count($names));
+            (self::REQUESTS_PER_PASS * self::READS_PER_REQUEST * count($names));
     }
 
     private static function microsecondsPerProcess(IpIntelligenceOnPremise $engine): float
     {
-        $start = self::processorMicroseconds();
-        for ($process = 0; $process < self::PROCESSES_PER_ROUND; ++$process) {
-            $engine->engine->process(Constants::IPV4_ADDRESS);
-        }
+        $pass = static function () use ($engine): void {
+            for ($process = 0; $process < self::PROCESSES_PER_PASS; ++$process) {
+                $engine->engine->process(Constants::IPV4_ADDRESS);
+            }
+        };
 
-        return (self::processorMicroseconds() - $start) /
-            self::PROCESSES_PER_ROUND;
+        return self::microsecondsPerPass($pass) / self::PROCESSES_PER_PASS;
+    }
+
+    /**
+     * The mean processor time of one pass, over as many as a round needs.
+     */
+    private static function microsecondsPerPass(callable $pass): float
+    {
+        gc_collect_cycles();
+        $passes = 0;
+        $start = self::processorMicroseconds();
+        do {
+            $pass();
+            ++$passes;
+            $used = self::processorMicroseconds() - $start;
+        } while ($used < self::ROUND_MICROSECONDS);
+
+        return $used / $passes;
     }
 
     /**

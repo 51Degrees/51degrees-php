@@ -26,7 +26,10 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
+use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
+use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -55,6 +58,7 @@ class CurlTransferTests extends TestCase
 
     public static function setUpBeforeClass(): void
     {
+        require_once __DIR__ . '/classes/ElapsedTime.php';
         if (!function_exists('curl_init')) {
             return;
         }
@@ -524,6 +528,121 @@ class CurlTransferTests extends TestCase
         unset($transfer);
 
         $this->assertFalse(self::isRunning($pid), 'The lookup process is still running after the request dropped it.');
+    }
+
+    public function testAFetchDroppedHalfwayClosesItsConnection(): void
+    {
+        $addresses = [
+            'looked up on the request' => new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                static fn (string $host): array => ['8.8.8.8'],
+                static fn (string $address): string => '127.0.0.1'
+            ),
+            'looked up in a process' => new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                null,
+                static fn (string $address): string => '127.0.0.1',
+                [PHP_BINARY, __DIR__ . '/scripts/fixed-lookup.php'],
+                true
+            ),
+        ];
+        $collects = gc_enabled();
+        // The connection must not wait for PHP to collect its cycles.
+        gc_disable();
+        try {
+            foreach ($addresses as $lookup => $client) {
+                foreach (['abandoned', 'past its time limit'] as $end) {
+                    // It takes the connection and never answers TLS.
+                    $listener = stream_socket_server('tcp://127.0.0.1:0');
+                    $name = (string) stream_socket_get_name($listener, false);
+                    $url = 'https://directory.example:' . substr($name, (int) strrpos($name, ':') + 1) . '/ok';
+                    // The request has more time than the fetch, so the fetch
+                    // is what ends it. Its limit passes in a wait, once the
+                    // test asks for that.
+                    $timePasses = new \ArrayObject();
+                    $slower = $this->createStub(HttpClient::class);
+                    $slower->method('start')->willReturnCallback(
+                        static fn (string $url, array $headers, int $maxBytes, int $ms): \fiftyone\pipeline\agentsignature\Http\HttpTransfer => new class ($client->start($url, $headers, $maxBytes, 600000), $timePasses) implements \fiftyone\pipeline\agentsignature\Http\HttpTransfer {
+                            private \fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer;
+
+                            private \ArrayObject $timePasses;
+
+                            public function __construct(\fiftyone\pipeline\agentsignature\Http\HttpTransfer $transfer, \ArrayObject $timePasses)
+                            {
+                                $this->transfer = $transfer;
+                                $this->timePasses = $timePasses;
+                            }
+
+                            public function wait(int $milliseconds): ?HttpResponse
+                            {
+                                if (count($this->timePasses) === 0) {
+                                    return $this->transfer->wait($milliseconds);
+                                }
+                                \fiftyone\pipeline\agentsignature\tests\classes\ElapsedTime::advance($milliseconds / 1000);
+
+                                return $this->transfer->wait(0);
+                            }
+                        }
+                    );
+                    $fetch = new PendingFetch(
+                        (static function () use ($url): \Generator {
+                            return yield new FetchRequest($url, 'application/json');
+                        })(),
+                        $slower,
+                        'test',
+                        1000,
+                        60000,
+                        static fn (string $reason): string => $reason
+                    );
+                    $connection = false;
+                    // It ends once the connection is there. The limit of the
+                    // fetch, 60 s, only ends a hang.
+                    while ($connection === false && !$fetch->isFinished()) {
+                        $fetch->wait(50);
+                        $read = [$listener];
+                        $write = null;
+                        $except = null;
+                        if (stream_select($read, $write, $except, 0) === 1) {
+                            $connection = stream_socket_accept($listener, 1);
+                        }
+                    }
+                    $this->assertNotFalse($connection, $lookup . ', ' . $end);
+                    if ($end === 'abandoned') {
+                        $fetch->abandon();
+                    } else {
+                        $timePasses->append(true);
+                        $this->assertTrue($fetch->wait(60000));
+                    }
+
+                    // What the client sent of TLS comes first, then its end.
+                    stream_set_timeout($connection, 5);
+                    stream_get_contents($connection);
+                    $this->assertFalse(stream_get_meta_data($connection)['timed_out'], $lookup . ', ' . $end);
+                    $this->assertTrue(feof($connection), $lookup . ', ' . $end);
+                    fclose($connection);
+                    fclose($listener);
+                }
+            }
+        } finally {
+            if ($collects) {
+                gc_enable();
+            }
+        }
+    }
+
+    public function testAWaitAfterCloseGivesAFailure(): void
+    {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        $address = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
+        $transfer = new \fiftyone\pipeline\agentsignature\Http\CurlTransfer('https://directory.example/ok', [], 1000, 60000, null, $address);
+        $transfer->close();
+
+        $response = $transfer->wait(100);
+        fclose($listener);
+
+        $this->assertNotNull($response);
+        $this->assertSame('the request was closed', $response->error);
+        $this->assertSame($response, $transfer->wait(100));
     }
 
     public function testWhereNoProcessCanStartTheNameIsLookedUpOnTheRequest(): void

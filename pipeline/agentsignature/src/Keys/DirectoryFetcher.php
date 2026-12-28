@@ -433,7 +433,11 @@ final class DirectoryFetcher
             return $value === null ? null : trim($value, SignatureBase::WHITESPACE);
         };
         $base = null;
-        if (SignatureBase::build($candidate->coveredComponents, $candidate->signatureParams, $resolve, $base) !== SignatureBase::BUILT) {
+        $built = SignatureBase::build($candidate->coveredComponents, $candidate->signatureParams, $resolve, $base);
+        if ($built === SignatureBase::TOO_LARGE) {
+            return 'the signature base of the response is too long';
+        }
+        if ($built !== SignatureBase::BUILT) {
             return 'a covered component of the response signature could not be rebuilt';
         }
         $key = $directory->findKey($candidate->keyId);

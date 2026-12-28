@@ -193,8 +193,9 @@ directory last fetched answers while it is less than twice the cache
 lifetime old. An element holds at most 20 fetches unfinished, each with its
 connection open. A request that would start one more is answered in the
 same way where a directory fetched earlier may still answer, and otherwise
-reports Timeout. A fetch past its fetch timeout is dropped on the next
-lookup. A fetch cannot outlive the PHP request that started it.
+reports Timeout. A fetch past its fetch timeout is ended by the next
+request the element processes. The element's `close` method, which
+`Pipeline::close` calls, ends every fetch that has not finished.
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,

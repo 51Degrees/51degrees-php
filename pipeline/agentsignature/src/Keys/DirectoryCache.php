@@ -104,7 +104,7 @@ final class DirectoryCache
      */
     public function unfinishedCount(): int
     {
-        $this->sweep();
+        $this->dropExpired();
 
         return count($this->unfinished);
     }
@@ -119,7 +119,7 @@ final class DirectoryCache
         if ($agent->inlineDirectory !== null) {
             return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
         }
-        $this->sweep();
+        $this->dropExpired();
         $this->refused = false;
 
         return $this->slot((string) $agent->keyUrl, $agent->type)->resolve($waitEnd);
@@ -226,7 +226,7 @@ final class DirectoryCache
      * each that has passed its time limit, which a later lookup of its
      * address starts again.
      */
-    private function sweep(): void
+    public function dropExpired(): void
     {
         foreach ($this->unfinished as $id => $fetch) {
             if ($fetch->isFinished()) {
@@ -236,6 +236,18 @@ final class DirectoryCache
                 unset($this->unfinished[$id]);
             }
         }
+    }
+
+    /**
+     * Ends every fetch that has not finished. The directories fetched are
+     * kept, and a later lookup starts an ended fetch again.
+     */
+    public function close(): void
+    {
+        foreach ($this->unfinished as $fetch) {
+            $fetch->abandon();
+        }
+        $this->unfinished = [];
     }
 
     /**

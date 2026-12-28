@@ -41,6 +41,9 @@ final class FakeHttpClient implements HttpClient
     /** @var array<string> The address of each request started */
     public array $started = [];
 
+    /** How many requests are started and not yet closed */
+    public int $open = 0;
+
     public bool $held = false;
 
     /** @var array<string> The addresses held as every address is where $held is set */
@@ -104,6 +107,12 @@ final class FakeHttpClient implements HttpClient
                 $this->url = $url;
                 $this->maxBytes = $maxBytes;
                 $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+                ++$client->open;
+            }
+
+            public function __destruct()
+            {
+                --$this->client->open;
             }
 
             public function wait(int $milliseconds): ?HttpResponse

@@ -305,6 +305,19 @@ class AgentSignatureElement extends FlowElement
         return $this->cache->unfinishedCount();
     }
 
+    /**
+     * Ends every fetch that has not finished. Pipeline::close calls it. An
+     * element that is used again afterwards starts the fetches it needs.
+     */
+    public function close(): void
+    {
+        $this->cache->close();
+        if ($this->cards !== null && !$this->cards->isFinished()) {
+            $this->cards->abandon();
+            $this->cards = null;
+        }
+    }
+
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
@@ -325,6 +338,7 @@ class AgentSignatureElement extends FlowElement
     public function processInternal(FlowData $flowData): void
     {
         $this->dictionaries = [];
+        $this->endExpiredFetches();
         // Nearly every request has no signature, so that is tested before
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
@@ -729,6 +743,19 @@ class AgentSignatureElement extends FlowElement
         $cards = $this->cards->result();
 
         return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
+    }
+
+    /**
+     * Ends each fetch that has passed its time limit. A directory's fetch can
+     * start again, and the registries are read once, so theirs has failed.
+     */
+    private function endExpiredFetches(): void
+    {
+        $this->cache->dropExpired();
+        if ($this->cards !== null && $this->cards->isExpired()) {
+            // With no time left, this only gives the read its result.
+            $this->cards->waitUntil(0);
+        }
     }
 
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void

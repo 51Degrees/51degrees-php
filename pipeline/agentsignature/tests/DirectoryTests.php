@@ -300,6 +300,94 @@ class DirectoryTests extends TestCase
         $this->assertSame(1, $element->unfinishedFetchCount());
     }
 
+    public function testAnyRequestEndsADirectoryFetchPastItsTimeLimit(): void
+    {
+        $client = new FakeHttpClient();
+        $client->held = true;
+        $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]);
+        $pipeline = self::pipeline($element);
+        Harness::process($pipeline, Harness::signed());
+
+        $this->pass(61);
+        Harness::process($pipeline, []);
+        $this->assertSame(0, $client->open);
+
+        // The next lookup starts the fetch again.
+        Harness::process($pipeline, Harness::signed());
+        $this->assertSame(2, $element->fetchCount());
+    }
+
+    public function testAnyRequestEndsAReadOfTheRegistriesPastItsTimeLimit(): void
+    {
+        $client = Harness::answering();
+        $client->heldUrls = [self::REGISTRY];
+        $logger = self::keepingLogger();
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 100, 'FetchTimeout' => 60000]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $first = Harness::process($pipeline, Harness::signed());
+        $this->pass(30);
+        Harness::process($pipeline, []);
+        $this->assertSame(1, $client->open);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+
+        $this->pass(31);
+        Harness::process($pipeline, []);
+        $this->assertSame(0, $client->open);
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertStringContainsString("'" . self::REGISTRY . "'", $logger->messages['warning'][0]);
+
+        // It isn't read again, and the signature's status stands without it.
+        $last = Harness::process($pipeline, Harness::signed());
+        $this->assertSame(['Verified', 'Verified'], [Harness::status($first), Harness::status($last)]);
+        $this->assertSame([self::REGISTRY], array_values(array_filter($client->started, static fn (string $url): bool => $url === self::REGISTRY)));
+    }
+
+    public function testARequestWithoutASignatureLeavesAReadOfTheRegistriesWithTimeLeft(): void
+    {
+        $client = Harness::answering();
+        $client->heldUrls = [self::REGISTRY];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 100, 'FetchTimeout' => 60000]);
+        $pipeline = self::pipeline($element);
+        Harness::process($pipeline, Harness::signed());
+
+        // The registry can answer from here, but only a request that wants a
+        // card takes the answer.
+        $client->heldUrls = [];
+        Harness::process($pipeline, []);
+        $this->assertSame(1, $client->open);
+
+        Harness::process($pipeline, Harness::signed());
+        $this->assertSame(0, $client->open);
+    }
+
+    public function testClosingThePipelineEndsTheFetchesNotFinished(): void
+    {
+        $client = Harness::answering();
+        $client->heldUrls = [self::REGISTRY];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 100, 'FetchTimeout' => 60000]);
+        $pipeline = self::pipeline($element);
+        Harness::process($pipeline, Harness::signed());
+        $client->held = true;
+        $slow = Harness::signed(['signatureAgent' => 'https://agent1.example']);
+        $this->assertSame('Timeout', Harness::status(Harness::process($pipeline, $slow)));
+        $this->assertSame(2, $client->open);
+
+        $pipeline->close();
+        $this->assertSame(0, $client->open);
+        $this->assertSame(0, $element->unfinishedFetchCount());
+
+        // The directory fetched before still answers, and a request that
+        // needs one of the others starts it again.
+        $fetches = $element->fetchCount();
+        $this->assertSame('Verified', Harness::status(Harness::process($pipeline, Harness::signed())));
+        $this->assertSame($fetches, $element->fetchCount());
+        $this->assertSame(1, $client->open);
+        Harness::process($pipeline, $slow);
+        $this->assertSame($fetches + 1, $element->fetchCount());
+        $this->assertSame(2, $client->open);
+    }
+
     public function testADirectoryPastTwoLifetimesDoesNotAnswerWhileNoFetchCanStart(): void
     {
         ElapsedTime::stop();

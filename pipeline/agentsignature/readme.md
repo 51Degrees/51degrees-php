@@ -201,7 +201,8 @@ The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,
 with no proxy. The address rule is the IANA Special-Purpose Address
 Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
-RFC 8190 section 2.1 defines it), and a multicast address is refused too.
+RFC 8190 section 2.1 defines it), and a multicast or IPv6 site-local
+(RFC 3879) address is refused too.
 The lookup runs in a PHP process of its own, which the client starts with
 `proc_open` and reads without waiting on it, so a request waits for the
 lookup only for the wait budget and then reports Timeout. The process is

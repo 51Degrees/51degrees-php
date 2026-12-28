@@ -60,6 +60,11 @@ class DirectoryTests extends TestCase
 
     private float $now = Harness::NOW;
 
+    protected function tearDown(): void
+    {
+        ElapsedTime::start();
+    }
+
     public function testManyRequestsForOneAgentMakeOneFetch(): void
     {
         $client = Harness::answering();
@@ -92,36 +97,39 @@ class DirectoryTests extends TestCase
 
     public function testTheTimeStartingAFetchTakesCountsAgainstTheWaitBudget(): void
     {
+        ElapsedTime::stop();
         $client = Harness::answering();
         $client->held = true;
         $client->startMs = 800;
         $element = $this->element($client, ['WaitBudget' => 600, 'FetchTimeout' => 5000]);
         $pipeline = self::pipeline($element);
 
-        $started = hrtime(true);
+        $started = ElapsedTime::hrtime(true);
         $flowData = Harness::process($pipeline, Harness::signed());
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $milliseconds = (ElapsedTime::hrtime(true) - $started) / 1000000;
 
         // The start's 0.8 s counts against the 0.6 s budget, so the request
-        // ends soon after the start, well before the 1.4 s the two make.
+        // ends with the start, and not after the 1.4 s the two make.
         $this->assertSame(['Timeout', 'DirectoryPending'], [Harness::status($flowData), Harness::reason($flowData)]);
-        $this->assertLessThan(1.1, $seconds);
+        $this->assertSame(800, $milliseconds);
     }
 
     public function testARegistryStillBeingReadChangesNoSignatureStatus(): void
     {
+        ElapsedTime::stop();
         // The first of two signatures names an agent whose directory lacks
         // its key, and the second an agent whose directory verifies it. Each
         // directory takes 0.1 s, and the registry doesn't answer. Every
         // signature's directory is waited for before the card, so the
-        // second signature verifies and the card gets what is left.
+        // second signature verifies and the card gets the 0.05 s left of the
+        // 0.25 s budget.
         $registry = 'https://registry.example/list';
         $client = (new FakeHttpClient())
             ->addDirectory('https://agent1.example/.well-known/http-message-signatures-directory', RequestSigner::directory())
             ->addDirectory('https://agent2.example/.well-known/http-message-signatures-directory', RequestSigner::directory());
         $client->heldUrls = [$registry];
         $client->needsMs = 100;
-        $element = $this->element($client, ['WaitBudget' => 500, 'FetchTimeout' => 5000, 'Registry' => $registry]);
+        $element = $this->element($client, ['WaitBudget' => 250, 'FetchTimeout' => 5000, 'Registry' => $registry]);
         $headers = [];
         foreach ([1, 2] as $i) {
             $signed = RequestSigner::sign([
@@ -135,17 +143,18 @@ class DirectoryTests extends TestCase
             }
         }
 
-        $started = hrtime(true);
+        $started = ElapsedTime::hrtime(true);
         $flowData = Harness::process(self::pipeline($element), $headers);
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $milliseconds = (ElapsedTime::hrtime(true) - $started) / 1000000;
 
         $this->assertSame(['Verified', 'Verified'], [Harness::status($flowData), Harness::reason($flowData)]);
         $this->assertFalse($flowData->get('agent-signature')->get('AgentSignatureName')->hasValue);
-        $this->assertLessThan(0.8, $seconds);
+        $this->assertSame(250, $milliseconds);
     }
 
     public function testARequestWaitsOneBudgetAcrossItsSignatures(): void
     {
+        ElapsedTime::stop();
         // The first of three signatures names an agent whose directory is
         // read and whose card waits on a registry that doesn't answer. The
         // other two name agents whose directories don't answer. The request
@@ -173,12 +182,12 @@ class DirectoryTests extends TestCase
             }
         }
 
-        $started = hrtime(true);
+        $started = ElapsedTime::hrtime(true);
         $flowData = Harness::process(self::pipeline($element), $headers);
-        $seconds = (hrtime(true) - $started) / 1e9;
+        $milliseconds = (ElapsedTime::hrtime(true) - $started) / 1000000;
 
         $this->assertSame(['Invalid', 'UnknownKey'], [Harness::status($flowData), Harness::reason($flowData)]);
-        $this->assertLessThan(0.8, $seconds);
+        $this->assertSame(500, $milliseconds);
     }
 
     public function testAStartLongerThanTheTimeLimitIsMadeOnce(): void
@@ -233,13 +242,14 @@ class DirectoryTests extends TestCase
 
     public function testAFetchLeftPastItsTimeLimitIsStartedAgain(): void
     {
+        ElapsedTime::stop();
         $client = Harness::answering();
         $client->held = true;
         $element = $this->element($client, ['WaitBudget' => 10, 'FetchTimeout' => 100]);
         $pipeline = self::pipeline($element);
 
         $first = Harness::process($pipeline, Harness::signed());
-        usleep(150000);
+        $this->pass(0.15);
         $client->held = false;
         $second = Harness::process($pipeline, Harness::signed());
 
@@ -267,6 +277,7 @@ class DirectoryTests extends TestCase
 
     public function testNoMoreThanTheMostUnfinishedFetchesAreHeld(): void
     {
+        ElapsedTime::stop();
         $client = new FakeHttpClient();
         $client->held = true;
         $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 1000]);
@@ -282,7 +293,7 @@ class DirectoryTests extends TestCase
 
         // Once their time limit has passed, they are dropped on the next
         // lookup, so a new agent's fetch starts.
-        usleep(1100000);
+        $this->pass(1.1);
         Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://late.example']));
 
         $this->assertCount($limit + 1, $client->started);
@@ -291,6 +302,7 @@ class DirectoryTests extends TestCase
 
     public function testADirectoryPastTwoLifetimesDoesNotAnswerWhileNoFetchCanStart(): void
     {
+        ElapsedTime::stop();
         $client = Harness::answering();
         $element = $this->element($client, ['CacheLifetime' => 1000, 'WaitBudget' => 1, 'FetchTimeout' => 5000]);
         $pipeline = self::pipeline($element);
@@ -1500,6 +1512,7 @@ class DirectoryTests extends TestCase
      */
     public function testAFetchWithNoTimeLeftWritesNoWarning(): void
     {
+        ElapsedTime::stop();
         $cardUrl = 'https://agent.example/card';
         $keysUrl = 'https://agent.example/keys';
         $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];

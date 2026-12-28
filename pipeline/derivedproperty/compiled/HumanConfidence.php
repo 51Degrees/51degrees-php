@@ -24,18 +24,18 @@
 // Written by ci/compile-built-in-scripts.php from scripts/HumanConfidence.yaml. Do not edit.
 
 return array (
-  'sha256' => 'e6a15fb5dc85ea9ef6af7add8859f01a513c737fb415f42659cd62ccc544f39a',
+  'sha256' => '2440f4cf6ce2672326ad0be140d92d328fb2418297291a36fdfafed8bd04d861',
   'script' => 
   array (
     'format' => 1,
     'name' => 'HumanConfidence',
-    'version' => '0.10.0',
+    'version' => '0.8.0',
     'deprecated' => false,
     'deprecationNote' => NULL,
     'output' => 
     array (
       'Name' => 'HumanConfidence',
-      'Description' => 'The confidence that the request came from a device being used by a human who is viewing the page. Returns one of High, Medium or Low. Where it can\'t be worked out, it has no value, with a message saying why.',
+      'Description' => 'The confidence that the request came from a device being used by a human who is viewing the page. Returns one of High, Medium, Low or Unknown. Whether the browser window was in view cannot be known from the request alone, so until the 51Degrees JavaScript has run the answer is Unknown.',
       'ValueType' => 'string',
       'IsList' => false,
       'Values' => 
@@ -54,6 +54,11 @@ return array (
         array (
           'Name' => 'Low',
           'Description' => 'Almost certainly no human is directly involved in viewing the page content.',
+        ),
+        3 => 
+        array (
+          'Name' => 'Unknown',
+          'Description' => 'The 51Degrees JavaScript has not run on this request, so whether the browser window was in view was never measured and no confidence can be given. The first request of a session, and every request of an integration that never runs the JavaScript, answers this.',
         ),
       ),
       'IsMandatory' => false,
@@ -89,7 +94,7 @@ return array (
       array (
         'key' => 'device.haswebdriver',
         'name' => 'device.HasWebDriver',
-        'type' => 'bool',
+        'type' => 'string',
         'elementKey' => 'device',
         'propertyName' => 'HasWebDriver',
       ),
@@ -105,7 +110,7 @@ return array (
       array (
         'key' => 'device.isvisible',
         'name' => 'device.IsVisible',
-        'type' => 'bool',
+        'type' => 'string',
         'elementKey' => 'device',
         'propertyName' => 'IsVisible',
       ),
@@ -183,9 +188,9 @@ return array (
           'slot' => 1,
           'propertyName' => 'device.HasWebDriver',
           'op' => 'Eq',
-          'operand' => true,
-          'value' => true,
-          'type' => 'bool',
+          'operand' => 'True',
+          'value' => 'True',
+          'type' => 'string',
         ),
       ),
       2 => 
@@ -204,6 +209,34 @@ return array (
       ),
       3 => 
       array (
+        'name' => 'WindowNotMeasured',
+        'condition' => 
+        array (
+          'kind' => 'compare',
+          'slot' => 3,
+          'propertyName' => 'device.IsVisible',
+          'op' => 'Eq',
+          'operand' => 'Unknown',
+          'value' => 'Unknown',
+          'type' => 'string',
+        ),
+      ),
+      4 => 
+      array (
+        'name' => 'WebDriverNotAsked',
+        'condition' => 
+        array (
+          'kind' => 'compare',
+          'slot' => 1,
+          'propertyName' => 'device.HasWebDriver',
+          'op' => 'Eq',
+          'operand' => 'Unknown',
+          'value' => 'Unknown',
+          'type' => 'string',
+        ),
+      ),
+      5 => 
+      array (
         'name' => 'WindowInView',
         'condition' => 
         array (
@@ -211,12 +244,12 @@ return array (
           'slot' => 3,
           'propertyName' => 'device.IsVisible',
           'op' => 'Eq',
-          'operand' => true,
-          'value' => true,
-          'type' => 'bool',
+          'operand' => 'True',
+          'value' => 'True',
+          'type' => 'string',
         ),
       ),
-      4 => 
+      6 => 
       array (
         'name' => 'PreviewIsFresh',
         'condition' => 
@@ -257,7 +290,7 @@ return array (
           ),
         ),
       ),
-      5 => 
+      7 => 
       array (
         'name' => 'PreviewIsCurrent',
         'condition' => 
@@ -298,7 +331,7 @@ return array (
           ),
         ),
       ),
-      6 => 
+      8 => 
       array (
         'name' => 'BrowserIsCurrent',
         'condition' => 
@@ -337,12 +370,12 @@ return array (
             array (
               'kind' => 'check',
               'name' => 'PreviewIsCurrent',
-              'index' => 5,
+              'index' => 7,
             ),
           ),
         ),
       ),
-      7 => 
+      9 => 
       array (
         'name' => 'BrowserIsFresh',
         'condition' => 
@@ -381,12 +414,12 @@ return array (
             array (
               'kind' => 'check',
               'name' => 'PreviewIsFresh',
-              'index' => 4,
+              'index' => 6,
             ),
           ),
         ),
       ),
-      8 => 
+      10 => 
       array (
         'name' => 'AddressNotAgainstHuman',
         'condition' => 
@@ -417,7 +450,7 @@ return array (
           ),
         ),
       ),
-      9 => 
+      11 => 
       array (
         'name' => 'ConnectionCarriesPeople',
         'condition' => 
@@ -476,21 +509,24 @@ return array (
       array (
         'when' => 
         array (
-          'kind' => 'aggregate',
-          'agg' => 'Failed',
-          'group' => 
+          'kind' => 'any',
+          'items' => 
           array (
-            0 => 3,
-            1 => 7,
-            2 => 6,
-            3 => 8,
-            4 => 9,
+            0 => 
+            array (
+              'kind' => 'check',
+              'name' => 'WindowNotMeasured',
+              'index' => 3,
+            ),
+            1 => 
+            array (
+              'kind' => 'check',
+              'name' => 'WebDriverNotAsked',
+              'index' => 4,
+            ),
           ),
-          'op' => 'Eq',
-          'operand' => 0,
-          'value' => 0,
         ),
-        'value' => 'High',
+        'value' => 'Unknown',
       ),
       4 => 
       array (
@@ -500,10 +536,30 @@ return array (
           'agg' => 'Failed',
           'group' => 
           array (
-            0 => 3,
-            1 => 6,
+            0 => 5,
+            1 => 9,
             2 => 8,
-            3 => 9,
+            3 => 10,
+            4 => 11,
+          ),
+          'op' => 'Eq',
+          'operand' => 0,
+          'value' => 0,
+        ),
+        'value' => 'High',
+      ),
+      5 => 
+      array (
+        'when' => 
+        array (
+          'kind' => 'aggregate',
+          'agg' => 'Failed',
+          'group' => 
+          array (
+            0 => 5,
+            1 => 8,
+            2 => 10,
+            3 => 11,
           ),
           'op' => 'Le',
           'operand' => 1,
@@ -511,7 +567,7 @@ return array (
         ),
         'value' => 'Medium',
       ),
-      5 => 
+      6 => 
       array (
         'when' => NULL,
         'value' => 'Low',

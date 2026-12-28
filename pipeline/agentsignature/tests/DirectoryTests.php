@@ -291,8 +291,7 @@ class DirectoryTests extends TestCase
         $this->assertCount($limit, $client->started);
         $this->assertSame($limit, $element->unfinishedFetchCount());
 
-        // Once their time limit has passed, they are dropped on the next
-        // lookup, so a new agent's fetch starts.
+        // Once their time limit has passed, a new agent's fetch starts.
         $this->pass(1.1);
         Harness::process($pipeline, Harness::signed(['signatureAgent' => 'https://late.example']));
 
@@ -307,6 +306,7 @@ class DirectoryTests extends TestCase
         $element = $this->element($client, ['WaitBudget' => 1, 'FetchTimeout' => 60000]);
         $pipeline = self::pipeline($element);
         Harness::process($pipeline, Harness::signed());
+        $this->assertSame(1, $element->unfinishedFetchCount());
 
         $this->pass(61);
         Harness::process($pipeline, []);
@@ -386,6 +386,24 @@ class DirectoryTests extends TestCase
         Harness::process($pipeline, $slow);
         $this->assertSame($fetches + 1, $element->fetchCount());
         $this->assertSame(2, $client->open);
+    }
+
+    public function testClosingThePipelineKeepsTheCardsReadFromARegistry(): void
+    {
+        $cardUrl = 'https://agent.example/card.json';
+        $card = ['client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL];
+        $client = Harness::answering()
+            ->add(self::REGISTRY, new HttpResponse(200, ['content-type' => ['text/plain']], $cardUrl . "\n", self::REGISTRY))
+            ->add($cardUrl, new HttpResponse(200, ['content-type' => ['application/json']], (string) json_encode($card), $cardUrl));
+        $pipeline = self::pipeline($this->element($client, ['Registry' => self::REGISTRY]));
+        Harness::process($pipeline, Harness::signed());
+        $started = $client->started;
+
+        $pipeline->close();
+
+        $flowData = Harness::process($pipeline, Harness::signed());
+        $this->assertSame('Listed Agent', $flowData->get('agent-signature')->get('AgentSignatureName')->value);
+        $this->assertSame($started, $client->started);
     }
 
     public function testADirectoryPastTwoLifetimesDoesNotAnswerWhileNoFetchCanStart(): void

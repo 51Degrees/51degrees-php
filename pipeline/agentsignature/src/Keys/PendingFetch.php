@@ -106,8 +106,8 @@ final class PendingFetch
     }
 
     /**
-     * Drops the request in progress, closing its connection. The fetch
-     * stays unfinished.
+     * Drops the request in progress, which closes its connection where the
+     * element's own client made it. The fetch stays unfinished.
      */
     public function abandon(): void
     {

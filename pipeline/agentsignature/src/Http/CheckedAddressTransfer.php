@@ -68,7 +68,7 @@ final class CheckedAddressTransfer implements HttpTransfer
     }
 
     /**
-     * Closes the connection of a request dropped while it runs.
+     * Closes the connection of a request dropped before it finished.
      */
     public function __destruct()
     {

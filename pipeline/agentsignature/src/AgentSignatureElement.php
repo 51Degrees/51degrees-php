@@ -329,12 +329,12 @@ class AgentSignatureElement extends FlowElement
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
         if ($this->trustForwardedEvidence &&
-            (self::evidence($flowData, 'query.' . Constants::SIGNATURE) !== null ||
-                self::evidence($flowData, 'query.' . Constants::SIGNATURE_INPUT) !== null)) {
+            (self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE) !== null ||
+                self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE_INPUT) !== null)) {
             $prefix = 'query.';
         }
-        $signature = self::evidence($flowData, $prefix . Constants::SIGNATURE);
-        $input = self::evidence($flowData, $prefix . Constants::SIGNATURE_INPUT);
+        $signature = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE);
+        $input = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_INPUT);
         if ($signature === null && $input === null) {
             $flowData->setElementData(new AgentSignatureData($this, self::absent()));
 
@@ -375,7 +375,7 @@ class AgentSignatureElement extends FlowElement
         }
 
         $agents = null;
-        $agentHeader = self::evidence($flowData, $prefix . Constants::SIGNATURE_AGENT);
+        $agentHeader = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_AGENT);
         if ($agentHeader !== null) {
             $agents = SignatureAgentEntry::parse($agentHeader, $this->allowLegacySignatureAgent);
             if ($agents === null) {
@@ -790,6 +790,20 @@ class AgentSignatureElement extends FlowElement
         } catch (\Throwable $e) {
             // The logger failed, so there is nowhere to log it.
         }
+    }
+
+    /**
+     * The value of a signature header as text, or null where it is not
+     * there. A value of nothing but spaces and tabs is not there either,
+     * because a structured field with no members is not sent at all.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9651#section-3.2
+     */
+    private static function signatureHeader(FlowData $flowData, string $key): ?string
+    {
+        $value = self::evidence($flowData, $key);
+
+        return $value === null || trim($value, SignatureBase::WHITESPACE) === '' ? null : $value;
     }
 
     /**

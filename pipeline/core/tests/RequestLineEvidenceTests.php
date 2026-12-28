@@ -114,6 +114,20 @@ class RequestLineEvidenceTests extends TestCase
                 'http://example.com',
                 ['GET', '', '']
             ],
+            'absolute form, ended by a fragment' => [
+                'GET',
+                'http://example.com#x/page?y=1',
+                ['GET', '#x/page', 'y=1']
+            ],
+            'absolute form with no authority' => [
+                'GET',
+                'http:/page?x=1',
+                ['GET', '/page', 'x=1']
+            ],
+            'a scheme and a name' => ['GET', 'http:a', ['GET', 'a', '']],
+            'a scheme and a path with no slash first' => ['GET', 'http:a/b', ['GET', 'a/b', '']],
+            'a scheme alone' => ['GET', 'http:', ['GET', '', '']],
+            'a scheme and a query' => ['GET', 'http:?x=1', ['GET', '', 'x=1']],
             'asterisk form' => ['OPTIONS', '*', ['OPTIONS', '*', '']],
         ];
     }

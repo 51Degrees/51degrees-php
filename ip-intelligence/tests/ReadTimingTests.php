@@ -33,29 +33,37 @@ use fiftyone\pipeline\ipintelligence\tests\classes\OnPremiseTestCase;
  * Times the native engine with the data file, in alternate rounds whose
  * order turns round each round, and prints the figures. A read of a value
  * by name is timed against a read by its position, and process on an engine
- * created with no names against one created with every name. Each test
- * fails when its multiple passes the limit set from the runners'
- * measurements.
+ * created with no names against one created with every name. The time is
+ * the processor time PHP used, which other work on the machine adds nothing
+ * to. Each test fails when its multiple passes the limit set from the
+ * runners' measurements.
  */
 class ReadTimingTests extends OnPremiseTestCase
 {
     /**
-     * Rounds timed. A read compares each side's fastest round, because on a
-     * shared runner the slower rounds carry other work's time. Process
-     * compares the median round's.
+     * Rounds timed. A read compares each side's fastest round, and process
+     * the median round's.
      */
     private const ROUNDS = 9;
 
     /**
-     * Requests in each round, each processing one address.
+     * Requests in each round of reads, each processing one address.
      */
     private const REQUESTS_PER_ROUND = 500;
+
+    /**
+     * Processes in each round of process, which takes much less time than
+     * the reads of a request.
+     */
+    private const PROCESSES_PER_ROUND = 5000;
 
     /**
      * How many times each value is read in a request, after a first read
      * that walks the graphs, so that only the reads are timed.
      */
     private const READS_PER_REQUEST = 5;
+
+    private const MICROSECONDS_PER_SECOND = 1000000;
 
     private const NANOSECONDS_PER_MICROSECOND = 1000;
 
@@ -210,8 +218,10 @@ class ReadTimingTests extends OnPremiseTestCase
     }
 
     /**
-     * The mean time of one read of a value, by name, or by position when
-     * the positions are given.
+     * The mean processor time of one read of a value, by name, or by position
+     * when the positions are given. Each request is processed and has its
+     * first reads before the time starts, and all of them are then read in
+     * one timed loop, as that time is counted in microseconds.
      *
      * @param array<string, string> $names the accessor of each, keyed by name
      * @param null|array<string, int> $positions keyed by name
@@ -221,13 +231,16 @@ class ReadTimingTests extends OnPremiseTestCase
         array $names,
         ?array $positions
     ): float {
-        $elapsed = 0;
+        $processed = [];
         for ($request = 0; $request < self::REQUESTS_PER_ROUND; ++$request) {
             $results = $engine->engine->process(Constants::IPV4_ADDRESS);
             foreach ($names as $name => $accessor) {
                 $results->{$accessor}($name);
             }
-            $start = hrtime(true);
+            $processed[] = $results;
+        }
+        $start = self::processorMicroseconds();
+        foreach ($processed as $results) {
             for ($read = 0; $read < self::READS_PER_REQUEST; ++$read) {
                 foreach ($names as $name => $accessor) {
                     $results->{$accessor}(
@@ -235,22 +248,34 @@ class ReadTimingTests extends OnPremiseTestCase
                     );
                 }
             }
-            $elapsed += hrtime(true) - $start;
         }
 
-        return $elapsed /
+        return (self::processorMicroseconds() - $start) *
+            self::NANOSECONDS_PER_MICROSECOND /
             (self::REQUESTS_PER_ROUND * self::READS_PER_REQUEST * count($names));
     }
 
     private static function microsecondsPerProcess(IpIntelligenceOnPremise $engine): float
     {
-        $start = hrtime(true);
-        for ($request = 0; $request < self::REQUESTS_PER_ROUND; ++$request) {
+        $start = self::processorMicroseconds();
+        for ($process = 0; $process < self::PROCESSES_PER_ROUND; ++$process) {
             $engine->engine->process(Constants::IPV4_ADDRESS);
         }
 
-        return (hrtime(true) - $start) /
-            self::NANOSECONDS_PER_MICROSECOND / self::REQUESTS_PER_ROUND;
+        return (self::processorMicroseconds() - $start) /
+            self::PROCESSES_PER_ROUND;
+    }
+
+    /**
+     * The processor time this PHP has used.
+     */
+    private static function processorMicroseconds(): int
+    {
+        $usage = getrusage();
+
+        return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) *
+            self::MICROSECONDS_PER_SECOND +
+            $usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec'];
     }
 
     /**

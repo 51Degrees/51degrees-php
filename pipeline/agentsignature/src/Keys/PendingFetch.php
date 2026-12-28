@@ -60,14 +60,15 @@ final class PendingFetch
     private bool $finished = false;
     /** @var mixed */
     private $result = null;
-    /** @var callable(string, ?FetchRequest, bool): mixed gives the result of a fetch that failed */
+    /** @var callable(string, ?FetchRequest, bool, bool): mixed gives the result of a fetch that failed */
     private $onFailure;
 
     /**
-     * @param callable(string, ?FetchRequest, bool): mixed $onFailure gives
+     * @param callable(string, ?FetchRequest, bool, bool): mixed $onFailure gives
      *   the result of a fetch that threw or ran out of time, from the reason,
-     *   the request it was on, or null where it had made none, and whether
-     *   that request was tried
+     *   the request it was on, or null where it had made none, whether
+     *   that request was tried, and whether the reason is the message of
+     *   what it threw
      */
     public function __construct(
         \Generator $fetch,
@@ -226,7 +227,7 @@ final class PendingFetch
                 $this->startFailure = HttpResponse::failed($request->url, $e->getMessage());
             }
         } catch (\Throwable $e) {
-            $this->fail($e->getMessage());
+            $this->fail($e->getMessage(), true, true);
         }
     }
 
@@ -241,11 +242,12 @@ final class PendingFetch
      *
      * @param bool $tried whether the request the fetch was on was tried,
      *   which it is not where no time was left for it
+     * @param bool $thrown whether the reason is the message of what it threw
      */
-    private function fail(string $reason, bool $tried = true): void
+    private function fail(string $reason, bool $tried = true, bool $thrown = false): void
     {
         $this->finished = true;
         $this->transfer = null;
-        $this->result = ($this->onFailure)($reason, $this->request, $tried);
+        $this->result = ($this->onFailure)($reason, $this->request, $tried, $thrown);
     }
 }

@@ -162,6 +162,26 @@ final class HumanConfidenceTransactions
     }
 
     /**
+     * The transaction kept for the page id, which stays kept, or null where
+     * none is. Private as take() is. The Cloud Request Engine calls it only
+     * to leave the transaction out of error messages and log entries.
+     */
+    // @phpstan-ignore-next-line The Cloud Request Engine calls it in this class's scope.
+    private function peek(?string $pageId): ?string
+    {
+        if ($pageId === null || $pageId === '') {
+            return null;
+        }
+        $file = $this->file($pageId);
+        if (!is_file($file) || $this->folderRefusal() !== null) {
+            return null;
+        }
+        $transaction = self::quietly(fn () => file_get_contents($file));
+
+        return is_string($transaction) && $transaction !== '' ? $transaction : null;
+    }
+
+    /**
      * The file a page's transaction is kept in. The page id comes back
      * from the request, so the name is its hash, which holds nothing that
      * could name another folder.

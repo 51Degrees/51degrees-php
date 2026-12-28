@@ -511,6 +511,270 @@ class CredentialsTests extends TestCase
         }
     }
 
+    /**
+     * The key as written, in lower case, and escaped for a URL and by JSON,
+     * and one key of several joined in the setting.
+     */
+    public function testTheLicenseKeyIsHiddenInAValueAndAReason(): void
+    {
+        foreach ([
+            ['SECRET+KEY123', 'SECRET+KEY123'],
+            ['SECRET+KEY123', 'secret+key123'],
+            ['SECRET+KEY123', 'SECRET\u002BKEY123'],
+            ['SECRET+KEY123', 'SECRET%2bKEY123'],
+            ['SECRET+KEY123|OTHER+KEY456', 'other+key456'],
+            ['SECRET+KEY123, OTHER+KEY456', 'OTHER+KEY456'],
+        ] as [$setting, $sent]) {
+            $answer = '{"device": {"ismobile": null, "ismobilenullreason": "Not with KEY.", ' .
+                '"name": "Is \"KEY\"", "id": 12345678901234567890, "price": 51.50, "none": {}, "names": ["KEY"]}}';
+            $engine = new CloudRequestEngine([
+                'licenseKey' => $setting,
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $this->recordingClient(null, str_replace('KEY"', $sent . '"', str_replace(
+                    ['KEY.', 'KEY\\"'],
+                    [$sent . '.', $sent . '\\"'],
+                    $answer
+                ))),
+            ]);
+            $device = new CloudEngine();
+            $device->dataKey = 'device';
+            $data = (new PipelineBuilder())->add($engine)->add($device)->build()->createFlowData();
+            $data->process();
+
+            $this->assertSame('Not with (hidden).', $data->device->ismobile->noValueMessage, $sent);
+            // Everything else stays as the cloud service sent it.
+            $this->assertSame(
+                str_replace(['KEY.', 'KEY'], ['(hidden).', '(hidden)'], $answer),
+                $data->getFromElement($engine)->cloud,
+                $sent
+            );
+        }
+    }
+
+    /** The key is hidden in text that isn't JSON, a member name, and a number. */
+    public function testTheLicenseKeyIsHiddenInTextANameAndANumber(): void
+    {
+        foreach ([
+            ['SECRET+KEY/1', '<p>SECRET%2BKEY%2f1</p>', '<p>(hidden)</p>'],
+            ['SECRET+KEY/1', '{"SECRET\\u002BKEY\\/1": 1.50}', '{"(hidden)": 1.50}'],
+            ['SECRET+KEY/1', '{"a": "\\u0053ECRET+KEY\\/1"}', '{"a": "(hidden)"}'],
+            ['12345678901234567890', '{"a": 12345678901234567890, "b": 1.0}', '{"a": "(hidden)", "b": 1.0}'],
+        ] as [$key, $answer, $shown]) {
+            $engine = new CloudRequestEngine([
+                'licenseKey' => $key,
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $this->recordingClient(null, $answer),
+            ]);
+            $data = (new PipelineBuilder())->add($engine)->build()->createFlowData();
+            try {
+                $data->process();
+            } catch (\Throwable $notJson) {
+                // The pipeline says so once the answer is kept.
+            }
+
+            $this->assertSame($shown, $data->getFromElement($engine)->cloud);
+        }
+    }
+
+    /** The key is hidden in what the engine reads when it is built. */
+    public function testTheLicenseKeyIsHiddenInTheDiscoveryResults(): void
+    {
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willReturnCallback(
+            static fn (string $type, string $url): string => stripos($url, 'evidencekeys') !== false
+                ? '["query.SECRET\\u002BKEY1"]'
+                : '{"Products": {"device": {"Properties": [{"Name": "IsMobile", "Type": "Boolean", ' .
+                    '"Description": "For SECRET\\u002BKEY1"}]}}}'
+        );
+        $engine = new CloudRequestEngine([
+            'licenseKey' => 'SECRET+KEY1',
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $client,
+        ]);
+        $this->assertSame('For (hidden)', $engine->flowElementProperties['device']['ismobile']['description']);
+        $this->assertStringNotContainsString('SECRET', print_r($engine->getDiscoveryResults(), true));
+    }
+
+    /**
+     * An exception of the caller's own client, of any type, is the one given
+     * with the key hidden in its message and its stack trace. A
+     * CloudRequestException also has it hidden in its headers.
+     */
+    public function testAnExceptionOfTheClientHasNoLicenseKey(): void
+    {
+        foreach ([
+            static fn (string $body): \Throwable => new CloudRequestException(
+                "Refused {$body}",
+                403,
+                ['X-Echo' => $body, "X-{$body}" => 'name'],
+                [$body],
+                [$body]
+            ),
+            static fn (string $body): \Throwable => new \DomainException("Refused {$body}", 3, new \Exception($body)),
+            static fn (string $body): \Throwable => new \TypeError("Refused {$body}", 3, new \Exception($body)),
+        ] as $failure) {
+            $thrown = null;
+            $sending = false;
+            $client = $this->createStub(HttpClient::class);
+            $answers = $this->recordingClient();
+            $client->method('makeCloudRequest')->willReturnCallback(
+                static function (string $type, string $url, ?string $content, ?string $origin) use ($failure, $answers, &$thrown, &$sending): string {
+                    if ($sending) {
+                        throw $thrown = $failure((string) $content);
+                    }
+
+                    return $answers->makeCloudRequest($type, $url, $content, $origin);
+                }
+            );
+            $engine = new CloudRequestEngine([
+                'licenseKey' => 'SECRET+KEY/1=',
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $client,
+            ]);
+            $sending = true;
+            $logger = self::memoryLogger();
+            $data = (new PipelineBuilder())->add($engine)->addLogger($logger)->build()->createFlowData();
+            try {
+                $data->process();
+                $this->fail('The failure was not thrown.');
+            } catch (\Throwable $e) {
+                $given = $e;
+            }
+            while ($given !== null && $given !== $thrown) {
+                $given = $given->getPrevious();
+            }
+            $this->assertSame($thrown, $given);
+            $this->assertStringContainsString('license=(hidden)', $thrown->getMessage());
+            // The rest of the site's own exception is as it was.
+            $own = !$thrown instanceof CloudRequestException;
+            $previous = $thrown->getPrevious();
+            $this->assertSame($own, $previous !== null && strpos($previous->getMessage(), 'SECRET') !== false);
+            $held = [$logger->messages, $own ? [] : get_object_vars($thrown)];
+            for ($each = $e; $each !== null; $each = $each === $thrown ? null : $each->getPrevious()) {
+                $held[] = $each->getMessage();
+                $arguments = array_column($each->getTrace(), 'args');
+                array_walk_recursive($arguments, static function ($argument) use (&$held): void {
+                    // An object can hold the whole test run.
+                    $held[] = is_string($argument) ? $argument : '';
+                });
+            }
+            $this->assertStringNotContainsString('SECRET', print_r($held, true));
+        }
+    }
+
+    /** An exception of the site's own logger has no key either. */
+    public function testAnExceptionOfTheLoggerHasNoLicenseKey(): void
+    {
+        $logger = new class ('trace') extends Logger {
+            public function logInternal(array $log): void
+            {
+                if (strpos($log['message'], 'a warning') !== false) {
+                    throw new \DomainException('The log is full.');
+                }
+            }
+        };
+        $engine = new CloudRequestEngine([
+            'licenseKey' => 'SECRET+KEY/1=',
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $this->recordingClient(null, '{"device": {}, "warnings": ["a warning"]}'),
+        ]);
+        $data = (new PipelineBuilder())->add($engine)->addLogger($logger)->build()->createFlowData();
+        $given = null;
+        try {
+            $data->process();
+        } catch (\Throwable $e) {
+            $given = $e;
+        }
+        while ($given !== null && !$given instanceof \DomainException) {
+            $given = $given->getPrevious();
+        }
+        $this->assertNotNull($given);
+        $arguments = array_column($given->getTrace(), 'args');
+        $text = '';
+        array_walk_recursive($arguments, static function ($argument) use (&$text): void {
+            // An object can hold the whole test run.
+            $text .= is_string($argument) ? $argument . "\n" : '';
+        });
+        $this->assertStringContainsString('license=(hidden)', $text);
+        $this->assertStringNotContainsString('SECRET', $text);
+    }
+
+    /**
+     * A key that is a number is hidden where it is an entry of the errors
+     * array.
+     */
+    public function testAKeyThatIsANumberIsHiddenInAnError(): void
+    {
+        $validate = new \ReflectionMethod(HttpClient::class, 'validateResponse');
+        if (PHP_VERSION_ID < 80100) {
+            $validate->setAccessible(true);
+        }
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willReturnCallback(
+            static function () use ($validate): string {
+                $validate->invoke(new HttpClient(), '{"errors": [12345678901234567890]}', 400, [], 'https://cloud.example/');
+
+                return '';
+            }
+        );
+        try {
+            new CloudRequestEngine([
+                'licenseKey' => '12345678901234567890',
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $client,
+            ]);
+            $this->fail('An error was not thrown.');
+        } catch (CloudRequestException $e) {
+            $this->assertSame(sprintf(Constants::EXCEPTION_CLOUD_ERROR, '(hidden)'), $e->getMessage());
+            $this->assertSame(['(hidden)'], $e->errors);
+        }
+    }
+
+    /** Printing the engine doesn't show the key. */
+    public function testPrintingTheEngineShowsNoLicenseKey(): void
+    {
+        $engine = new CloudRequestEngine([
+            'licenseKey' => 'SECRET+KEY1',
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $this->recordingClient(),
+        ]);
+        $printed = print_r($engine, true);
+        $this->assertStringContainsString('ismobile', $printed);
+        $this->assertStringContainsString('SECRET+KEY1', $engine->licenseKey);
+        $this->assertStringNotContainsString('[licenseKey] => SECRET', $printed);
+    }
+
+    public function testAnAnswerWithoutTheLicenseKeyIsUnchanged(): void
+    {
+        foreach (['No match', 'SECRET'] as $name) {
+            $answer = '{ "device": {"ismobile": true, "price": 51.50, "name": "' . $name . '"} }';
+            $engine = new CloudRequestEngine([
+                'licenseKey' => 'SECRET+KEY1',
+                'requestedProperties' => ['device.ismobile'],
+                'httpClient' => $this->recordingClient(null, $answer),
+            ]);
+            $data = (new PipelineBuilder())->add($engine)->build()->createFlowData();
+            $data->process();
+
+            $this->assertSame($answer, $data->getFromElement($engine)->cloud);
+        }
+    }
+
+    public function testAnErrorHidesTheLicenseKeyInAnyLetterCase(): void
+    {
+        $client = $this->createStub(HttpClient::class);
+        $client->method('makeCloudRequest')->willThrowException(
+            new CloudRequestException('Refused ' . strtolower(self::licenseKey), 403, [])
+        );
+        $this->expectException(CloudRequestException::class);
+        $this->expectExceptionMessage('Refused ' . self::maskedLicenseKey);
+        new CloudRequestEngine([
+            'licenseKey' => self::licenseKey,
+            'requestedProperties' => ['device.ismobile'],
+            'httpClient' => $client,
+        ]);
+    }
+
     public function testNothingIsLoggedWhenEveryPropertyCameBackOrNoneWasNamed(): void
     {
         foreach ([

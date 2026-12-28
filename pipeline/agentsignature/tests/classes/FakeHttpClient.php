@@ -67,6 +67,9 @@ final class FakeHttpClient implements HttpClient
      */
     public ?string $startFails = null;
 
+    /** Where set, a request throws this as soon as it is waited on. */
+    public ?\Throwable $throws = null;
+
     public function addDirectory(string $url, string $json, string $mediaType = 'application/http-message-signatures-directory+json', array $headers = []): self
     {
         return $this->add($url, new HttpResponse(200, array_merge(['content-type' => [$mediaType]], $headers), $json, $url));
@@ -109,6 +112,9 @@ final class FakeHttpClient implements HttpClient
 
             public function wait(int $milliseconds): ?HttpResponse
             {
+                if ($this->client->throws !== null) {
+                    throw $this->client->throws;
+                }
                 if ($this->client->startFails !== null) {
                     return HttpResponse::failed($this->url, $this->client->startFails);
                 }

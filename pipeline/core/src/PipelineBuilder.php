@@ -371,7 +371,7 @@ class PipelineBuilder
                     $this->settings['logger']->log('error', sprintf(
                         'Could not close %s after the pipeline failed to build: %s',
                         get_class($flowElement),
-                        $e->getMessage()
+                        ErrorLogText::from($flowElements, $e->getMessage(), null)
                     ));
                 }
             }

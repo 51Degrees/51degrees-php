@@ -513,7 +513,10 @@ final class DidClient
         if (is_array($json) && array_key_exists('valid', $json)
             && ($status === 200 || $status === 400)
         ) {
-            return VerifyResponse::fromResponse($status, $response['body']);
+            return VerifyResponse::fromResponse(
+                $status,
+                $this->cloud->withoutLicenseKey($response['body'])
+            );
         }
         if ($status === 400) {
             throw new InvalidArgumentException(
@@ -737,7 +740,7 @@ final class DidClient
         }
         try {
             $json = json_decode(
-                $response['body'],
+                $this->cloud->withoutLicenseKey($response['body']),
                 false,
                 512,
                 JSON_THROW_ON_ERROR
@@ -1059,6 +1062,16 @@ final class DidClient
             $form,
             $extraHeaders
         );
+    }
+
+    /**
+     * Leaves the keys out of what var_dump() and print_r() show.
+     *
+     * @return array<string, string>
+     */
+    public function __debugInfo(): array
+    {
+        return ['endpoint' => $this->endpoint];
     }
 
     /**

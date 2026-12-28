@@ -27,7 +27,6 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
-use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use Psr\SimpleCache\CacheInterface;
 
@@ -192,14 +191,17 @@ final class DirectoryCache
                     return null;
                 }
                 ++$this->fetchCount;
+                $started = $this->fetcher->texts()->request();
+                $logged = $this->fetcher->texts()->text($url);
                 $fetch = $this->start(
-                    $this->fetcher->fetch($url, $type),
+                    $this->fetcher->fetch($url, $type, $logged),
                     // A card's keys have an address and type of their own.
-                    fn (string $reason, ?FetchRequest $request, bool $tried) => $this->fetcher->failed(
+                    fn (string $reason, ?FetchRequest $request, bool $tried, bool $thrown) => $this->fetcher->failed(
                         $request->url ?? $url,
                         $request->type ?? $type,
-                        Messages::loggable($reason),
-                        $tried
+                        $thrown ? $this->fetcher->answered($reason, $started, DirectoryFetcher::FAILED) : $reason,
+                        $tried,
+                        $request->logged ?? $logged
                     )
                 );
                 if (!$fetch->isFinished()) {

@@ -431,7 +431,9 @@ class JavascriptBuilderElement extends FlowElement
             $this->invalidUrlLogged = true;
             $flowData->pipeline->log(
                 'error',
-                'The generated URL ' . self::quotedForLog($url->url) .
+                'The generated URL ' . self::quotedForLog(
+                    ErrorLogText::from($flowData->pipeline->flowElements, $url->url, $flowData)
+                ) .
                 ' is not valid, so the JavaScript has no callback URL. ' .
                 "Check the JavaScript builder's protocol, host and " .
                 'endpoint, and the protocol and host evidence. ' .

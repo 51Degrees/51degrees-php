@@ -119,6 +119,56 @@ class SwigDataTests extends TestCase
         }
     }
 
+    /**
+     * The data model asks for each property as a weighted value too,
+     * whatever type the data file stores it as.
+     */
+    public function testGetWeightedGivesAPropertyOfEachTypeAsAList(): void
+    {
+        $values = [
+            'string' => 'US', 'ipaddress' => '192.0.2.1', 'javascript' => 'run()',
+            'wkb' => 'POINT(2 4)', 'string[]' => 'a', 'bool' => false,
+            'int' => 64500, 'single' => 1.5, 'double' => 1.5,
+            'weightedstring' => 'US', 'weightedint' => 64500,
+        ];
+        foreach ($values as $type => $expected) {
+            $result = new StubSwigResult(['Example' => new StubSwigValue(true, new StubSwigList([
+                new StubWeightedValue($expected, 65535),
+            ]))]);
+            $engine = new StubSwigEngine(['example' => ['name' => 'Example', 'type' => $type]]);
+
+            $value = (new SwigData($engine, $result))->getWeighted('EXAMPLE');
+
+            $this->assertSame([['value' => $expected, 'rawweighting' => 65535]], $value->value, $type);
+            $this->assertSame([], $result->scalarRequests, $type);
+        }
+    }
+
+    public function testGetWeightedSaysWhyThereIsNoValue(): void
+    {
+        $data = $this->buildData(
+            ['registeredname' => ['name' => 'RegisteredName', 'type' => 'string']],
+            ['RegisteredName' => new StubSwigValue(false, null, 'No name for this IP.')]
+        );
+
+        $value = $data->getWeighted('registeredname');
+
+        $this->assertFalse($value->hasValue);
+        $this->assertSame('No name for this IP.', $value->noValueMessage);
+
+        $messages = [];
+        foreach (['get', 'getWeighted'] as $read) {
+            try {
+                $data->$read('other');
+            } catch (\Exception $e) {
+                $messages[] = $e->getMessage();
+            }
+        }
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString("'other'", $messages[1]);
+        $this->assertSame($messages[0], $messages[1]);
+    }
+
     public function testWeightedListWithNoValueCarriesTheNoValueMessage(): void
     {
         $data = $this->buildData(

@@ -69,6 +69,13 @@ Weighted properties (for example `mcc`, `countrycodesgeographical` and
 0 to 65535 integer that the cloud service returns and that
 ip-intelligence-dotnet exposes as `IWeightedValue.RawWeighting`.
 
+With the on-premise engine, `getWeighted` gives any other property in the same
+form. A property with one value has a list of one:
+
+```php
+$flowData->ip->getWeighted('registeredname')->value[0]['rawweighting'];
+```
+
 ## On-premise
 
 The on-premise engine requires the native extension, which builds the engine

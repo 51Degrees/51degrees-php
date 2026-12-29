@@ -2560,6 +2560,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_RequiredPropertiesConfigSwig__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_RequiredPropertiesConfig, 1);
@@ -2615,6 +2618,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_RequiredPropertiesConfigSwig__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -2675,6 +2681,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_RequiredPropertiesConfigSwig__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -2760,6 +2769,9 @@ static PHP_METHOD(RequiredPropertiesConfigSwig,getProperties) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -2909,6 +2921,9 @@ static PHP_METHOD(StringValueSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueT_std__string_t, 1);
@@ -2962,6 +2977,9 @@ static PHP_METHOD(StringValueSwig,hasValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -3014,6 +3032,9 @@ static PHP_METHOD(StringValueSwig,getNoValueMessage) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3071,6 +3092,9 @@ static PHP_METHOD(StringValueSwig,getValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3215,6 +3239,9 @@ static PHP_METHOD(BoolValueSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueT_bool_t, 1);
@@ -3268,6 +3295,9 @@ static PHP_METHOD(BoolValueSwig,hasValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -3320,6 +3350,9 @@ static PHP_METHOD(BoolValueSwig,getNoValueMessage) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3377,6 +3410,9 @@ static PHP_METHOD(BoolValueSwig,getValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3521,6 +3557,9 @@ static PHP_METHOD(IntegerValueSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueT_int_t, 1);
@@ -3574,6 +3613,9 @@ static PHP_METHOD(IntegerValueSwig,hasValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -3626,6 +3668,9 @@ static PHP_METHOD(IntegerValueSwig,getNoValueMessage) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3683,6 +3728,9 @@ static PHP_METHOD(IntegerValueSwig,getValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3827,6 +3875,9 @@ static PHP_METHOD(VectorStringValuesSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueT_std__vectorT_std__string_t_t, 1);
@@ -3880,6 +3931,9 @@ static PHP_METHOD(VectorStringValuesSwig,hasValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -3932,6 +3986,9 @@ static PHP_METHOD(VectorStringValuesSwig,getNoValueMessage) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -3989,6 +4046,9 @@ static PHP_METHOD(VectorStringValuesSwig,getValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -4138,6 +4198,9 @@ static PHP_METHOD(DoubleValueSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueT_double_t, 1);
@@ -4191,6 +4254,9 @@ static PHP_METHOD(DoubleValueSwig,hasValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -4243,6 +4309,9 @@ static PHP_METHOD(DoubleValueSwig,getNoValueMessage) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -4300,6 +4369,9 @@ static PHP_METHOD(DoubleValueSwig,getValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -4449,6 +4521,9 @@ static PHP_METHOD(ResultsBaseSwig,getAvailableProperties) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -4510,6 +4585,9 @@ static PHP_METHOD(ResultsBaseSwig,containsProperty) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -4562,6 +4640,9 @@ static PHP_METHOD(ResultsBaseSwig,getProperties) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -4628,6 +4709,9 @@ static PHP_METHOD(ResultsBaseSwig,getPropertyName) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -4688,6 +4772,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValues__SWIG_0) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -4753,6 +4840,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValues__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -4852,6 +4942,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsString__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< std::string > * resultobj = new Value< std::string >(result);
@@ -4916,6 +5009,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsString__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5015,6 +5111,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsBool__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< bool > * resultobj = new Value< bool >(result);
@@ -5079,6 +5178,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsBool__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5178,6 +5280,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsInteger__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< int > * resultobj = new Value< int >(result);
@@ -5242,6 +5347,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsInteger__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5341,6 +5449,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsDouble__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< double > * resultobj = new Value< double >(result);
@@ -5405,6 +5516,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsDouble__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5504,6 +5618,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictBool__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< bool > * resultobj = new Value< bool >(result);
@@ -5568,6 +5685,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictBool__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5667,6 +5787,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictInteger__SWIG_0
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< int > * resultobj = new Value< int >(result);
@@ -5731,6 +5854,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictInteger__SWIG_1
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -5830,6 +5956,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictDouble__SWIG_0)
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Value< double > * resultobj = new Value< double >(result);
@@ -5894,6 +6023,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsBaseSwig_getValueAsStrictDouble__SWIG_1)
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -6080,6 +6212,9 @@ static PHP_METHOD(Date,getYear) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -6133,6 +6268,9 @@ static PHP_METHOD(Date,getMonth) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -6185,6 +6323,9 @@ static PHP_METHOD(Date,getDay) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -6334,6 +6475,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getName) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -6386,6 +6530,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getDataFilesWherePresent) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -6445,6 +6592,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getType) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -6497,6 +6647,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getCategory) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -6551,6 +6704,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getUrl) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -6603,6 +6759,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getAvailable) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -6657,6 +6816,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getDisplayOrder) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -6709,6 +6871,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getIsMandatory) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -6763,6 +6928,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getIsList) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -6815,6 +6983,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getIsObsolete) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -6869,6 +7040,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getShow) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -6922,6 +7096,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getShowValues) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -6974,6 +7151,9 @@ static PHP_METHOD(PropertyMetaDataSwig,getDescription) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7123,6 +7303,9 @@ static PHP_METHOD(ComponentMetaDataSwig,getComponentIdAsInt) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -7175,6 +7358,9 @@ static PHP_METHOD(ComponentMetaDataSwig,getComponentId) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -7233,6 +7419,9 @@ static PHP_METHOD(ComponentMetaDataSwig,getName) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7382,6 +7571,9 @@ static PHP_METHOD(ProfileMetaDataSwig,getProfileId) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -7525,6 +7717,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_UTF8StringSwig__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_std__vectorT_uint8_t_t, 1);
@@ -7579,6 +7774,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_UTF8StringSwig__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7635,6 +7833,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_UTF8StringSwig__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7725,6 +7926,9 @@ static PHP_METHOD(UTF8StringSwig,size) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -7777,6 +7981,9 @@ static PHP_METHOD(UTF8StringSwig,capacity) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7838,6 +8045,9 @@ static PHP_METHOD(UTF8StringSwig,reserve) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -7888,6 +8098,9 @@ static PHP_METHOD(UTF8StringSwig,clear) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -7949,6 +8162,9 @@ static PHP_METHOD(UTF8StringSwig,push) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -7999,6 +8215,9 @@ static PHP_METHOD(UTF8StringSwig,is_empty) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8059,6 +8278,9 @@ static PHP_METHOD(UTF8StringSwig,pop) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8126,6 +8348,9 @@ static PHP_METHOD(UTF8StringSwig,get) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8201,6 +8426,9 @@ static PHP_METHOD(UTF8StringSwig,set) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8354,6 +8582,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_ValueMetaDataKeySwig__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ValueMetaDataKey, 1);
@@ -8420,6 +8651,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_ValueMetaDataKeySwig__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8520,6 +8754,9 @@ static PHP_METHOD(ValueMetaDataKeySwig,getPropertyName) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -8572,6 +8809,9 @@ static PHP_METHOD(ValueMetaDataKeySwig,getValueName) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8721,6 +8961,9 @@ static PHP_METHOD(ValueMetaDataSwig,getName) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -8773,6 +9016,9 @@ static PHP_METHOD(ValueMetaDataSwig,getDescription) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -8827,6 +9073,9 @@ static PHP_METHOD(ValueMetaDataSwig,getUrl) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -8879,6 +9128,9 @@ static PHP_METHOD(ValueMetaDataSwig,getUtf8ValueName) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -9043,6 +9295,9 @@ static PHP_METHOD(ComponentMetaDataCollectionSwig,getByKey) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ComponentMetaData, 1);
@@ -9103,6 +9358,9 @@ static PHP_METHOD(ComponentMetaDataCollectionSwig,getByIndex) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ComponentMetaData, 1);
@@ -9155,6 +9413,9 @@ static PHP_METHOD(ComponentMetaDataCollectionSwig,getSize) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -9310,6 +9571,9 @@ static PHP_METHOD(PropertyMetaDataCollectionSwig,getByKey) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_PropertyMetaData, 1);
@@ -9370,6 +9634,9 @@ static PHP_METHOD(PropertyMetaDataCollectionSwig,getByIndex) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_PropertyMetaData, 1);
@@ -9422,6 +9689,9 @@ static PHP_METHOD(PropertyMetaDataCollectionSwig,getSize) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -9578,6 +9848,9 @@ static PHP_METHOD(ProfileMetaDataCollectionSwig,getByKey) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ProfileMetaData, 1);
@@ -9638,6 +9911,9 @@ static PHP_METHOD(ProfileMetaDataCollectionSwig,getByIndex) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ProfileMetaData, 1);
@@ -9690,6 +9966,9 @@ static PHP_METHOD(ProfileMetaDataCollectionSwig,getSize) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -9849,6 +10128,9 @@ static PHP_METHOD(ValueMetaDataCollectionSwig,getByKey) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ValueMetaData, 1);
@@ -9909,6 +10191,9 @@ static PHP_METHOD(ValueMetaDataCollectionSwig,getByIndex) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ValueMetaData, 1);
@@ -9961,6 +10246,9 @@ static PHP_METHOD(ValueMetaDataCollectionSwig,getSize) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10110,6 +10398,9 @@ static PHP_METHOD(MetaDataSwig,getComponents) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionT_byte_ComponentMetaData_t, 1);
@@ -10162,6 +10453,9 @@ static PHP_METHOD(MetaDataSwig,getProperties) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10216,6 +10510,9 @@ static PHP_METHOD(MetaDataSwig,getProfiles) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionT_uint32_t_ProfileMetaData_t, 1);
@@ -10268,6 +10565,9 @@ static PHP_METHOD(MetaDataSwig,getValues) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10330,6 +10630,9 @@ static PHP_METHOD(MetaDataSwig,getValuesForProperty) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionT_ValueMetaDataKey_ValueMetaData_t, 1);
@@ -10390,6 +10693,9 @@ static PHP_METHOD(MetaDataSwig,getValuesForProfile) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10452,6 +10758,9 @@ static PHP_METHOD(MetaDataSwig,getComponentForProfile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ComponentMetaData, 1);
@@ -10512,6 +10821,9 @@ static PHP_METHOD(MetaDataSwig,getComponentForProperty) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10574,6 +10886,9 @@ static PHP_METHOD(MetaDataSwig,getDefaultProfileForComponent) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ProfileMetaData, 1);
@@ -10634,6 +10949,9 @@ static PHP_METHOD(MetaDataSwig,getDefaultValueForProperty) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10696,6 +11014,9 @@ static PHP_METHOD(MetaDataSwig,getPropertiesForComponent) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_CollectionT_std__string_PropertyMetaData_t, 1);
@@ -10756,6 +11077,9 @@ static PHP_METHOD(MetaDataSwig,getPropertyForValue) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -10913,6 +11237,9 @@ static PHP_METHOD(EngineBaseSwig,setLicenseKey) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -10972,6 +11299,9 @@ static PHP_METHOD(EngineBaseSwig,setDataUpdateUrl) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -11022,6 +11352,9 @@ static PHP_METHOD(EngineBaseSwig,getMetaData) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -11076,6 +11409,9 @@ static PHP_METHOD(EngineBaseSwig,getAutomaticUpdatesEnabled) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -11138,6 +11474,9 @@ static PHP_METHOD(EngineBaseSwig,processBase) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ResultsBase, 1);
@@ -11190,6 +11529,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_0) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -11259,6 +11601,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_1) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -11323,6 +11668,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineBaseSwig_refreshData__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -11413,6 +11761,9 @@ static PHP_METHOD(EngineBaseSwig,getDataUpdateUrl) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -11465,6 +11816,9 @@ static PHP_METHOD(EngineBaseSwig,getPublishedTime) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -11524,6 +11878,9 @@ static PHP_METHOD(EngineBaseSwig,getUpdateAvailableTime) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Date * resultobj = new Date(result);
@@ -11582,6 +11939,9 @@ static PHP_METHOD(EngineBaseSwig,getDataFilePath) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -11634,6 +11994,9 @@ static PHP_METHOD(EngineBaseSwig,getDataFileTempPath) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -11688,6 +12051,9 @@ static PHP_METHOD(EngineBaseSwig,getProduct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -11740,6 +12106,9 @@ static PHP_METHOD(EngineBaseSwig,getType) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -11794,6 +12163,9 @@ static PHP_METHOD(EngineBaseSwig,getKeys) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_std__vectorT_std__string_t, 0);
@@ -11847,6 +12219,9 @@ static PHP_METHOD(EngineBaseSwig,getRequiredProperties) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -11905,6 +12280,9 @@ static PHP_METHOD(EngineBaseSwig,getIsThreadSafe) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12061,6 +12439,9 @@ static PHP_METHOD(ConfigBaseSwig,setUseUpperPrefixHeaders) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -12119,6 +12500,9 @@ static PHP_METHOD(ConfigBaseSwig,setUseTempFile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -12176,6 +12560,9 @@ static PHP_METHOD(ConfigBaseSwig,setReuseTempFile) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12238,6 +12625,9 @@ static PHP_METHOD(ConfigBaseSwig,setTempDirectories) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -12288,6 +12678,9 @@ static PHP_METHOD(ConfigBaseSwig,getUseUpperPrefixHeaders) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12342,6 +12735,9 @@ static PHP_METHOD(ConfigBaseSwig,getUseTempFile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -12395,6 +12791,9 @@ static PHP_METHOD(ConfigBaseSwig,getReuseTempFile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -12447,6 +12846,9 @@ static PHP_METHOD(ConfigBaseSwig,getTempDirectories) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -12505,6 +12907,9 @@ static PHP_METHOD(ConfigBaseSwig,getConcurrency) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12661,6 +13066,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,setUpdateMatchedUserAgent) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -12718,6 +13126,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,setMaxMatchedUserAgentLength) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12777,6 +13188,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,setAllowUnmatched) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -12827,6 +13241,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,getUpdateMatchedUserAgent) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -12881,6 +13298,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,getMaxMatchedUserAgentLength) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -12933,6 +13353,9 @@ static PHP_METHOD(ConfigDeviceDetectionSwig,getAllowUnmatched) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -13079,6 +13502,9 @@ static PHP_METHOD(EvidenceBaseSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_EvidenceBase, 1);
@@ -13132,6 +13558,9 @@ static PHP_METHOD(EvidenceBaseSwig,size) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -13184,6 +13613,9 @@ static PHP_METHOD(EvidenceBaseSwig,clear) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -13250,6 +13682,9 @@ static PHP_METHOD(EvidenceBaseSwig,get) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -13319,6 +13754,9 @@ static PHP_METHOD(EvidenceBaseSwig,set) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -13385,6 +13823,9 @@ static PHP_METHOD(EvidenceBaseSwig,del) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -13444,6 +13885,9 @@ static PHP_METHOD(EvidenceBaseSwig,has_key) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -13496,6 +13940,9 @@ static PHP_METHOD(EvidenceBaseSwig,is_empty) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -13641,6 +14088,9 @@ static PHP_METHOD(EvidenceDeviceDetectionSwig,__construct) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -13829,6 +14279,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineDeviceDetectionSwig_processDeviceDetectio
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ResultsDeviceDetection, 1);
@@ -13893,6 +14346,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineDeviceDetectionSwig_processDeviceDetectio
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14073,6 +14529,9 @@ static PHP_METHOD(ResultsDeviceDetectionSwig,getDeviceId) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -14133,6 +14592,9 @@ static PHP_METHOD(ResultsDeviceDetectionSwig,getUserAgent) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -14185,6 +14647,9 @@ static PHP_METHOD(ResultsDeviceDetectionSwig,getUserAgents) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14336,6 +14801,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDeviceId__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -14395,6 +14863,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDeviceId__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14475,6 +14946,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDifference__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -14534,6 +15008,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDifference__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14614,6 +15091,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getMethod__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -14673,6 +15153,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getMethod__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14753,6 +15236,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDrift__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -14812,6 +15298,9 @@ static ZEND_NAMED_FUNCTION(_wrap_ResultsHashSwig_getDrift__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -14892,6 +15381,9 @@ static PHP_METHOD(ResultsHashSwig,getTrace) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -14945,6 +15437,9 @@ static PHP_METHOD(ResultsHashSwig,getMatchedNodes) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -14997,6 +15492,9 @@ static PHP_METHOD(ResultsHashSwig,getIterations) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15058,6 +15556,9 @@ static PHP_METHOD(ResultsHashSwig,getUserAgent) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -15110,6 +15611,9 @@ static PHP_METHOD(ResultsHashSwig,getUserAgents) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15256,6 +15760,9 @@ static PHP_METHOD(CollectionConfigSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_CollectionConfig, 1);
@@ -15316,6 +15823,9 @@ static PHP_METHOD(CollectionConfigSwig,setCapacity) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -15373,6 +15883,9 @@ static PHP_METHOD(CollectionConfigSwig,setConcurrency) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15432,6 +15945,9 @@ static PHP_METHOD(CollectionConfigSwig,setLoaded) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -15482,6 +15998,9 @@ static PHP_METHOD(CollectionConfigSwig,getCapacity) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15536,6 +16055,9 @@ static PHP_METHOD(CollectionConfigSwig,getConcurrency) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -15588,6 +16110,9 @@ static PHP_METHOD(CollectionConfigSwig,getLoaded) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15732,6 +16257,9 @@ static PHP_METHOD(ConfigHashSwig,__construct) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ConfigHash, 1);
@@ -15785,6 +16313,9 @@ static PHP_METHOD(ConfigHashSwig,setHighPerformance) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -15835,6 +16366,9 @@ static PHP_METHOD(ConfigHashSwig,setBalanced) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -15887,6 +16421,9 @@ static PHP_METHOD(ConfigHashSwig,setBalancedTemp) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -15938,6 +16475,9 @@ static PHP_METHOD(ConfigHashSwig,setLowMemory) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -15988,6 +16528,9 @@ static PHP_METHOD(ConfigHashSwig,setMaxPerformance) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -16047,6 +16590,9 @@ static PHP_METHOD(ConfigHashSwig,setDrift) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -16104,6 +16650,9 @@ static PHP_METHOD(ConfigHashSwig,setDifference) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -16163,6 +16712,9 @@ static PHP_METHOD(ConfigHashSwig,setConcurrency) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -16220,6 +16772,9 @@ static PHP_METHOD(ConfigHashSwig,setUsePerformanceGraph) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -16279,6 +16834,9 @@ static PHP_METHOD(ConfigHashSwig,setUsePredictiveGraph) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -16337,6 +16895,9 @@ static PHP_METHOD(ConfigHashSwig,setTraceRoute) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -16394,6 +16955,9 @@ static PHP_METHOD(ConfigHashSwig,setPropertyValueIndex) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -16456,6 +17020,9 @@ static PHP_METHOD(ConfigHashSwig,setIndexedProperties) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -16506,6 +17073,9 @@ static PHP_METHOD(ConfigHashSwig,getStrings) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -16562,6 +17132,9 @@ static PHP_METHOD(ConfigHashSwig,getProperties) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     CollectionConfig *resultobj = new CollectionConfig(result);
@@ -16616,6 +17189,9 @@ static PHP_METHOD(ConfigHashSwig,getValues) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -16672,6 +17248,9 @@ static PHP_METHOD(ConfigHashSwig,getProfiles) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     CollectionConfig *resultobj = new CollectionConfig(result);
@@ -16726,6 +17305,9 @@ static PHP_METHOD(ConfigHashSwig,getNodes) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -16782,6 +17364,9 @@ static PHP_METHOD(ConfigHashSwig,getProfileOffsets) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     CollectionConfig *resultobj = new CollectionConfig(result);
@@ -16837,6 +17422,9 @@ static PHP_METHOD(ConfigHashSwig,getDrift) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -16889,6 +17477,9 @@ static PHP_METHOD(ConfigHashSwig,getDifference) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -16943,6 +17534,9 @@ static PHP_METHOD(ConfigHashSwig,getUsePerformanceGraph) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -16995,6 +17589,9 @@ static PHP_METHOD(ConfigHashSwig,getUsePredictiveGraph) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17049,6 +17646,9 @@ static PHP_METHOD(ConfigHashSwig,getConcurrency) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -17101,6 +17701,9 @@ static PHP_METHOD(ConfigHashSwig,getTraceRoute) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17155,6 +17758,9 @@ static PHP_METHOD(ConfigHashSwig,getPropertyValueIndex) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_BOOL((result) ? 1 : 0);
@@ -17207,6 +17813,9 @@ static PHP_METHOD(ConfigHashSwig,getIndexedProperties) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -17358,6 +17967,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_VectorUInt32Swig__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_std__vectorT_uint32_t_t, 1);
@@ -17412,6 +18024,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_VectorUInt32Swig__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17468,6 +18083,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_VectorUInt32Swig__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17558,6 +18176,9 @@ static PHP_METHOD(VectorUInt32Swig,size) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   RETVAL_LONG(result);
@@ -17610,6 +18231,9 @@ static PHP_METHOD(VectorUInt32Swig,capacity) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17671,6 +18295,9 @@ static PHP_METHOD(VectorUInt32Swig,reserve) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -17721,6 +18348,9 @@ static PHP_METHOD(VectorUInt32Swig,clear) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17782,6 +18412,9 @@ static PHP_METHOD(VectorUInt32Swig,push) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -17832,6 +18465,9 @@ static PHP_METHOD(VectorUInt32Swig,is_empty) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17892,6 +18528,9 @@ static PHP_METHOD(VectorUInt32Swig,pop) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -17959,6 +18598,9 @@ static PHP_METHOD(VectorUInt32Swig,get) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -18034,6 +18676,9 @@ static PHP_METHOD(VectorUInt32Swig,set) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -18198,6 +18843,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_EngineHashSwig__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_EngineHash, 1);
@@ -18274,6 +18922,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_EngineHashSwig__SWIG_1) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_EngineHash, 1);
@@ -18326,6 +18977,9 @@ static PHP_METHOD(EngineHashSwig,getPublishedTime) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -18384,6 +19038,9 @@ static PHP_METHOD(EngineHashSwig,getUpdateAvailableTime) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {
@@ -18445,6 +19102,9 @@ static PHP_METHOD(EngineHashSwig,getPublishedTimeFromFile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     Date * resultobj = new Date(result);
@@ -18505,6 +19165,9 @@ static PHP_METHOD(EngineHashSwig,getProductFromFile) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -18557,6 +19220,9 @@ static PHP_METHOD(EngineHashSwig,getDataFilePath) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -18611,6 +19277,9 @@ static PHP_METHOD(EngineHashSwig,getDataFileTempPath) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   ZVAL_STRINGL(return_value, (&result)->data(), (&result)->size());
@@ -18663,6 +19332,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_refreshData__SWIG_0) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -18732,6 +19404,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_refreshData__SWIG_1) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   fail: SWIGUNUSED;
@@ -18796,6 +19471,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_refreshData__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -18894,6 +19572,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_process__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ResultsHash, 1);
@@ -18958,6 +19639,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_process__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19056,6 +19740,9 @@ static PHP_METHOD(EngineHashSwig,getProfileIdsForPropertyValue) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     std::vector< uint32_t > * resultobj = new std::vector< uint32_t >(result);
@@ -19122,6 +19809,9 @@ static PHP_METHOD(EngineHashSwig,processBase) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(return_value, (void *)result, SWIGTYPE_p_ResultsBase, 1);
@@ -19182,6 +19872,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_processDeviceDetection__SWIG_0) 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19247,6 +19940,9 @@ static ZEND_NAMED_FUNCTION(_wrap_EngineHashSwig_processDeviceDetection__SWIG_1) 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19324,6 +20020,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_EngineHashSwig__SWIG_2) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19534,6 +20233,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_ResultsHashSerializer__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_ResultsHashSerializer, 1);
@@ -19588,6 +20290,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_ResultsHashSerializer__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19675,6 +20380,9 @@ static PHP_METHOD(ResultsHashSerializer,allValuesJson) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19819,6 +20527,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_Transform__SWIG_0) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   
   SWIG_SetPointerZval(ZEND_THIS, (void *)result, SWIGTYPE_p_Transform, 1);
@@ -19873,6 +20584,9 @@ static ZEND_NAMED_FUNCTION(_wrap_new_Transform__SWIG_1) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   
@@ -19961,6 +20675,9 @@ static PHP_METHOD(Transform,fromJsonGHEV) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     std::map< std::string,std::string,std::less< std::string > > * resultobj = new std::map< std::string,std::string,std::less< std::string > >(result);
@@ -20027,6 +20744,9 @@ static PHP_METHOD(Transform,fromBase64GHEV) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   {
     std::map< std::string,std::string,std::less< std::string > > * resultobj = new std::map< std::string,std::string,std::less< std::string > >(result);
@@ -20092,6 +20812,9 @@ static PHP_METHOD(Transform,fromSUA) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   {

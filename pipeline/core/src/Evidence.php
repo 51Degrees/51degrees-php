@@ -83,6 +83,21 @@ class Evidence
     public const HTTP_REQUEST_KEY = 'server.http-request';
 
     /**
+     * The key the scheme of the connection is held under, being http or
+     * https.
+     */
+    public const REQUEST_SCHEME_KEY = 'server.request-scheme';
+
+    /**
+     * Server values that say there is a request. With none of them and no
+     * header, there is no connection. An address, a port, or HTTPS alone
+     * does not say there is a request.
+     */
+    private const REQUEST_VALUES = [
+        'REQUEST_METHOD', 'REQUEST_URI', 'SERVER_PROTOCOL', 'GATEWAY_INTERFACE',
+    ];
+
+    /**
      * The keys the request line is held under, being the method, the path
      * and the query string without its ?, each exactly as it was sent.
      */
@@ -249,7 +264,13 @@ class Evidence
             $protocol = parse_url($server['HTTP_REFERER'], PHP_URL_SCHEME);
         }
 
-        $evidence['header.protocol'] = $protocol;
+        // Without a connection there is no protocol or scheme to give.
+        if (self::hasConnection($server)) {
+            $evidence['header.protocol'] = $protocol;
+            if ($this->flowData->pipeline->acceptsRequestScheme()) {
+                $evidence[self::REQUEST_SCHEME_KEY] = self::connectionScheme($server);
+            }
+        }
 
         $evidence += $this->requestLine($server);
 
@@ -305,6 +326,42 @@ class Evidence
                 ? ''
                 : substr($target, $queryStart + 1),
         ];
+    }
+
+    /**
+     * Whether the server values are those of a request that came on a
+     * connection. Any one value of a request says so, as servers differ in
+     * which they give. HTTP_PROXY does not, because it is also an environment
+     * variable on the command line.
+     *
+     * @param array<string, mixed> $server The request's server values
+     */
+    private static function hasConnection(array $server): bool
+    {
+        foreach ($server as $name => $value) {
+            if (in_array($name, self::REQUEST_VALUES, true) ||
+                (strncmp((string) $name, 'HTTP_', 5) === 0 && $name !== 'HTTP_PROXY')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The scheme of the connection the request came on. PHP has HTTPS as a
+     * value that is not empty for a request made over HTTPS, and IIS gives
+     * off for any other. No header and no request target takes part.
+     *
+     * @param array<string, mixed> $server The request's server values
+     *
+     * @see https://www.php.net/manual/en/reserved.variables.server.php
+     */
+    private static function connectionScheme(array $server): string
+    {
+        $https = $server['HTTPS'] ?? '';
+
+        return empty($https) || strtolower((string) $https) === 'off' ? 'http' : 'https';
     }
 
     /**

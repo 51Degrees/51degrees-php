@@ -436,8 +436,9 @@ class Utils
      * The headers in the Pipeline's Evidence key filter, for the Vary
      * header, whether or not this request carried them. An element whose
      * filter is a list names every header in it. A filter that is a function
-     * cannot list its headers, so such an element names those its filter
-     * gives with getVaryKeys() and the request's headers that it accepts.
+     * cannot list its headers, so such an element names the request's headers
+     * that it accepts. Either also names those its filter gives with
+     * getVaryKeys().
      *
      * @param array<string, mixed> $server
      */
@@ -456,7 +457,7 @@ class Utils
         foreach ($flowData->pipeline->flowElements as $flowElement) {
             $filter = $flowElement->getEvidenceKeyFilter();
             $isList = $filter instanceof BasicListEvidenceKeyFilter;
-            foreach ($isList ? $filter->getList() : $filter->getVaryKeys() as $key) {
+            foreach (array_merge($isList ? $filter->getList() : [], $filter->getVaryKeys()) as $key) {
                 $key = strtolower((string) $key);
                 if (strpos($key, 'header.') === 0) {
                     self::addVaryName($names, $key);

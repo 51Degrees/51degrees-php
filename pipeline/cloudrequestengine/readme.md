@@ -31,6 +31,12 @@ php examples/CloudEngine.php
 
 `tests/ExampleTests.php` runs it in its own PHP with no settings, as CI does.
 
+## What is sent
+
+The engine sends `server.request-scheme` and the `Forwarded`, `X-Origin-Proto`,
+and `X-Forwarded-Proto` headers only where the Cloud service lists them. They
+say how the request reached your server.
+
 ## Human Confidence
 
 Add a `DerivedCloudEngine` after the Cloud Request Engine and read

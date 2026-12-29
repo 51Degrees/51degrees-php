@@ -404,7 +404,8 @@ class IsCrawlerTests extends TestCase
 
         $flowData = Harness::process($pipeline, [], $evidence);
 
-        $this->assertSame('Absent', Harness::status($flowData));
+        $this->assertSame('Unverified', Harness::status($flowData));
+        $this->assertSame('ForwardedNotTrusted', Harness::reason($flowData));
         $this->assertFalse(Harness::isCrawler($flowData));
     }
 

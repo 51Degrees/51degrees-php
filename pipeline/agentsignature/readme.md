@@ -104,12 +104,52 @@ letter case, as a Pipeline configuration file gives them under
 | Registry | none | The address of a registry of agent cards, or a list of them. |
 | AllowLegacySignatureAgent | true | Whether `Signature-Agent` may be a bare quoted string. |
 | AllowInlineDirectory | false | Whether a key set carried in a `data:` URI is used. Turn it on only where every caller is trusted, such as a test harness. |
-| TrustForwardedEvidence | false | Whether a signature forwarded under the `query.` prefix is checked. Turn it on only in a service that receives forwarded Evidence and that no browser can reach. |
+| TrustForwardedEvidence | false | Whether a signature forwarded under the `query.` prefix is checked. Turn it on only in a service that receives forwarded Evidence and that no browser can reach. Turning it on also means the scheme is the one in the gateway's headers, as explained below. With it off, a request without signature headers whose query Evidence holds a Web Bot Auth signature is Unverified with the ForwardedNotTrusted reason. That signature is not checked, and says nothing about the sender. |
+| FixedScheme | none | The scheme of every request to the site, either `http` or `https`. |
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
 | Clock | the system clock | A callable giving the time in seconds that `created` and `expires` are compared with, and that the warnings in a supplied cache are timed by, in code only. How long a directory is kept does not follow it. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
+
+## The scheme of a request
+
+The scheme decides `@scheme`, `@target-uri`, and which port `@authority`
+leaves out. The element has four sources for the scheme and takes the first
+that applies:
+
+1. `FixedScheme`, if set.
+2. The scheme the gateway's headers give, when `TrustForwardedEvidence` is
+   on. That scheme comes from `X-Origin-Proto`, from the last value of
+   `X-Forwarded-Proto`, and from the `proto` of the last element of
+   `Forwarded`. The gateway has to set each of these headers on every
+   request, or remove the one the sender gave. A `Forwarded` whose last
+   element has no `proto` is skipped. The scheme is not known when:
+   - two of the headers differ
+   - a header is empty or cannot be parsed
+   - a header gives anything but `http` or `https`, which a list in
+     `X-Origin-Proto` does
+3. `server.request-scheme`, the scheme of the connection, which
+   `setFromWebRequest` takes from `$_SERVER['HTTPS']`. When `$_SERVER` holds
+   no request, `server.request-scheme` is left out, and so is
+   `header.protocol`. `$_SERVER` holds a request when any header is there, or
+   any of `REQUEST_METHOD`, `REQUEST_URI`, `SERVER_PROTOCOL`, and
+   `GATEWAY_INTERFACE`.
+4. `header.protocol`, for Evidence set without `server.request-scheme` and
+   without any of the three headers in source 2.
+
+If the source the element reads gives anything but `http` or `https`, no later
+source is read and the scheme is not known.
+
+A site needs `FixedScheme` when its gateway takes HTTPS and passes requests on
+over HTTP. Without a known scheme, a signature that needs one is Unverified
+with the ComponentUnavailable reason. For a forwarded signature, the scheme is
+always `query.protocol`.
+
+Without a fixed scheme, `server.request-scheme` and the three headers are part
+of the `ETag` of a client-side response. Neither `server.request-scheme` nor
+the headers are in the list of accepted Evidence. `Vary` names the three
+headers only when `TrustForwardedEvidence` is on.
 
 ## Keys and caching in PHP
 

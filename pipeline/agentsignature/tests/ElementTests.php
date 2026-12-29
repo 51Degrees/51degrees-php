@@ -329,7 +329,7 @@ class ElementTests extends TestCase
             $results[] = [Harness::reason($protocol), Harness::reason($host)];
         }
 
-        $this->assertSame([['Verified', 'Verified'], ['SignatureMismatch', 'SignatureMismatch'], ['SignatureMismatch', 'SignatureMismatch']], $results);
+        $this->assertSame([['Verified', 'Verified'], ['ComponentUnavailable', 'SignatureMismatch'], ['ComponentUnavailable', 'SignatureMismatch']], $results);
     }
 
     public function testAMaximumLifetimeMakesALongSignatureExpired(): void
@@ -435,7 +435,11 @@ class ElementTests extends TestCase
             $this->assertTrue($plain->filterEvidenceKey($key), $key);
             $this->assertTrue($trusting->filterEvidenceKey($key), $key);
         }
-        foreach (['query.signature', 'query.host', 'query.request-path'] as $key) {
+        foreach (['query.signature', 'query.signature-input'] as $key) {
+            $this->assertTrue($plain->filterEvidenceKey($key), $key);
+            $this->assertTrue($trusting->filterEvidenceKey($key), $key);
+        }
+        foreach (['query.signature-agent', 'query.host', 'query.request-path'] as $key) {
             $this->assertFalse($plain->filterEvidenceKey($key), $key);
             $this->assertTrue($trusting->filterEvidenceKey($key), $key);
         }
@@ -487,11 +491,20 @@ class ElementTests extends TestCase
         $pipeline = (new PipelineBuilder())->buildFromConfig([
             'PipelineOptions' => ['Elements' => [[
                 'BuilderName' => AgentSignatureElement::class,
-                'BuildParameters' => ['waitBudget' => 100, 'TrustForwardedEvidence' => 'true', 'Registry' => 'https://registry.example/list'],
+                'BuildParameters' => ['waitBudget' => 100, 'TrustForwardedEvidence' => 'true', 'FixedScheme' => 'https', 'Registry' => 'https://registry.example/list'],
             ]]],
         ]);
 
         $this->assertTrue($pipeline->getElement('agent-signature')->filterEvidenceKey('query.signature'));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('http or https, in lower case');
+        (new PipelineBuilder())->buildFromConfig([
+            'PipelineOptions' => ['Elements' => [[
+                'BuilderName' => AgentSignatureElement::class,
+                'BuildParameters' => ['FixedScheme' => 'HTTPS'],
+            ]]],
+        ]);
     }
 
     public function testARegistryAtAnAddressThatMayNotBeFetchedIsIgnoredWithAWarning(): void

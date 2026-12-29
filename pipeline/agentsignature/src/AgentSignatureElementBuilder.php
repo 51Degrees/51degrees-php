@@ -125,6 +125,16 @@ class AgentSignatureElementBuilder
         return $this->with('TrustForwardedEvidence', $trust);
     }
 
+    /**
+     * The scheme every request to the site has.
+     *
+     * @param string $scheme http or https, in lower case
+     */
+    public function setFixedScheme(string $scheme): self
+    {
+        return $this->with('FixedScheme', $scheme);
+    }
+
     public function setMaxResponseBytes(int $bytes): self
     {
         return $this->with('MaxResponseBytes', $bytes);

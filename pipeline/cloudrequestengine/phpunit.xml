@@ -43,6 +43,7 @@
       <file>tests/ServerRoutePassThroughTests.php</file>
       <file>tests/ServerRouteBrowserDerivedTests.php</file>
       <file>tests/AnswerCacheKeyTests.php</file>
+      <file>tests/CacheKeyEvidenceTests.php</file>
       <file>tests/HumanConfidenceValueTests.php</file>
       <file>tests/MissingProductTests.php</file>
       <file>tests/MissingProductAtBuildTests.php</file>

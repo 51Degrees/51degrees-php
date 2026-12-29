@@ -38,6 +38,7 @@ final class Messages
     public const NO_VALUE_NO_AGENT = 'The signature named no agent, so there was nowhere to fetch a key from';
     public const NO_VALUE_UNBOUND = 'The signature covered nothing that ties it to this request, so it was not checked.';
     public const NO_VALUE_INLINE_DIRECTORY = 'The agent sent its key with the request rather than publishing it, which this element does not accept.';
+    public const NO_VALUE_PASSED_ON = 'The signature was not in the request headers, so this element did not check it.';
     public const NO_VALUE_NOT_SENT = 'The signature did not carry this information';
     public const NO_VALUE_PURPOSE_NOT_READ = 'The signature was not verified so the directory was not read';
     public const NO_VALUE_PURPOSE_NOT_STATED = 'The agent does not say what its keys are for';
@@ -59,6 +60,7 @@ final class Messages
     public const SETTING_COUNT = "The agent signature setting '%s' must be a whole number of at least 1.";
     public const SETTING_BOOLEAN = "The agent signature setting '%s' must be true or false.";
     public const SETTING_TYPE = "The agent signature setting '%s' must be %s.";
+    public const CORE_VERSION = 'The agent signature element needs the fiftyone.pipeline.core package of the same release, or a fixed scheme without trusted forwarded evidence.';
 
     /** The most characters of one text a request or a response carried that a message holds. */
     private const MAX_LOGGED_CHARACTERS = 200;

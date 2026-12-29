@@ -574,8 +574,9 @@ class JavascriptBuilderElement extends FlowElement
      * session id that differs on every page view would stop it ever
      * matching, so the cached response would be thrown away and the
      * snippets would run again on every page. A sealed Human Confidence
-     * result and its page id are left out as well. Keys and values are
-     * encoded as the .NET builder encodes them.
+     * result and its page id are left out as well, and so are the keys in
+     * Constants::EVIDENCE_NEVER_PASSED_ON. Keys and values are encoded as
+     * the .NET builder encodes them.
      *
      * Evidence keys ignore letter case and arrive in the letters they were
      * first set with, so each key is lowered before it is matched against
@@ -591,6 +592,7 @@ class JavascriptBuilderElement extends FlowElement
             if (
                 stripos($key, 'query.') !== 0 ||
                 in_array(strtolower($key), self::EXCLUDED_PARAMETERS, true) ||
+                in_array(strtolower($key), Constants::EVIDENCE_NEVER_PASSED_ON, true) ||
                 !is_scalar($value)
             ) {
                 continue;

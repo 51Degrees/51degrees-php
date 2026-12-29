@@ -27,7 +27,6 @@ namespace fiftyone\pipeline\agentsignature\tests;
 
 use fiftyone\pipeline\agentsignature\tests\classes\Harness;
 use fiftyone\pipeline\agentsignature\tests\classes\SourceEngine;
-use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\Logger;
 use PHPUnit\Framework\TestCase;
 
@@ -48,22 +47,11 @@ class ReadOnlyTests extends TestCase
         );
 
         $flowData->get('agent-signature')->probe = 1;
-        $flowData->get('device')->setPropertyValue('IsCrawler', new AspectPropertyValue(null, false));
+        $flowData->get('device')->probe = 2;
 
         $this->assertSame(1, $flowData->get('agent-signature')->probe);
-        $this->assertFalse($flowData->get('device')->get('IsCrawler')->value);
+        $this->assertSame(2, $flowData->get('device')->probe);
         $this->assertCount(2, $logger->warnings);
-    }
-
-    public function testTheElementCannotSetAValueOnceProcessed(): void
-    {
-        $flowData = Harness::process(
-            Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]),
-            Harness::signed()
-        );
-
-        $this->expectException(\Exception::class);
-        $flowData->setValue('device', 'IsCrawler', new AspectPropertyValue(null, false));
     }
 
     private static function keepingLogger(): Logger

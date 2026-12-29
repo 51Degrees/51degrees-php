@@ -28,6 +28,8 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
+use fiftyone\pipeline\agentsignature\LogText;
+use fiftyone\pipeline\agentsignature\LogTexts;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
@@ -54,6 +56,20 @@ final class DirectoryFetcher
     /** The same for the agent cards that registries name */
     public const WARNED_REGISTRY_CARDS = 'agentsignature.cards';
 
+    /** A reason logged where a later request finishes a failed fetch */
+    public const FAILED = 'the request failed';
+
+    /**
+     * Given in place of the request that started a fetch where an operator
+     * gave the address, as with a registry and the cards it lists. The log
+     * entries hold none of the client's own text then.
+     */
+    public const CONFIGURED = -1;
+
+    /** The other fixed texts of this package, where the time is a number */
+    private const FIXED = '/^(the fetch took longer than \d+ms|the request was closed|the curl extension is not loaded|'
+        . CurlHttpClient::LOOKUP_TOO_LONG . ')$/D';
+
     /** @var callable(): float */
     private $clock;
 
@@ -72,16 +88,8 @@ final class DirectoryFetcher
     /** The start of the key of each place in that cache */
     private string $warned;
 
-    /** @var array<string> The registries whose read has not ended */
-    private array $registriesLeft = [];
-
-    /**
-     * The registry whose cards are being read, how many it lists, and how
-     * many of them have not been read
-     *
-     * @var null|array{string, int, int}
-     */
-    private ?array $cardsOf = null;
+    /** Makes the texts of the log entries */
+    private LogTexts $texts;
 
     /**
      * @param callable(): float $clock the time in seconds, for the places in
@@ -89,45 +97,80 @@ final class DirectoryFetcher
      * @param callable(string, string): void $log logs a message at a level
      * @param string $warned the start of the key of each place in the shared
      *   cache, as each fetcher has places of its own
+     * @param null|LogTexts $texts makes the texts of the log entries, or null
+     *   where no request names what is fetched, as with a registry
      */
-    public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null, string $warned = self::WARNED)
+    public function __construct(callable $clock, callable $log, ?CacheInterface $shared = null, string $warned = self::WARNED, ?LogTexts $texts = null)
     {
         $this->clock = $clock;
         $this->log = $log;
         $this->shared = $shared;
         $this->warned = $warned;
+        $this->texts = $texts ?? new LogTexts();
+    }
+
+    /**
+     * What makes the texts of the log entries.
+     *
+     * @internal
+     */
+    public function texts(): LogTexts
+    {
+        return $this->texts;
+    }
+
+    /**
+     * The text a log entry gives for a fetch, or the package's own text where
+     * a later request carried the fetch on.
+     *
+     * @internal
+     *
+     * @param int $started the request that started the fetch
+     * @param string $known what is logged then
+     */
+    public function answered(string $text, int $started, string $known): string
+    {
+        return $started === $this->texts->request() ? $this->texts->text($text)->loggable() : $known;
     }
 
     /**
      * Fetches the keys for an address of a type.
      *
+     * @param null|LogText $logged the address for the log, where it is made
      * @return \Generator<int, FetchRequest, HttpResponse, DirectoryEntry>
      */
-    public function fetch(string $url, string $type): \Generator
+    public function fetch(string $url, string $type, ?LogText $logged = null): \Generator
     {
+        $started = $this->texts->request();
+        $logged = $logged ?? $this->texts->text($url);
         if (!AddressCheck::isSafe($url)) {
-            return $this->failed($url, $type, CurlHttpClient::REFUSED_ADDRESS, false);
+            return $this->failed($url, $type, CurlHttpClient::REFUSED_ADDRESS, false, $logged);
         }
         if ($type === Constants::AGENT_TYPE_CIMD) {
             $failure = '';
-            $card = yield from $this->readCard($url, $failure);
+            $card = yield from $this->readCard($url, $failure, $started, $logged);
             if ($card === null) {
-                return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+                return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS, $logged);
             }
             if ($card->jwks !== null) {
                 return DirectoryEntry::succeeded($card->jwks, $card, DirectoryEntry::now(), null);
             }
             if ($card->jwksUri === null || $card->jwksUri === '') {
-                return $this->failed($url, $type, 'the agent card names no keys');
+                return $this->failed($url, $type, 'the agent card names no keys', true, $logged);
             }
             if (!AddressCheck::isSafe($card->jwksUri)) {
-                return $this->failed($url, $type, 'the agent card names an address that may not be fetched', false);
+                return $this->failed($url, $type, 'the agent card names an address that may not be fetched', false, $logged);
             }
 
-            return yield from $this->fetchDirectory($card->jwksUri, Constants::AGENT_TYPE_JWKS_URI, $card);
+            // The address of the keys for the log entries.
+            $keys = $this->texts->text(
+                $started === $this->texts->request() ? $card->jwksUri : 'the address its agent card names'
+            );
+
+            return yield from $this->fetchDirectory($card->jwksUri, Constants::AGENT_TYPE_JWKS_URI, $card, $started, $keys);
         }
 
-        return yield from $this->fetchDirectory($url, $type, null);
+        return yield from $this->fetchDirectory($url, $type, null, $started, $logged);
     }
 
     /**
@@ -139,22 +182,29 @@ final class DirectoryFetcher
         if ($directory === null) {
             return $this->failed($url, Constants::AGENT_TYPE_DIRECTORY, 'the directory could not be read', false);
         }
-        $this->reportMillisecondTimes($url, $directory);
+        $this->reportMillisecondTimes($this->texts->text($url), $directory);
 
         return DirectoryEntry::succeeded($directory, null, DirectoryEntry::now(), null);
     }
 
     /**
-     * Fetches an agent card, giving null where it cannot be read.
+     * Fetches an agent card that a registry lists, giving null where it
+     * cannot be read.
      *
      * @return \Generator<int, FetchRequest, HttpResponse, ?AgentCard>
      */
     public function fetchCard(string $url): \Generator
     {
         $failure = '';
-        $card = yield from $this->readCard($url, $failure);
+        $logged = $this->texts->text(AddressCheck::shown($url));
+        try {
+            $card = yield from $this->readCard($url, $failure, self::CONFIGURED, $logged);
+        } catch (\Throwable $e) {
+            $card = null;
+            $failure = self::FAILED;
+        }
         if ($card === null) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, Constants::AGENT_TYPE_CIMD, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, Constants::AGENT_TYPE_CIMD, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS, $logged);
         }
 
         return $card;
@@ -166,15 +216,15 @@ final class DirectoryFetcher
      *
      * @return \Generator<int, FetchRequest, HttpResponse, ?AgentCard>
      */
-    private function readCard(string $url, string &$failure): \Generator
+    private function readCard(string $url, string &$failure, int $started, LogText $logged): \Generator
     {
         if (!AddressCheck::isSafe($url)) {
             $failure = CurlHttpClient::REFUSED_ADDRESS;
 
             return null;
         }
-        $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE, Constants::AGENT_TYPE_CIMD);
-        $responseFailure = self::responseFailure($response, $url, 'the card');
+        $response = yield new FetchRequest($url, Constants::JSON_MEDIA_TYPE, Constants::AGENT_TYPE_CIMD, $logged);
+        $responseFailure = $this->responseFailure($response, $url, 'the card', $started);
         if ($responseFailure !== null) {
             $failure = $responseFailure;
 
@@ -186,79 +236,6 @@ final class DirectoryFetcher
         }
 
         return $card;
-    }
-
-    /**
-     * Fetches each registry and every card it lists, as the cards by the
-     * address of their keys. The read of a registry ends with one warning
-     * that gives how many of its cards could not be read, if any.
-     *
-     * @param array<string> $registries
-     * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
-     */
-    public function fetchCards(array $registries): \Generator
-    {
-        $cards = [];
-        $this->registriesLeft = $registries;
-        foreach ($registries as $registry) {
-            $response = yield new FetchRequest($registry, 'text/plain');
-            $failure = self::responseFailure($response, $registry, 'the registry', false);
-            array_shift($this->registriesLeft);
-            if ($failure !== null) {
-                // The operator gave this address, so it always has a warning.
-                ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure));
-                continue;
-            }
-            $listed = self::parseRegistry((string) $response->body);
-            $notRead = count($listed);
-            $this->cardsOf = [$registry, count($listed), $notRead];
-            foreach ($listed as $cardUrl) {
-                $card = yield from $this->fetchCard($cardUrl);
-                if ($card === null) {
-                    continue;
-                }
-                $this->cardsOf = [$registry, count($listed), --$notRead];
-                if ($card->jwksUri !== null && $card->jwksUri !== '') {
-                    $cards[$card->jwksUri] = $card;
-                }
-            }
-            $this->logCardsNotRead();
-        }
-
-        return $cards;
-    }
-
-    /**
-     * Logs what a read of the registries that ended early left unread, which
-     * is the card it was on, how many cards of that registry could not be
-     * read, and each registry it had not read.
-     *
-     * @param bool $tried whether the request it was on was tried
-     */
-    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): void
-    {
-        $reason = Messages::loggable($reason);
-        if ($tried && $request !== null && $request->type === Constants::AGENT_TYPE_CIMD) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $request->url, Constants::AGENT_TYPE_CIMD, $reason, true);
-        }
-        $this->logCardsNotRead();
-        foreach ($this->registriesLeft as $registry) {
-            $reached = $tried && $request !== null && $request->url === $registry;
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
-        }
-    }
-
-    /**
-     * Logs how many cards of the registry being read could not be read, if
-     * any, which ends its read.
-     */
-    private function logCardsNotRead(): void
-    {
-        [$registry, $listed, $notRead] = $this->cardsOf ?? ['', 0, 0];
-        $this->cardsOf = null;
-        if ($notRead > 0) {
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, $notRead, $listed, $registry));
-        }
     }
 
     /**
@@ -287,29 +264,31 @@ final class DirectoryFetcher
     /**
      * @return \Generator<int, FetchRequest, HttpResponse, DirectoryEntry>
      */
-    private function fetchDirectory(string $url, string $type, ?AgentCard $card): \Generator
+    private function fetchDirectory(string $url, string $type, ?AgentCard $card, int $started, LogText $logged): \Generator
     {
-        $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE, $type);
-        $failure = self::responseFailure($response, $url, 'the document', false);
+        $response = yield new FetchRequest($url, Constants::DIRECTORY_MEDIA_TYPE, $type, $logged);
+        $failure = $this->responseFailure($response, $url, 'the document', $started, false);
         if ($failure !== null) {
-            return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS);
+            return $this->failed($url, $type, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS, $logged);
         }
         if (self::wasRedirected($response, $url)) {
-            return $this->failed($url, $type, 'the request was redirected');
+            return $this->failed($url, $type, 'the request was redirected', true, $logged);
         }
         $mediaType = $response->mediaType();
         if (!self::isAcceptableMediaType($mediaType, $type)) {
-            return $this->failed($url, $type, sprintf("the media type was '%s'", Messages::loggable($mediaType ?? 'absent')));
+            return $this->failed($url, $type, $mediaType === null
+                ? "the media type was 'absent'"
+                : sprintf("the media type was '%s'", $this->answered($mediaType, $started, 'one the element does not read')), true, $logged);
         }
         $body = (string) $response->body;
         $directory = KeyDirectory::fromJson($body);
         if ($directory === null) {
-            return $this->failed($url, $type, 'the directory could not be read');
+            return $this->failed($url, $type, 'the directory could not be read', true, $logged);
         }
-        $this->reportMillisecondTimes($url, $directory);
+        $this->reportMillisecondTimes($logged, $directory);
         $signatureFailure = self::responseSignatureFailure($url, $response, $body, $directory);
         if ($signatureFailure !== null) {
-            return $this->failed($url, $type, $signatureFailure);
+            return $this->failed($url, $type, $signatureFailure, true, $logged);
         }
 
         $entry = DirectoryEntry::succeeded($directory, $card, DirectoryEntry::now(), $response->maxAge());
@@ -320,11 +299,16 @@ final class DirectoryFetcher
 
     /**
      * Why a response cannot be used, or null where it can.
+     *
+     * @param int $started the request that started the fetch, or CONFIGURED
      */
-    private static function responseFailure(HttpResponse $response, string $url, string $what, bool $checkRedirect = true): ?string
+    public function responseFailure(HttpResponse $response, string $url, string $what, int $started, bool $checkRedirect = true): ?string
     {
         if ($response->error !== null) {
-            return Messages::loggable($response->error);
+            return self::isFixedError($response->error)
+                || ($started === self::CONFIGURED && preg_match(self::FIXED, $response->error) === 1)
+                ? Messages::loggable($response->error)
+                : $this->answered($response->error, $started, self::FAILED);
         }
         if ($response->status !== 200) {
             return sprintf('the response status was %d', $response->status);
@@ -337,6 +321,23 @@ final class DirectoryFetcher
         }
 
         return null;
+    }
+
+    /**
+     * Whether an error is a fixed text of this package or of curl.
+     */
+    private static function isFixedError(string $error): bool
+    {
+        if ($error === CurlHttpClient::REFUSED_ADDRESS) {
+            return true;
+        }
+        for ($code = 1; $code < 100 && function_exists('curl_strerror'); ++$code) {
+            if (curl_strerror($code) === $error) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function wasRedirected(HttpResponse $response, string $url): bool
@@ -475,10 +476,11 @@ final class DirectoryFetcher
      * @param bool $tried whether a fetch was tried, which it is not where
      *   the element refuses the address, the keys came in the header or no
      *   time was left for it
+     * @param null|LogText $logged the address for the log, where it is made
      */
-    public function failed(string $url, string $type, string $reason, bool $tried = true): DirectoryEntry
+    public function failed(string $url, string $type, string $reason, bool $tried = true, ?LogText $logged = null): DirectoryEntry
     {
-        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $type, $reason, $tried);
+        $this->logFailure(Messages::LOG_DIRECTORY_FETCH_FAILED, $url, $type, $reason, $tried, $logged ?? $this->texts->text($url));
 
         return DirectoryEntry::failed(DirectoryEntry::now(), $reason);
     }
@@ -491,10 +493,10 @@ final class DirectoryFetcher
      * the reason that a response carried is already written by
      * Messages::loggable.
      */
-    private function logFailure(string $message, string $url, string $type, string $reason, bool $tried): void
+    private function logFailure(string $message, string $url, string $type, string $reason, bool $tried, LogText $logged): void
     {
         $level = $tried && $this->isFirstFailure(self::documentKey($type, $url)) ? 'warning' : 'debug';
-        ($this->log)($level, sprintf($message, Messages::loggable($url), $reason));
+        ($this->log)($level, sprintf($message, $logged->loggable(), $reason));
     }
 
     /**
@@ -580,10 +582,10 @@ final class DirectoryFetcher
         return $age >= 0 && $age < $period;
     }
 
-    private function reportMillisecondTimes(string $url, KeyDirectory $directory): void
+    private function reportMillisecondTimes(LogText $logged, KeyDirectory $directory): void
     {
         if ($directory->timesWereInMilliseconds) {
-            ($this->log)('debug', sprintf(Messages::LOG_MILLISECOND_KEY_TIMES, Messages::loggable($url)));
+            ($this->log)('debug', sprintf(Messages::LOG_MILLISECOND_KEY_TIMES, $logged->loggable()));
         }
     }
 }

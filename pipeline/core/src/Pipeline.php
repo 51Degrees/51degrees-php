@@ -174,6 +174,12 @@ class Pipeline
     private ?bool $acceptsRequestLine = null;
 
     /**
+     * Whether an element accepts Evidence::REQUEST_SCHEME_KEY, which
+     * acceptsRequestScheme() decides and keeps in the same way.
+     */
+    private ?bool $acceptsRequestScheme = null;
+
+    /**
      * What logOnce has already logged a message about.
      *
      * @var array<string, bool>
@@ -449,6 +455,16 @@ class Pipeline
         }
 
         return $this->acceptsRequestLine;
+    }
+
+    /**
+     * Whether an element in the Pipeline accepts
+     * Evidence::REQUEST_SCHEME_KEY. The elements are asked once, as for the
+     * request line. Evidence::setFromWebRequest adds it only when one does.
+     */
+    public function acceptsRequestScheme(): bool
+    {
+        return $this->acceptsRequestScheme ??= $this->anyElementAccepts([Evidence::REQUEST_SCHEME_KEY]);
     }
 
     /**

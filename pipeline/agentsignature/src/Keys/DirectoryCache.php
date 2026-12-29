@@ -27,7 +27,6 @@ namespace fiftyone\pipeline\agentsignature\Keys;
 
 use fiftyone\pipeline\agentsignature\Constants;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
-use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use Psr\SimpleCache\CacheInterface;
 
@@ -104,7 +103,7 @@ final class DirectoryCache
      */
     public function unfinishedCount(): int
     {
-        $this->sweep();
+        $this->dropExpired();
 
         return count($this->unfinished);
     }
@@ -119,7 +118,7 @@ final class DirectoryCache
         if ($agent->inlineDirectory !== null) {
             return $this->fetcher->readInline($agent->value, $agent->inlineDirectory);
         }
-        $this->sweep();
+        $this->dropExpired();
         $this->refused = false;
 
         return $this->slot((string) $agent->keyUrl, $agent->type)->resolve($waitEnd);
@@ -156,8 +155,11 @@ final class DirectoryCache
     /**
      * Starts a fetch made of the generator given, with the cache's client
      * and limits.
+     *
+     * @param bool $limitEach whether each request of the fetch has the fetch
+     *   timeout to itself, counted only while that request is waited on
      */
-    public function start(\Generator $fetch, callable $onFailure): PendingFetch
+    public function start(\Generator $fetch, callable $onFailure, bool $limitEach = false): PendingFetch
     {
         return new PendingFetch(
             $fetch,
@@ -165,7 +167,9 @@ final class DirectoryCache
             $this->userAgent,
             $this->maxResponseBytes,
             $this->fetchTimeoutMs,
-            $onFailure
+            $onFailure,
+            $limitEach,
+            $limitEach && $this->waitBudgetMs === 0
         );
     }
 
@@ -192,14 +196,17 @@ final class DirectoryCache
                     return null;
                 }
                 ++$this->fetchCount;
+                $started = $this->fetcher->texts()->request();
+                $logged = $this->fetcher->texts()->text($url);
                 $fetch = $this->start(
-                    $this->fetcher->fetch($url, $type),
+                    $this->fetcher->fetch($url, $type, $logged),
                     // A card's keys have an address and type of their own.
-                    fn (string $reason, ?FetchRequest $request, bool $tried) => $this->fetcher->failed(
+                    fn (string $reason, ?FetchRequest $request, bool $tried, bool $thrown) => $this->fetcher->failed(
                         $request->url ?? $url,
                         $request->type ?? $type,
-                        Messages::loggable($reason),
-                        $tried
+                        $thrown ? $this->fetcher->answered($reason, $started, DirectoryFetcher::FAILED) : $reason,
+                        $tried,
+                        $request->logged ?? $logged
                     )
                 );
                 if (!$fetch->isFinished()) {
@@ -226,7 +233,7 @@ final class DirectoryCache
      * each that has passed its time limit, which a later lookup of its
      * address starts again.
      */
-    private function sweep(): void
+    public function dropExpired(): void
     {
         foreach ($this->unfinished as $id => $fetch) {
             if ($fetch->isFinished()) {
@@ -236,6 +243,18 @@ final class DirectoryCache
                 unset($this->unfinished[$id]);
             }
         }
+    }
+
+    /**
+     * Ends every fetch that has not finished. The directories fetched are
+     * kept, and a later lookup starts an ended fetch again.
+     */
+    public function close(): void
+    {
+        foreach ($this->unfinished as $fetch) {
+            $fetch->abandon();
+        }
+        $this->unfinished = [];
     }
 
     /**

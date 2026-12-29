@@ -360,12 +360,11 @@ class JavascriptBuilderElement extends FlowElement
      * callback URL and the two query values that choose the script's object
      * name and whether it writes cookies, and no other query key.
      *
-     * The filter is a function rather than a list, so the Vary header of a
-     * client side response names only the headers a request carries.
-     * header.protocol is set from the request rather than sent as a header
-     * of that name.
+     * The filter gives both headers for the Vary header of a client side
+     * response, which names them whether or not the request has them.
      *
-     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+     * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+     * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/features/advertize-accepted-evidence.md#vary-header
      */
     public function getEvidenceKeyFilter(): EvidenceKeyFilter
     {
@@ -374,6 +373,7 @@ class JavascriptBuilderElement extends FlowElement
         $filter->filterEvidenceKey = static function (string $key): bool {
             return in_array($key, self::ACCEPTED_EVIDENCE, true);
         };
+        $filter->setVaryKeys(['header.host', 'header.protocol']);
 
         return $filter;
     }
@@ -431,7 +431,9 @@ class JavascriptBuilderElement extends FlowElement
             $this->invalidUrlLogged = true;
             $flowData->pipeline->log(
                 'error',
-                'The generated URL ' . self::quotedForLog($url->url) .
+                'The generated URL ' . self::quotedForLog(
+                    ErrorLogText::from($flowData->pipeline->flowElements, $url->url, $flowData)
+                ) .
                 ' is not valid, so the JavaScript has no callback URL. ' .
                 "Check the JavaScript builder's protocol, host and " .
                 'endpoint, and the protocol and host evidence. ' .
@@ -572,8 +574,9 @@ class JavascriptBuilderElement extends FlowElement
      * session id that differs on every page view would stop it ever
      * matching, so the cached response would be thrown away and the
      * snippets would run again on every page. A sealed Human Confidence
-     * result and its page id are left out as well. Keys and values are
-     * encoded as the .NET builder encodes them.
+     * result and its page id are left out as well, and so are the keys in
+     * Constants::EVIDENCE_NEVER_PASSED_ON. Keys and values are encoded as
+     * the .NET builder encodes them.
      *
      * Evidence keys ignore letter case and arrive in the letters they were
      * first set with, so each key is lowered before it is matched against
@@ -589,6 +592,7 @@ class JavascriptBuilderElement extends FlowElement
             if (
                 stripos($key, 'query.') !== 0 ||
                 in_array(strtolower($key), self::EXCLUDED_PARAMETERS, true) ||
+                in_array(strtolower($key), Constants::EVIDENCE_NEVER_PASSED_ON, true) ||
                 !is_scalar($value)
             ) {
                 continue;

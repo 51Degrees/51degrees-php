@@ -60,9 +60,11 @@ final class SignatureAgentEntry
     /**
      * The members of the header, or null where it cannot be read.
      *
+     * @param null|callable(string): (null|array<string, SfMember>) $readDictionary
+     *   reads a header as a dictionary, where the caller has a way of its own
      * @return null|array<SignatureAgentEntry>
      */
-    public static function parse(string $header, bool $allowLegacyForm): ?array
+    public static function parse(string $header, bool $allowLegacyForm, ?callable $readDictionary = null): ?array
     {
         $trimmed = trim($header);
         if ($trimmed !== '' && $trimmed[0] === '"') {
@@ -75,7 +77,9 @@ final class SignatureAgentEntry
             return $entry === null ? null : [$entry];
         }
 
-        $dictionary = StructuredFieldParser::parseDictionary($header);
+        $dictionary = $readDictionary === null
+            ? StructuredFieldParser::parseDictionary($header)
+            : $readDictionary($header);
         if ($dictionary === null) {
             return null;
         }

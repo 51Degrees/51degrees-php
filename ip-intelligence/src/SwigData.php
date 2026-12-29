@@ -55,6 +55,26 @@ class SwigData extends AspectData
 
     private const ANGLE_DECIMAL_PLACES = 3;
 
+    /**
+     * The type each type is read as for a list of weighted values. Any other
+     * is read as weighted strings.
+     */
+    private const WEIGHTED_TYPES = [
+        'bool' => 'weightedbool',
+        'weightedbool' => 'weightedbool',
+        'int' => 'weightedint',
+        'weightedint' => 'weightedint',
+        'double' => 'weighteddouble',
+        'weighteddouble' => 'weighteddouble',
+        'single' => 'weighteddouble',
+        'weightedsingle' => 'weighteddouble'
+    ];
+
+    /**
+     * The raw weighting of a value that is the only one.
+     */
+    private const FULL_RAW_WEIGHTING = 65535;
+
     private $result;
 
     private ?string $echoIp;
@@ -95,6 +115,55 @@ class SwigData extends AspectData
         }
 
         return parent::get($key);
+    }
+
+    /**
+     * Get a property as a list of weighted values, whether or not get()
+     * gives it as one. The list is in the form get() gives a weighted
+     * property in, and a property with one value has a list of one, with
+     * the weighting the data file gives it. The ip and ipv6 properties, which
+     * are not in the data file, have the full weighting.
+     *
+     * These are the engine's own values. A value another flow element has set
+     * in place of one is only given by get().
+     *
+     * @param string $key The property's name, in any letter case
+     * @return AspectPropertyValue The weighted values, or why there are none
+     * @throws \Exception when the property is missing, as get() does, or
+     * the results are closed
+     */
+    public function getWeighted(string $key)
+    {
+        if ($this->result === null) {
+            throw new \Exception(Messages::RESULTS_CLOSED);
+        }
+
+        $name = strtolower($key);
+        if ($name === 'ip' || $name === 'ipv6') {
+            $value = $this->getInternal($name);
+
+            return $value->hasValue
+                ? new AspectPropertyValue(null, [[
+                    Constants::WEIGHTED_VALUE_KEY => $value->value,
+                    Constants::WEIGHTED_RAW_WEIGHTING_KEY => self::FULL_RAW_WEIGHTING
+                ]])
+                : $value;
+        }
+
+        try {
+            $property = $this->flowElement->findProperty($name);
+            if ($property !== null) {
+                return $this->read(
+                    $property['name'],
+                    self::WEIGHTED_TYPES[strtolower((string) $property['type'])] ?? 'weightedstring',
+                    $this->flowElement->getPosition($name)
+                );
+            }
+        } catch (\Exception $exception) {
+            // As get() does, the reason is the missing property service's.
+        }
+
+        return $this->missingPropertyService->check($key, $this->flowElement);
     }
 
     /**
@@ -153,6 +222,19 @@ class SwigData extends AspectData
             $type = 'weightedstring';
         }
 
+        return $this->read($name, $type, $position);
+    }
+
+    /**
+     * Read a value from the native results.
+     *
+     * @param string $name The property's name
+     * @param string $type The type to read it as, in lower case
+     * @param int $position The property's position in the names the engine
+     * was built with
+     */
+    private function read(string $name, string $type, int $position): AspectPropertyValue
+    {
         switch ($type) {
             case 'weightedstring':
             case 'weightedwkbr':

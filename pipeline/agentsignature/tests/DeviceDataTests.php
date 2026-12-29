@@ -34,14 +34,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A request that carries a Web Bot Auth signature gives IsCrawler true in
- * the device data, whatever device detection read from its User-Agent and
- * whether or not the signature checks out, so Human Confidence gives Low.
- * A request that carries none leaves the device data as it was.
- *
- * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#setting-iscrawler
+ * The element gives its own properties and leaves the device data as device
+ * detection gave it, whatever the signature headers hold, so Human
+ * Confidence is what it is without the element.
  */
-class IsCrawlerTests extends TestCase
+class DeviceDataTests extends TestCase
 {
     /**
      * @return array<string, array{0: string, 1: string}>
@@ -60,7 +57,7 @@ class IsCrawlerTests extends TestCase
      * @dataProvider outcomes
      */
     #[DataProvider('outcomes')]
-    public function testASignedDesktopChromeRequestIsACrawlerForEachOutcome(string $status, string $reason): void
+    public function testASignedRequestLeavesTheDeviceDataForEachOutcome(string $status, string $reason): void
     {
         $client = Harness::answering();
         $options = [];
@@ -84,8 +81,47 @@ class IsCrawlerTests extends TestCase
         $this->assertSame([], $flowData->errors);
         $this->assertSame($status, Harness::status($flowData));
         $this->assertSame($reason, Harness::reason($flowData));
-        $this->assertTrue(Harness::isCrawler($flowData));
-        $this->assertSame('Low', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
+    }
+
+    /**
+     * An engine with a results cache serves its cached result beside the
+     * element, which gives each request its own answer.
+     */
+    public function testAnEngineWithACacheServesItsResultBesideTheElement(): void
+    {
+        $cache = new class () extends \fiftyone\pipeline\engines\DataKeyedCache {
+            /** @var array<string, mixed> */
+            public array $results = [];
+
+            public int $served = 0;
+
+            public function get($cacheKey)
+            {
+                $key = serialize($cacheKey);
+                $this->served += isset($this->results[$key]) ? 1 : 0;
+
+                return $this->results[$key] ?? null;
+            }
+
+            public function set($cacheKey, $value): void
+            {
+                $this->results[serialize($cacheKey)] = $value;
+            }
+        };
+        $engine = SourceEngine::desktopChrome();
+        $engine->setCache($cache);
+        $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering()), [$engine]);
+
+        foreach (['Verified' => Harness::signed(), 'Absent' => []] as $status => $headers) {
+            $flowData = Harness::process($pipeline, $headers);
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame($status, Harness::status($flowData));
+            self::assertDeviceData($flowData);
+        }
+        $this->assertSame(1, $cache->served);
+        $this->assertCount(1, $cache->results);
     }
 
     public function testARequestWithNoSignatureIsLeftAsDeviceDetectionGaveIt(): void
@@ -96,8 +132,7 @@ class IsCrawlerTests extends TestCase
 
         $this->assertSame([], $flowData->errors);
         $this->assertSame('Absent', Harness::status($flowData));
-        $this->assertFalse(Harness::isCrawler($flowData));
-        $this->assertSame('High', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
     }
 
     public function testThePipelineWithoutTheElementGivesTheSameHumanConfidence(): void
@@ -110,8 +145,7 @@ class IsCrawlerTests extends TestCase
 
         $flowData = Harness::process($pipeline, Harness::signed());
 
-        $this->assertFalse(Harness::isCrawler($flowData));
-        $this->assertSame('High', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
     }
 
     /**
@@ -120,7 +154,7 @@ class IsCrawlerTests extends TestCase
      *
      * @return array<string, array{0: array<string, string>}>
      */
-    public static function notCounted(): array
+    public static function withoutSignature(): array
     {
         $s = Harness::signed();
         $untagged = Harness::signed(['tag' => null]);
@@ -145,19 +179,18 @@ class IsCrawlerTests extends TestCase
     }
 
     /**
-     * @dataProvider notCounted
+     * @dataProvider withoutSignature
      * @param array<string, string> $headers
      */
-    #[DataProvider('notCounted')]
-    public function testARequestThatDoesNotCountLeavesIsCrawlerAlone(array $headers): void
+    #[DataProvider('withoutSignature')]
+    public function testARequestWithoutAWebBotAuthSignatureLeavesTheDeviceData(array $headers): void
     {
         $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering()));
 
         $flowData = Harness::process($pipeline, $headers);
 
         $this->assertSame([], $flowData->errors);
-        $this->assertFalse(Harness::isCrawler($flowData));
-        $this->assertSame('High', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
     }
 
     public function testOnlyAnInnerListIsASignatureInput(): void
@@ -169,21 +202,21 @@ class IsCrawlerTests extends TestCase
         $tagged = $this->processed($s);
         $innerUntagged = $this->processed(['Signature' => $s['Signature'], 'Signature-Input' => $untagged['Signature-Input']]);
 
-        $this->assertFalse(Harness::isCrawler($bare));
-        $this->assertTrue(Harness::isCrawler($tagged));
-        $this->assertFalse(Harness::isCrawler($innerUntagged));
+        $this->assertSame('Invalid', Harness::status($bare));
+        $this->assertSame('Verified', Harness::status($tagged));
+        $this->assertSame('Invalid', Harness::status($innerUntagged));
     }
 
     public function testOnlyAByteSequenceIsASignature(): void
     {
         $s = Harness::signed();
 
-        $this->assertTrue(Harness::isCrawler($this->processed($s)));
-        $this->assertFalse(Harness::isCrawler($this->processed(['Signature' => 'sig1=?1', 'Signature-Input' => $s['Signature-Input']])));
-        $this->assertFalse(Harness::isCrawler($this->processed(['Signature' => 'sig1=abc', 'Signature-Input' => $s['Signature-Input']])));
+        $this->assertSame('Verified', Harness::status($this->processed($s)));
+        $this->assertSame('Invalid', Harness::status($this->processed(['Signature' => 'sig1=?1', 'Signature-Input' => $s['Signature-Input']])));
+        $this->assertSame('Invalid', Harness::status($this->processed(['Signature' => 'sig1=abc', 'Signature-Input' => $s['Signature-Input']])));
     }
 
-    public function testASignatureThatDoesNotCheckOutStillCounts(): void
+    public function testASignatureThatDoesNotCheckOutIsInvalid(): void
     {
         $s = Harness::signed();
 
@@ -191,10 +224,10 @@ class IsCrawlerTests extends TestCase
 
         $this->assertSame('Invalid', Harness::status($flowData));
         $this->assertSame('SignatureMismatch', Harness::reason($flowData));
-        $this->assertTrue(Harness::isCrawler($flowData));
+        self::assertDeviceData($flowData);
     }
 
-    public function testARepeatedComponentIsMalformedAndStillCounts(): void
+    public function testARepeatedComponentIsMalformed(): void
     {
         $flowData = $this->processed(Harness::signed(['extra' => [['"@authority"', 'site.example']]]));
 
@@ -204,10 +237,10 @@ class IsCrawlerTests extends TestCase
             'The signature headers could not be read',
             $flowData->get('agent-signature')->get('AgentSignatureCreated')->noValueMessage
         );
-        $this->assertTrue(Harness::isCrawler($flowData));
+        self::assertDeviceData($flowData);
     }
 
-    public function testABaseOverTheLimitIsNotCheckedAndStillCounts(): void
+    public function testABaseOverTheLimitIsNotChecked(): void
     {
         $extra = static function (int $count): array {
             $components = [];
@@ -222,17 +255,17 @@ class IsCrawlerTests extends TestCase
         $over = $this->processed(Harness::signed($extra(3000)));
 
         $this->assertSame('Verified', Harness::status($under));
-        $this->assertTrue(Harness::isCrawler($under));
+        self::assertDeviceData($under);
         $this->assertSame('Unverified', Harness::status($over));
         $this->assertSame('BaseTooLarge', Harness::reason($over));
         $this->assertSame(
             'The signature did not carry this information',
             $over->get('agent-signature')->get('AgentSignatureNonce')->noValueMessage
         );
-        $this->assertTrue(Harness::isCrawler($over));
+        self::assertDeviceData($over);
     }
 
-    public function testAnUnreadableSignatureAgentStillCounts(): void
+    public function testAnUnreadableSignatureAgentIsMalformed(): void
     {
         $s = Harness::signed();
         $s['Signature-Agent'] = '(';
@@ -241,16 +274,16 @@ class IsCrawlerTests extends TestCase
 
         $this->assertSame('Invalid', Harness::status($flowData));
         $this->assertSame('Malformed', Harness::reason($flowData));
-        $this->assertTrue(Harness::isCrawler($flowData));
+        self::assertDeviceData($flowData);
     }
 
-    public function testNoSignatureAgentStillCounts(): void
+    public function testNoSignatureAgentIsUnverified(): void
     {
         $flowData = $this->processed(Harness::signed(['signatureAgent' => null]));
 
         $this->assertSame('Unverified', Harness::status($flowData));
         $this->assertSame('NoAgent', Harness::reason($flowData));
-        $this->assertTrue(Harness::isCrawler($flowData));
+        self::assertDeviceData($flowData);
     }
 
     /**
@@ -312,8 +345,7 @@ class IsCrawlerTests extends TestCase
         } else {
             $this->assertSame(['Invalid', 'Malformed'], [Harness::status($flowData), Harness::reason($flowData)]);
         }
-        $this->assertFalse(Harness::isCrawler($flowData));
-        $this->assertSame('High', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
     }
 
     /**
@@ -334,7 +366,7 @@ class IsCrawlerTests extends TestCase
 
                 $this->assertSame(['Unverified', 'NoAgent'], [Harness::status($flowData), Harness::reason($flowData)]);
                 $this->assertSame(self::properties($without), self::properties($flowData));
-                $this->assertTrue(Harness::isCrawler($flowData));
+                self::assertDeviceData($flowData);
             }
         }
     }
@@ -377,7 +409,7 @@ class IsCrawlerTests extends TestCase
         return $values;
     }
 
-    public function testASignatureUnderTrustedQueryKeysCounts(): void
+    public function testASignatureUnderTrustedQueryKeysIsChecked(): void
     {
         $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering(), ['TrustForwardedEvidence' => true]));
         $evidence = [];
@@ -390,8 +422,7 @@ class IsCrawlerTests extends TestCase
         $flowData = Harness::process($pipeline, [], $evidence);
 
         $this->assertSame('Verified', Harness::status($flowData));
-        $this->assertTrue(Harness::isCrawler($flowData));
-        $this->assertSame('Low', Harness::humanConfidence($flowData));
+        self::assertDeviceData($flowData);
     }
 
     public function testASignatureUnderQueryKeysIsNotReadUnlessTrusted(): void
@@ -404,66 +435,93 @@ class IsCrawlerTests extends TestCase
 
         $flowData = Harness::process($pipeline, [], $evidence);
 
-        $this->assertSame('Absent', Harness::status($flowData));
-        $this->assertFalse(Harness::isCrawler($flowData));
-    }
-
-    public function testASignedRequestIsACrawlerWhereTheDataFileHasNoIsCrawler(): void
-    {
-        $pipeline = Harness::pipeline([
-            SourceEngine::desktopChrome(false),
-            Harness::element(Harness::answering()),
-        ]);
-
-        $unsigned = Harness::process($pipeline, []);
-        $signed = Harness::process($pipeline, Harness::signed());
-
-        $this->assertSame([], $signed->errors);
-        $this->assertIsString(Harness::isCrawler($unsigned));
-        $this->assertTrue(Harness::isCrawler($signed));
+        $this->assertSame('Unverified', Harness::status($flowData));
+        $this->assertSame('ForwardedNotTrusted', Harness::reason($flowData));
+        self::assertDeviceData($flowData);
     }
 
     /**
-     * The element sets IsCrawler but does not supply it to Human
-     * Confidence's check of the Pipeline, which wants device detection to.
-     * So, as with the .NET Derived Property Element, a Pipeline whose
-     * device detection has no IsCrawler, as with the Lite file, cannot run
-     * Human Confidence, signed or not.
+     * The element can be anywhere in the Pipeline, and nothing is logged
+     * about the order.
      */
-    public function testHumanConfidenceIsNotBuiltWhereDeviceDetectionHasNoIsCrawler(): void
+    public function testTheElementRunsBeforeOrAfterDeviceDetection(): void
     {
-        try {
-            Harness::withHumanConfidence(
-                Harness::element(Harness::answering()),
-                [SourceEngine::desktopChrome(false)]
-            );
-            $this->fail('The Pipeline was built.');
-        } catch (\fiftyone\pipeline\derivedproperty\PipelineConfigurationException $e) {
-            $this->assertStringContainsString(
-                "The script 'HumanConfidence' needs the property 'device.IsCrawler', and no element in the pipeline supplies it.",
-                $e->getMessage()
-            );
+        foreach ([true, false] as $first) {
+            $logger = self::keepingLogger();
+            $element = Harness::element(Harness::answering());
+            $device = SourceEngine::desktopChrome();
+            $pipeline = Harness::pipeline(array_merge(
+                $first ? [$element, $device] : [$device, $element],
+                [
+                    SourceEngine::broadband(),
+                    (new \fiftyone\pipeline\derivedproperty\DerivedPropertyElementBuilder())->addBuiltInScript('HumanConfidence')->build(),
+                ]
+            ), $logger);
+
+            $flowData = Harness::process($pipeline, Harness::signed());
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame([], $logger->messages);
+            $this->assertSame('Verified', Harness::status($flowData));
+            self::assertDeviceData($flowData);
         }
-        $this->assertSame('Low', Harness::humanConfidence(Harness::process(
-            Harness::withHumanConfidence(Harness::element(Harness::answering())),
-            Harness::signed()
-        )));
     }
 
-    public function testTheElementChangesNoOtherDeviceProperty(): void
+    /**
+     * A results cache on an engine under the device key holds the values the
+     * engine gave, whatever signatures the requests carry.
+     */
+    public function testRequestsShareTheCachedDeviceValues(): void
     {
-        $flowData = $this->processed(Harness::signed());
-        $device = $flowData->get('device');
+        $other = Harness::signed(['expires' => (string) (RequestSigner::CREATED + 10)]);
+        foreach ([[Harness::signed(), $other, []], [[], $other, Harness::signed()]] as $requests) {
+            $device = SourceEngine::desktopChrome();
+            $cache = new class () extends \fiftyone\pipeline\engines\DataKeyedCache {
+                public int $hits = 0;
 
-        $this->assertTrue($device->get('IsCrawler')->value);
-        $this->assertSame('Chrome', $device->get('BrowserName')->value);
-        $this->assertSame(2026, $device->get('BrowserReleaseYear')->value);
-        $this->assertTrue($device->asDictionary()['iscrawler']->value);
+                /** @var array<string, mixed> */
+                private array $held = [];
+
+                public function get($cacheKey)
+                {
+                    $value = $this->held[serialize($cacheKey)] ?? null;
+                    $this->hits += $value === null ? 0 : 1;
+
+                    return $value;
+                }
+
+                public function set($cacheKey, $value): void
+                {
+                    $this->held[serialize($cacheKey)] = $value;
+                }
+            };
+            $device->setCache($cache);
+            $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering()), [$device]);
+            foreach ($requests as $headers) {
+                $flowData = Harness::process($pipeline, $headers);
+                $this->assertSame([], $flowData->errors);
+                self::assertDeviceData($flowData);
+            }
+            $this->assertSame(2, $cache->hits);
+        }
     }
 
     public function testWithoutDeviceDetectionTheElementAddsNoErrorAndGivesItsProperties(): void
     {
-        $logger = new class ('debug') extends \fiftyone\pipeline\core\Logger {
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([Harness::element(Harness::answering())], $logger);
+
+        $flowData = Harness::process($pipeline, Harness::signed());
+
+        $this->assertSame([], $flowData->errors);
+        $this->assertSame([], $logger->messages);
+        $this->assertNull($flowData->tryGet('device'));
+        $this->assertSame('Verified', Harness::status($flowData));
+    }
+
+    private static function keepingLogger(): \fiftyone\pipeline\core\Logger
+    {
+        return new class ('debug') extends \fiftyone\pipeline\core\Logger {
             /** @var array<string> */
             public array $messages = [];
 
@@ -474,14 +532,30 @@ class IsCrawlerTests extends TestCase
                 }
             }
         };
-        $pipeline = Harness::pipeline([Harness::element(Harness::answering())], $logger);
+    }
 
-        $flowData = Harness::process($pipeline, Harness::signed());
-
-        $this->assertSame([], $flowData->errors);
-        $this->assertSame([], $logger->messages);
-        $this->assertNull($flowData->tryGet('device'));
-        $this->assertSame('Verified', Harness::status($flowData));
+    /**
+     * The device data holds the values the stand-in for device detection
+     * gives, and Human Confidence reads them as High.
+     */
+    private static function assertDeviceData(FlowData $flowData): void
+    {
+        $given = [];
+        foreach ($flowData->get('device')->asDictionary() as $name => $value) {
+            $given[$name] = $value->value;
+        }
+        self::assertSame([
+            'iscrawler' => false,
+            'haswebdriver' => false,
+            'isheadless' => false,
+            'isvisible' => true,
+            'browserreleaseyear' => 2026,
+            'browserreleaseage' => 1,
+            'browserpreviewyear' => 0,
+            'browserpreviewage' => 0,
+            'browsername' => 'Chrome',
+        ], $given);
+        self::assertSame('High', Harness::humanConfidence($flowData));
     }
 
     /**

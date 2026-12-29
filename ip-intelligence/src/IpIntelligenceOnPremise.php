@@ -130,6 +130,14 @@ class IpIntelligenceOnPremise extends Engine
     private array $readProperties = [];
 
     /**
+     * Each property of the data set that is not available, keyed by the
+     * lowercase name. Built with the table of every available property.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $excludedProperties = [];
+
+    /**
      * Uses the engine the extension builds once, when PHP starts, from the
      * FiftyOneDegreesIpIntelligenceEngine.* php.ini settings. Set
      * FiftyOneDegreesIpIntelligenceEngine.data_file to the .ipi data file and
@@ -421,6 +429,21 @@ class IpIntelligenceOnPremise extends Engine
     }
 
     /**
+     * A property of the data set the engine was not created with, such as
+     * one only a later data file has.
+     *
+     * @return null|array<string, mixed>
+     * @throws \Exception
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        // The two tables are built together.
+        $this->getProperties();
+
+        return $this->excludedProperties[strtolower($propertyName)] ?? null;
+    }
+
+    /**
      * The position a value of the property is read at, being the index of
      * its name in the names the engine was built with, or -1 for any other
      * name, which the native code reads as a property the data set does not
@@ -566,17 +589,22 @@ class IpIntelligenceOnPremise extends Engine
         $this->requiredNames();
         $propertiesInternal = $this->engine->getMetaData()->getProperties();
         $properties = [];
+        $this->excludedProperties = [];
         for ($i = 0; $i < $propertiesInternal->getSize(); ++$i) {
             $property = $propertiesInternal->getByIndex($i);
+            $metaData = [
+                'name' => $property->getName(),
+                'type' => $property->getType(),
+                'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
+                'category' => $property->getCategory(),
+                'description' => $property->getDescription(),
+                'component' => $this->getComponentName($property)
+            ];
+            $key = strtolower($metaData['name']);
             if ($property->getAvailable()) {
-                $properties[strtolower($property->getName())] = [
-                    'name' => $property->getName(),
-                    'type' => $property->getType(),
-                    'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
-                    'category' => $property->getCategory(),
-                    'description' => $property->getDescription(),
-                    'component' => $this->getComponentName($property)
-                ];
+                $properties[$key] = $metaData;
+            } else {
+                $this->excludedProperties[$key] = $metaData + ['available' => false];
             }
         }
 

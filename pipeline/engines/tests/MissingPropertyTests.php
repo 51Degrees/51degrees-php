@@ -241,6 +241,24 @@ class MissingPropertyTests extends TestCase
         throw new \LogicException('No exception for ' . $name);
     }
 
+    /**
+     * A property an engine leaves out of its list has the reasons one in the
+     * list has, in the same order.
+     */
+    public function testAnExcludedPropertyThatIsNotListedHasItsReason()
+    {
+        foreach (['Lite' => 'has been excluded when configuring', 'Enterprise' => 'data file does not include'] as $tier => $text) {
+            $engine = $this->engine(Engine::class, []);
+            $engine->method('getExcludedProperty')->with('testProperty')->willReturn([
+                'name' => 'testProperty',
+                'datafiles' => [$tier],
+                'available' => false
+            ]);
+
+            $this->assertStringContainsString($text, self::messageFor($engine, 'testProperty'));
+        }
+    }
+
     public function testDataFileUpgradeRequiredIsTheSpecificationText()
     {
         $engine = $this->engine(Engine::class, [

@@ -34,8 +34,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * The web integration adds the request line to Evidence exactly as it was
  * sent, under server.request-method, server.request-path and
- * server.request-query. It adds all three together, and only when an
- * element in the Pipeline accepts them.
+ * server.request-query, and the scheme of the connection under
+ * server.request-scheme. It adds them only when an element in the Pipeline
+ * accepts one of them.
  */
 class RequestLineEvidenceTests extends TestCase
 {
@@ -156,10 +157,10 @@ class RequestLineEvidenceTests extends TestCase
     }
 
     /**
-     * An element that asks for one of the three gets all three, and keys
-     * are matched in any letters.
+     * An element that asks for one of the keys gets all three, and keys are
+     * matched in any letters. The scheme is asked for by itself.
      */
-    public function testOneAcceptedKeyBringsAllThree()
+    public function testOneAcceptedKeyBringsThemAll()
     {
         $flowData = self::flowData(['Server.Request-Path'], [
             'REQUEST_METHOD' => 'GET',
@@ -174,6 +175,45 @@ class RequestLineEvidenceTests extends TestCase
                 self::KEYS
             )
         );
+        $this->assertArrayNotHasKey('server.request-scheme', $flowData->evidence->getAllIncludingUnaccepted());
+    }
+
+    /**
+     * An element can ask for the scheme alone, and it is that of the
+     * connection whatever a header or the request target says.
+     */
+    public function testTheSchemeIsThatOfTheConnection()
+    {
+        $connections = [
+            ['on', 'https'], ['ON', 'https'], ['1', 'https'], [1, 'https'],
+            ['', 'http'], ['off', 'http'], ['OFF', 'http'], ['0', 'http'], [null, 'http'],
+        ];
+        $requests = [
+            [],
+            ['HTTP_REFERER' => 'https://site.example/'],
+            ['HTTP_REFERER' => 'http://site.example/'],
+            ['HTTP_X_FORWARDED_PROTO' => 'https'],
+            ['HTTP_X_ORIGIN_PROTO' => 'http'],
+            ['HTTP_FORWARDED' => 'proto=https'],
+            ['HTTP_HTTPS' => 'on'],
+            ['REQUEST_URI' => 'https://site.example/page'],
+            ['REQUEST_URI' => 'http://site.example/page'],
+        ];
+        foreach ($connections as [$https, $scheme]) {
+            foreach ($requests as $request) {
+                $flowData = self::flowData(['server.request-scheme'], $request + [
+                    'REQUEST_METHOD' => 'GET',
+                    'REQUEST_URI' => '/page',
+                    'HTTPS' => $https,
+                ]);
+
+                $this->assertSame(
+                    $scheme,
+                    $flowData->evidence->get('server.request-scheme'),
+                    json_encode([$https, $request])
+                );
+            }
+        }
     }
 
     /**
@@ -190,22 +230,56 @@ class RequestLineEvidenceTests extends TestCase
 
         $all = $flowData->evidence->getAllIncludingUnaccepted();
         $this->assertSame('agent', $all['header.user-agent'] ?? null);
-        foreach (self::KEYS as $key) {
+        foreach (array_merge(self::KEYS, ['server.request-scheme']) as $key) {
             $this->assertArrayNotHasKey($key, $all);
         }
     }
 
     /**
-     * Without a request target, as when PHP runs from the command line,
-     * none of the three is added, because the three go together.
+     * Without a request target, or without a method, none of the three is
+     * added, because the three go together. The connection still has a scheme.
      */
-    public function testNoneWithoutARequestTarget()
+    public function testTheSchemeAloneWithoutARequestLine()
     {
-        $flowData = self::flowData(self::KEYS, ['REQUEST_METHOD' => 'GET']);
+        foreach ([['REQUEST_METHOD' => 'GET'], ['REQUEST_URI' => '/page'], []] as $server) {
+            foreach (['on' => 'https', '' => 'http'] as $https => $scheme) {
+                $flowData = self::flowData(array_merge(self::KEYS, ['server.request-scheme']), $server + ['HTTPS' => $https, 'HTTP_REFERER' => 'https://site.example/']);
 
-        $all = $flowData->evidence->getAllIncludingUnaccepted();
-        foreach (self::KEYS as $key) {
-            $this->assertArrayNotHasKey($key, $all);
+                $all = $flowData->evidence->getAllIncludingUnaccepted();
+                foreach (self::KEYS as $key) {
+                    $this->assertArrayNotHasKey($key, $all);
+                }
+                $this->assertSame($scheme, $all['server.request-scheme'] ?? null);
+            }
+        }
+    }
+
+    /**
+     * Without a connection, as when PHP runs from the command line, there is
+     * no scheme or protocol to give. A request over plain HTTP has both.
+     */
+    public function testNoSchemeWithoutAConnection()
+    {
+        $commandLine = ['argc' => 1, 'argv' => ['page.php'], 'PHP_SELF' => 'page.php', 'REQUEST_TIME' => 1, 'HTTP_PROXY' => 'http://proxy.example/', 'SERVER_ADDR' => '192.0.2.2', 'SERVER_PORT' => '8080'];
+        $accepted = array_merge(self::KEYS, ['server.request-scheme', 'header.protocol']);
+        foreach ([[], $commandLine, ['REMOTE_ADDR' => '192.0.2.1'], ['HTTPS' => 'on']] as $server) {
+            $flowData = self::flowData($accepted, $server);
+            $all = $flowData->evidence->getAllIncludingUnaccepted();
+            foreach ($accepted as $key) {
+                $this->assertArrayNotHasKey($key, $all);
+            }
+        }
+
+        // Any one value of a request, or any one header, is enough.
+        $values = [
+            'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/page', 'SERVER_PROTOCOL' => 'HTTP/1.1',
+            'GATEWAY_INTERFACE' => 'CGI/1.1', 'HTTP_HOST' => 'site.example',
+        ];
+        foreach ($values as $name => $value) {
+            $flowData = self::flowData($accepted, $commandLine + [$name => $value]);
+            $all = $flowData->evidence->getAllIncludingUnaccepted();
+            $this->assertSame('http', $all['server.request-scheme'] ?? null, $name);
+            $this->assertSame('http', $all['header.protocol'] ?? null, $name);
         }
     }
 }

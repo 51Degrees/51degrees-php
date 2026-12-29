@@ -68,6 +68,7 @@ final class Constants
 
     // Reason codes.
     public const REASON_NO_SIGNATURE = 'NoSignature';
+    public const REASON_FORWARDED_NOT_TRUSTED = 'ForwardedNotTrusted';
     public const REASON_MALFORMED = 'Malformed';
     public const REASON_TAG_MISMATCH = 'TagMismatch';
     public const REASON_MISSING_PARAMETER = 'MissingParameter';
@@ -89,8 +90,6 @@ final class Constants
     // Protocol values.
     public const TAG_WEB_BOT_AUTH = 'web-bot-auth';
     public const TAG_DIRECTORY = 'http-message-signatures-directory';
-    public const DEVICE_DATA_KEY = 'device';
-    public const PROPERTY_IS_CRAWLER = 'IsCrawler';
     public const DIRECTORY_PATH = '/.well-known/http-message-signatures-directory';
     public const DIRECTORY_MEDIA_TYPE = 'application/http-message-signatures-directory+json';
     public const JSON_MEDIA_TYPE = 'application/json';
@@ -140,6 +139,10 @@ final class Constants
     // exp may name, being the years 1 to 9999.
     public const MIN_UNIX_SECONDS = -62135596800;
     public const MAX_UNIX_SECONDS = 253402300799;
+
+    // How long a registry and each agent card it lists are kept for, each
+    // from the end of its own fetch.
+    public const REGISTRY_LIFETIME_MINUTES = 60;
 
     // The most key directory fetches an element holds unfinished, each with
     // its connection open. A request that would start one more reports

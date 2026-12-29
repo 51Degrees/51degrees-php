@@ -255,4 +255,21 @@ class PipelineEvidenceKeyFilterTests extends TestCase
     {
         return new Pipeline($elements, []);
     }
+
+    /**
+     * A filter can accept a key without listing it, and names for Vary only
+     * keys it accepts.
+     */
+    public function testAFilterAcceptsKeysItDoesNotList()
+    {
+        foreach ([[], ['header.listed']] as $list) {
+            $filter = new BasicListEvidenceKeyFilter($list, ['Header.Unlisted'], ['header.unlisted', 'header.other']);
+            $this->assertTrue($filter->filterEvidenceKey('header.UNLISTED'));
+            $this->assertFalse($filter->filterEvidenceKey('header.other'));
+            $this->assertSame($list, $filter->getList());
+            $this->assertSame(['header.unlisted'], $filter->getVaryKeys());
+        }
+        $this->assertSame([], (new BasicListEvidenceKeyFilter(['header.listed'], ['header.unlisted']))->getVaryKeys());
+        $this->assertSame([], (new BasicListEvidenceKeyFilter(['header.listed']))->getVaryKeys());
+    }
 }

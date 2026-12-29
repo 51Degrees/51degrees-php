@@ -64,7 +64,10 @@ final class VerifyResponse
     /** The HTTP status, 200 or 400. */
     public readonly int $statusCode;
 
-    /** The response body exactly as received. */
+    /**
+     * The response body as received, except that a License Key the client
+     * holds is hidden in it.
+     */
     public readonly string $raw;
 
     public function __construct(

@@ -31,6 +31,42 @@ php examples/CloudEngine.php
 
 `tests/ExampleTests.php` runs it in its own PHP with no settings, as CI does.
 
+Two Human Confidence gates stand in front of a retailer's product pages and
+price API, using only PHP and its curl extension. Each is one file that PHP's
+built-in web server routes every request to. Run either from this folder,
+then open http://localhost:5151/products/1.
+
+- [examples/HumanConfidenceGate.php](examples/HumanConfidenceGate.php) sends
+  an unchecked session a holding page that loads the 51Degrees script with
+  the Resource Key, and redeems the sealed value the page posts back with the
+  License Key, on the server. With `_51DEGREES_GA4_MEASUREMENT_ID` and
+  `_51DEGREES_GA4_API_SECRET` set, the holding page sends its GA4 client ID
+  and session ID with the sealed value, and the server sends the level to
+  GA4 as `derived_humanconfidence` on the page's `fod` event, through the
+  Measurement Protocol.
+
+  ```
+  _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... php examples/HumanConfidenceGate.php
+  ```
+
+- [examples/HumanConfidenceJa4Gate.php](examples/HumanConfidenceJa4Gate.php)
+  is for a host whose TLS terminator or load balancer reports the visitor's
+  JA4 and HTTP/2 settings in request headers. It has no holding page, and
+  sends what the server measures to the cloud.
+
+  ```
+  _51DEGREES_LICENSE_KEY=... _51DEGREES_JA4_HEADER=x-ja4 _51DEGREES_H2_HEADER=x-h2 php examples/HumanConfidenceJa4Gate.php
+  ```
+
+`tests/HumanConfidenceGateTests.php` serves each gate pointed at a stand-in
+for the cloud service, so it needs no key and no network.
+
+## What is sent
+
+The engine sends `server.request-scheme` and the `Forwarded`, `X-Origin-Proto`,
+and `X-Forwarded-Proto` headers only where the Cloud service lists them. They
+say how the request reached your server.
+
 ## Human Confidence
 
 Add a `DerivedCloudEngine` after the Cloud Request Engine and read
@@ -73,7 +109,10 @@ page id redeems once. Where the request has no page id, or one with no
 transaction kept for it, the sealed result isn't sent, HumanConfidence
 is `Medium`, and HumanConfidenceSource has no value. Only a query parameter or form field carries a sealed result.
 One sent as a header or a cookie is never sent on or cached, and no
-transaction from that request is sent either. A sealed result redeems within 10 seconds
+transaction from that request is sent either. The answer to a request that has a
+sealed result, a transaction, or a challenge, or a transaction kept for its page,
+is not cached. It is neither served from the engine's cache nor stored in it. A
+sealed result redeems within 10 seconds
 of being made. The transactions are kept in files in the system's
 temporary folder. Where a
 site runs on more than one machine, give `HumanConfidenceTransactions` a
@@ -88,11 +127,21 @@ redeemed from it. A folder that is a link is refused everywhere. PHP can't
 read a folder's owner or access list on Windows, so there only the link is
 checked, and the default folder is in the user's own temporary folder.
 
+The engine writes `(hidden)` for the License Key, and `[withheld]` for a sealed
+result or a transaction, in its errors and log entries, and in the entry the
+Pipeline writes about an error of any other element. An exception your own HTTP
+client throws is thrown again as the same object, with its message and the text
+in its stack trace written the same way. In a `CloudRequestException` so are its
+errors and warnings, and the License Key in its headers. Nothing else in the
+exception is changed. The message of a property with no value is written the same
+way.
+
 A `DerivedCloudEngine` can also go in a Pipeline with no Cloud Request
 Engine. Nothing is redeemed then. A request with a sealed result reads
 `Medium`, and HumanConfidenceSource has no value, and any other request gives both Properties with no
-value and the reason. To get the redeemed value, add the Cloud Request
-Engine before it.
+value and the reason. The entry the Pipeline writes about an error of any
+element has `[withheld]` for a sealed result or a transaction in the request's
+Evidence. To get the redeemed value, add the Cloud Request Engine before it.
 
 A page whose request names HumanConfidence also gets the browser tests, so the
 client script's complete handlers run later than they otherwise would, by the

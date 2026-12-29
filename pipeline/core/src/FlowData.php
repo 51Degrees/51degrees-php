@@ -62,12 +62,6 @@ class FlowData
     private ?array $elementDataHead = null;
 
     /**
-     * The FlowElement processing now, which FlowData::setValue checks
-     * writes against. Null when no element is processing.
-     */
-    private ?FlowElement $writing = null;
-
-    /**
      * The errors of processing by key, each the one error under its key or
      * an AggregateException holding every error under it. Add an error with
      * setError, which keeps every error under a key.
@@ -75,6 +69,14 @@ class FlowData
      * @var array<string, \Throwable>
      */
     public array $errors = [];
+
+    /**
+     * Each error set under a key with its text as it was logged, so that the
+     * text of an error is made once.
+     *
+     * @var array<string, array<int, array{0: \Throwable, 1: string}>>
+     */
+    private array $errorTexts = [];
 
     /**
      * Constructor for FlowData.
@@ -152,11 +154,9 @@ class FlowData
 
         foreach ($this->pipeline->flowElements as $flowElement) {
             if (!$this->stopped) {
-                // ElementData another FlowElement added under this key, or
-                // under a key this one shares, is open for writing again
-                // while this one processes.
-                $this->setWritable($flowElement, true);
-                $this->writing = $flowElement;
+                // ElementData another FlowElement added under this key is
+                // open for writing again while this one processes.
+                self::setFinished($this->findByKey($flowElement->dataKey), false);
 
                 // All errors are caught and stored in an errors array keyed by the
                 // FlowElement that set the error
@@ -165,8 +165,7 @@ class FlowData
                 } catch (\Throwable $e) {
                     $this->setError($flowElement->dataKey, $e);
                 } finally {
-                    $this->writing = null;
-                    $this->setWritable($flowElement, false);
+                    self::setFinished($this->findByKey($flowElement->dataKey), true);
                 }
             }
         }
@@ -185,60 +184,6 @@ class FlowData
         }
 
         return $this;
-    }
-
-    /**
-     * Sets a named Property of the ElementData under a Data Key to a
-     * value, which every read of that Property gives from then on in place
-     * of the value the data held. Only the FlowElement processing now may
-     * do this, and only for data under its own Data Key or one it shares,
-     * as FlowElement::getSharedDataKeys lists them.
-     *
-     * @param mixed $value
-     * @return bool true where the value was set, and false where the
-     *   FlowData holds no ElementData under the key, which is not an error
-     * @throws \Exception no FlowElement is processing, or the one that is
-     *   neither provides nor shares the data
-     */
-    public function setValue(string $dataKey, string $name, $value): bool
-    {
-        $data = $this->findByKey($dataKey);
-        if (!$data instanceof ElementData) {
-            return false;
-        }
-
-        if ($this->writing === null ||
-            !self::writes($this->writing, $dataKey)) {
-            throw new \Exception(sprintf(Messages::ELEMENT_DATA_NOT_SHARED, $dataKey));
-        }
-
-        return $data->setPropertyValue($name, $value);
-    }
-
-    /**
-     * Whether a FlowElement provides or shares the data under a Data Key.
-     */
-    private static function writes(FlowElement $flowElement, string $dataKey): bool
-    {
-        foreach (array_merge([$flowElement->dataKey], $flowElement->getSharedDataKeys()) as $key) {
-            if (strcasecmp($key, $dataKey) === 0) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Opens, or finishes, the ElementData a FlowElement writes, being its
-     * own and the data under each key it shares.
-     */
-    private function setWritable(FlowElement $flowElement, bool $writable): void
-    {
-        self::setFinished($this->findByKey($flowElement->dataKey), !$writable);
-        foreach ($flowElement->getSharedDataKeys() as $key) {
-            self::setFinished($this->findByKey($key), !$writable);
-        }
     }
 
     /**
@@ -465,25 +410,38 @@ class FlowData
     {
         $this->checkNotFinished('an error');
 
+        $text = $this->errorLogText($error->getMessage());
         $existing = $this->errors[$key] ?? null;
         if ($existing === null) {
             $this->errors[$key] = $error;
+            $this->errorTexts[$key] = [[$error, $text]];
         } else {
-            $this->errors[$key] = new AggregateException(array_merge(
-                $existing instanceof AggregateException
-                    ? $existing->errors
-                    : [$existing],
-                [$error]
-            ));
+            $errors = $existing instanceof AggregateException ? $existing->errors : [$existing];
+            $texts = $this->errorTexts[$key] ?? [];
+            if (array_column($texts, 0) !== $errors) {
+                $texts = array_map(
+                    fn (\Throwable $each): array => [$each, $this->errorLogText($each->getMessage())],
+                    $errors
+                );
+            }
+            $texts[] = [$error, $text];
+            $this->errorTexts[$key] = $texts;
+            $this->errors[$key] = new AggregateException(array_column($texts, 0), array_column($texts, 1));
         }
 
         $logMessage = 'Error occurred during processing';
 
         if (!empty($key)) {
-            $logMessage = $logMessage . ' of ' . $key . ". \n" . $error->getMessage();
+            $logMessage = $logMessage . ' of ' . $key . ". \n" . $text;
         }
 
         $this->pipeline->log('error', $logMessage);
+    }
+
+    /** The text of an error as the FlowElements of the Pipeline give it for the log. */
+    private function errorLogText(string $text): string
+    {
+        return ErrorLogText::from($this->pipeline->flowElements, $text, $this);
     }
 
     /**

@@ -26,6 +26,10 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\core\tests;
 
 use Composer\Autoload\ClassLoader;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\Utils;
 use fiftyone\pipeline\core\tests\classes\ClientSideApp;
 use fiftyone\pipeline\core\tests\classes\CountingElement;
@@ -85,7 +89,7 @@ class ClientSideResponseTests extends TestCase
                 $method
             );
             $this->assertSame(
-                'Host, User-Agent',
+                'Host, Protocol, User-Agent',
                 $response->headers['Vary'],
                 $method
             );
@@ -102,8 +106,7 @@ class ClientSideResponseTests extends TestCase
      * cache header detail of the web integration specification says, and
      * not only the ones this request carried. A browser that kept the
      * response to a request without one of them then asks again when it
-     * sends one. Host comes from the JavaScript Builder Element, whose filter
-     * is not a list.
+     * sends one. Host and Protocol come from the JavaScript Builder Element.
      */
     public function testVaryNamesEveryListedHeader(): void
     {
@@ -117,11 +120,51 @@ class ClientSideResponseTests extends TestCase
 
         foreach (['GET', 'POST'] as $method) {
             $this->assertSame(
-                'Accept-Language, Host, Sec-Ch-Ua-Platform, User-Agent',
+                'Accept-Language, Host, Protocol, Sec-Ch-Ua-Platform, User-Agent',
                 $app->respond($method)->headers['Vary'],
                 $method
             );
         }
+    }
+
+    /**
+     * An element whose filter is a function gives the headers it reads with
+     * setVaryKeys. Vary names them for a request that carries none of them.
+     */
+    public function testVaryNamesTheKeysGivenToAFilterThatIsAFunction(): void
+    {
+        $app = new ClientSideApp([new class () extends FlowElement {
+            public string $dataKey = 'own';
+
+            public function getEvidenceKeyFilter(): EvidenceKeyFilter
+            {
+                $filter = new EvidenceKeyFilter();
+                $filter->filterEvidenceKey = static fn (string $key): bool => $key === 'header.x-own';
+                $filter->setVaryKeys(['Header.X-Own']);
+
+                return $filter;
+            }
+        }]);
+
+        foreach ([[], ['HTTP_X_OWN' => 'a']] as $headers) {
+            $this->assertSame(
+                'Host, Protocol, User-Agent, X-Own',
+                $app->respond('GET', $headers)->headers['Vary'],
+                $headers === [] ? 'without the header' : 'with the header'
+            );
+        }
+    }
+
+    public function testVaryNamesHostForARequestWithoutIt(): void
+    {
+        $server = ['REQUEST_METHOD' => 'GET', 'HTTP_USER_AGENT' => ClientSideApp::CHROME];
+        $flowData = $this->app->pipeline->createFlowData();
+        $flowData->evidence->setFromWebRequest($server, [], []);
+
+        $this->assertSame(
+            'Host, Protocol, User-Agent',
+            Utils::javascriptResponse($flowData, $server)->headers['Vary']
+        );
     }
 
     /**
@@ -142,7 +185,7 @@ class ClientSideResponseTests extends TestCase
         ])]);
 
         $this->assertSame(
-            'Accept-Language, Host, User-Agent',
+            'Accept-Language, Host, Protocol, User-Agent',
             $app->respond('GET')->headers['Vary']
         );
     }
@@ -609,6 +652,50 @@ class ClientSideResponseTests extends TestCase
                 $response->headers['Content-Length'],
                 $method
             );
+        }
+    }
+
+    /**
+     * Vary names the listed headers for a filter with its own constructor,
+     * and the unlisted ones for a filter that gives them.
+     */
+    public function testVaryFollowsTheFilter(): void
+    {
+        $own = new class () extends BasicListEvidenceKeyFilter {
+            public function __construct() {}
+
+            public function filterEvidenceKey(string $key): bool
+            {
+                return strtolower($key) === 'header.listed';
+            }
+
+            public function getList(): array
+            {
+                return ['header.listed'];
+            }
+        };
+        $unlisted = new BasicListEvidenceKeyFilter(['header.listed'], ['header.unlisted'], ['header.unlisted']);
+        foreach ([[$own, 'Listed'], [$unlisted, 'Listed, Unlisted']] as [$filter, $expected]) {
+            $element = new class ($filter) extends FlowElement {
+                public string $dataKey = 'filtered';
+                private EvidenceKeyFilter $filter;
+
+                public function __construct(EvidenceKeyFilter $filter)
+                {
+                    $this->filter = $filter;
+                }
+
+                public function getEvidenceKeyFilter(): EvidenceKeyFilter
+                {
+                    return $this->filter;
+                }
+            };
+            $pipeline = (new PipelineBuilder(['addJavaScriptBuilder' => false, 'useSetHeaderProperties' => false]))->add($element)->build();
+            $server = ['HTTP_IF_NONE_MATCH' => '*'];
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->setFromWebRequest($server, [], []);
+
+            $this->assertSame($expected, Utils::jsonResponse($flowData, $server)->headers['Vary']);
         }
     }
 }

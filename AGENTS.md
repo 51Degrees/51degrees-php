@@ -427,9 +427,7 @@ which from the repository root is
   [The copied submodules](#the-copied-submodules) says, which also rewrites the
   compiled scripts in its `compiled` folder.
 - `pipeline/agentsignature`: `51degrees/fiftyone.pipeline.agentsignature`.
-  It sets IsCrawler in the device data, through `FlowData::setValue` and
-  the `device` key it lists in `getSharedDataKeys`, so it goes after device
-  detection.
+  It writes only its own data, so it can go anywhere in the Pipeline.
 - `device-detection/cloud`: `51degrees/fiftyone.devicedetection`
 - `device-detection/onpremise`: `51degrees/fiftyone.devicedetection` (same name, path repository only)
 - `location`: `51degrees/fiftyone.geolocation`

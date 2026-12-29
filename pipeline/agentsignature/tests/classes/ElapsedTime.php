@@ -26,16 +26,42 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\tests\classes {
     /**
      * The time hrtime gives the element and its fetcher, which a test moves
-     * forward, and the system time the entries of a shared cache are dated
-     * by, which a test can also set. This file declares an hrtime and a
-     * microtime in their namespaces, which PHP calls in place of its own, so
-     * a test that moves the time loads this file before any test runs.
+     * forward or stops, and the system time the entries of a shared cache
+     * are dated by, which a test can also set. This file declares an hrtime
+     * and a microtime in their namespaces, which PHP calls in place of its
+     * own, so a test that moves the time loads this file before any test runs.
      */
     final class ElapsedTime
     {
         private static int $added = 0;
 
         private static float $set = 0.0;
+
+        /** The time the clock stopped at, or null while it runs */
+        private static ?int $stopped = null;
+
+        public static function advanceMs(int $milliseconds): void
+        {
+            self::$added += $milliseconds * 1000000;
+        }
+
+        /**
+         * Stops the time, so that a slow machine changes nothing.
+         */
+        public static function stop(): void
+        {
+            self::$stopped = \hrtime(true);
+        }
+
+        public static function start(): void
+        {
+            self::$stopped = null;
+        }
+
+        public static function isStopped(): bool
+        {
+            return self::$stopped !== null;
+        }
 
         /**
          * Lets time pass, which moves both.
@@ -64,9 +90,32 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
          */
         public static function hrtime(bool $asNumber)
         {
-            $time = \hrtime(true) + self::$added;
+            $time = (self::$stopped ?? \hrtime(true)) + self::$added;
 
             return $asNumber ? $time : [intdiv($time, 1000000000), $time % 1000000000];
+        }
+    }
+
+    /**
+     * The time FakeHttpClient reads, which is the time the element reads.
+     *
+     * @return array{0: int, 1: int}|int
+     */
+    function hrtime(bool $asNumber = false)
+    {
+        return ElapsedTime::hrtime($asNumber);
+    }
+
+    /**
+     * How FakeHttpClient takes time. Where the time is stopped, this moves
+     * it on by what the client would have slept.
+     */
+    function usleep(int $microseconds): void
+    {
+        if (ElapsedTime::isStopped()) {
+            ElapsedTime::advance($microseconds / 1e6);
+        } else {
+            \usleep($microseconds);
         }
     }
 }

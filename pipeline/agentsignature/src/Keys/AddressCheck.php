@@ -198,10 +198,18 @@ final class AddressCheck
     private const MULTICAST = ['224.0.0.0/4', 'ff00::/8'];
 
     /**
+     * The IPv6 site-local block, which RFC 3879 deprecates and the
+     * registries do not list.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc3879#section-4
+     */
+    private const SITE_LOCAL = ['fec0::/10'];
+
+    /**
      * Whether an address written as an IP address may be connected to. It
-     * may not where it is multicast, or where the registries mark it as not
-     * globally reachable. An IPv6 address that carries an IPv4 address may
-     * not where the IPv4 address it carries may not.
+     * may not where it is multicast or site-local, or where the registries
+     * mark it as not globally reachable. An IPv6 address that carries an
+     * IPv4 address may not where the IPv4 address it carries may not.
      *
      * @see https://www.rfc-editor.org/rfc/rfc6890#section-2.2.2
      * @see https://www.rfc-editor.org/rfc/rfc6890#section-2.2.3
@@ -214,6 +222,7 @@ final class AddressCheck
         }
         $bytes = (string) inet_pton($address);
         if (self::inAny(self::MULTICAST, $bytes) ||
+            self::inAny(self::SITE_LOCAL, $bytes) ||
             (self::inAny(self::NOT_GLOBALLY_REACHABLE, $bytes) &&
              !self::inAny(self::GLOBALLY_REACHABLE_WITHIN, $bytes))) {
             return false;
@@ -248,6 +257,25 @@ final class AddressCheck
         }
 
         return null;
+    }
+
+    /**
+     * An address an operator gave, or a registry lists, as a log entry shows
+     * it, without its user information, query, and fragment. One that is no
+     * HTTP or HTTPS address, and has an "@", is shown with no more than its
+     * scheme.
+     */
+    public static function shown(string $url): string
+    {
+        $parts = self::parse($url);
+        if ($parts !== null && in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . ($parts['path'] ?? '');
+        }
+        if (strpos($url, '@') !== false) {
+            return (preg_match('#^[a-z][a-z0-9+.-]*://#i', $url, $scheme) === 1 ? $scheme[0] : '') . '...';
+        }
+
+        return substr($url, 0, strcspn($url, '?#'));
     }
 
     /**

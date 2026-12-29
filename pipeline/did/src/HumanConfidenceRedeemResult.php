@@ -86,7 +86,11 @@ final class HumanConfidenceRedeemResult
     /** The HTTP status, 200 or 503. */
     public readonly int $statusCode;
 
-    /** The response body exactly as received. */
+    /**
+     * The response body as received, except that a License Key the client
+     * holds is hidden in it, and the sealed result and the transaction sent
+     * are hidden in its `humanConfidenceNullReason`.
+     */
     public readonly string $raw;
 
     public function __construct(

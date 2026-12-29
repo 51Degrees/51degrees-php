@@ -142,7 +142,8 @@ final class SignatureBase
      * The @authority component: the host in lower case, without a port
      * that is empty or the default one for the scheme. A host in square
      * brackets keeps them, and only a port after the closing bracket is
-     * removed.
+     * removed. Where the scheme is not known, neither is its default port,
+     * so a host with the default port of either scheme gives null.
      *
      * @see https://www.rfc-editor.org/rfc/rfc3986#section-6.2.3
      * @see https://www.rfc-editor.org/rfc/rfc9110#section-4.2.3
@@ -157,11 +158,14 @@ final class SignatureBase
         if ($authority[0] === ':') {
             return null;
         }
-        $defaultPort = $scheme === 'http' ? ':80' : ':443';
         $bracket = strrpos($authority, ']');
         $separator = strpos($authority, ':', $bracket === false ? 0 : $bracket);
-        if ($separator !== false && in_array(substr($authority, $separator), [':', $defaultPort], true)) {
-            $authority = substr($authority, 0, $separator);
+        $port = $separator === false ? null : substr($authority, $separator);
+        if ($scheme === null && ($port === ':80' || $port === ':443')) {
+            return null;
+        }
+        if ($port === ':' || $port === ($scheme === 'http' ? ':80' : ':443')) {
+            return substr($authority, 0, (int) $separator);
         }
 
         return $authority;

@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\Pipeline;
 
 /**
  * An engine is an extension of the Pipeline Core flowElement class
@@ -39,13 +40,6 @@ use fiftyone\pipeline\core\FlowElement;
  */
 class Engine extends FlowElement
 {
-    /**
-     * The message of the error an Engine throws where its cache would give
-     * more than one FlowData the same ElementData, and another FlowElement
-     * writes that data.
-     */
-    public const CACHE_SHARES_WRITTEN_DATA = "The results cache of the engine under key '%s' cannot be used, because its results are not copied for each request and another element writes them. Remove the cache, or give the results a class that can be copied.";
-
     /**
      * @var array<string>
      */
@@ -63,29 +57,28 @@ class Engine extends FlowElement
     }
 
     /**
-     * Add a cache to an engine.
+     * The metadata of a property the data source has and this engine was not
+     * configured with, or null for any other name. An engine whose
+     * getProperties() leaves such a property out overrides this, so that the
+     * missing property service can give the reason. It is in the form
+     * getProperties() uses, with 'available' false.
      *
-     * The cache gives each FlowData its own copy of a result. Where a
-     * result comes back as it is rather than a copy and another
-     * FlowElement writes the engine's ElementData, the engine refuses the
-     * cache each time it would use it. Whether a result is copied depends
-     * on its class, which is known only once a result is made, so PHP makes
-     * that check when the cache is used, rather than when the Pipeline is
-     * built or the cache is set.
+     * @return null|array<string, mixed>
+     * @throws \Exception the engine reads the metadata, and is closed
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        return null;
+    }
+
+    /**
+     * Add a cache to an engine.
      *
      * @param \fiftyone\pipeline\engines\DataKeyedCache $cache Cache implementation with get and set methods
      */
     public function setCache(DataKeyedCache $cache): void
     {
         $this->cache = $cache;
-    }
-
-    /**
-     * Whether the Engine has a results cache.
-     */
-    public function hasResultsCache(): bool
-    {
-        return $this->cache !== null;
     }
 
     /**
@@ -106,21 +99,15 @@ class Engine extends FlowElement
      * never reaches the cache or another FlowData.
      *
      * @param \fiftyone\pipeline\core\FlowData $flowData
-     * @throws \Exception the cached ElementData would be given to this
-     *   FlowData as it is, and another FlowElement writes it
      */
     public function inCache(FlowData $flowData): bool
     {
-        $keys = self::cacheKey($this->filterEvidence($flowData));
+        $keys = $this->resultKey($flowData);
 
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $copy = self::copyOf($cached);
-            if ($copy === $cached) {
-                $this->refuseSharedWrite($flowData);
-            }
-            $flowData->setElementData($copy);
+            $flowData->setElementData(self::copyOf($cached));
 
             return true;
         }
@@ -132,9 +119,6 @@ class Engine extends FlowElement
      * Engine's core process function.
      * Calls specific overridden processInternal methods but wraps it in a cache check
      * and a cache put.
-     *
-     * @throws \Exception the cache would give more than one FlowData the
-     *   same ElementData, and another FlowElement writes it
      */
     public function process(FlowData $flowData): void
     {
@@ -147,50 +131,14 @@ class Engine extends FlowElement
         $this->processInternal($flowData);
 
         if ($this->cache) {
-            $keys = self::cacheKey($this->filterEvidence($flowData));
+            $keys = $this->resultKey($flowData);
 
             $data = $flowData->get($this->dataKey);
 
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $copy = self::copyOf($data);
-                if ($copy === $data) {
-                    $this->refuseSharedWrite($flowData);
-                }
-                $this->cache->set($keys, $copy);
-            }
-        }
-    }
-
-    /**
-     * Refuses to use the cache for ElementData that copyOf gave back as it
-     * is, rather than a copy, where another FlowElement of the Pipeline
-     * processing the FlowData writes it. That is ElementData PHP cannot
-     * copy, whose class has a destructor, or whose __clone throws. Thread
-     * safety lets the FlowElements that share an instance write it, so a
-     * cache that gave two requests the same instance would carry one
-     * request's write to the other. A copy keeps each write with its own
-     * request, so copied data is cached as before.
-     *
-     * The check reads the Pipeline's FlowElements and the keys they write
-     * each time the cache is used, so a cache set, or a key changed, after
-     * the Pipeline was built is checked in the same way.
-     *
-     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#data-lifetime-and-concurrency-issues
-     * @throws \Exception where the cache is refused
-     */
-    private function refuseSharedWrite(FlowData $flowData): void
-    {
-        foreach ($flowData->pipeline->flowElements as $flowElement) {
-            if ($flowElement === $this) {
-                continue;
-            }
-
-            foreach (array_merge([$flowElement->dataKey], $flowElement->getSharedDataKeys()) as $key) {
-                if (strcasecmp((string) $key, $this->dataKey) === 0) {
-                    throw new \Exception(sprintf(self::CACHE_SHARES_WRITTEN_DATA, $this->dataKey));
-                }
+                $this->cache->set($keys, self::copyOf($data));
             }
         }
     }
@@ -323,8 +271,101 @@ class Engine extends FlowElement
     }
 
     /**
-     * The key a result is cached under, being the Evidence the Engine
-     * accepts with each key in lower case and the keys sorted. The same
+     * The Evidence a result is cached by, being what the Engine accepts. An
+     * engine that leaves some of it out of its processing overrides this.
+     *
+     * @return array<string, mixed>
+     */
+    protected function cacheEvidence(FlowData $flowData): array
+    {
+        return $this->filterEvidence($flowData);
+    }
+
+    /**
+     * The key of this FlowData's result. Where another FlowElement in the
+     * Pipeline has the Engine's Data Key, the key has the Evidence of every
+     * FlowElement up to that one, not only the Engine's, and names them. The
+     * same Engine in a Pipeline of other FlowElements then has other keys.
+     *
+     * "The cache key MUST include the Evidence keys of all the Flow Elements
+     * whose output is in the cache."
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md
+     *
+     * @return array<string, int|string>
+     */
+    private function resultKey(FlowData $flowData): array
+    {
+        $evidence = $this->cacheEvidence($flowData);
+        $elements = $this->elementsInResult($flowData->pipeline);
+        if ($elements === []) {
+            return self::cacheKey($evidence);
+        }
+
+        foreach ($flowData->evidence->getAll() as $name => $value) {
+            if (self::isAcceptedByAny($elements, (string) $name)) {
+                $evidence[$name] = $value;
+            }
+        }
+        $key = self::cacheKey($evidence);
+        // Text, like the Evidence values, under a name no Evidence has.
+        $key[''] = implode(',', array_map(
+            static fn (FlowElement $element): string => get_class($element) . ':' . strtolower($element->dataKey),
+            $elements
+        ));
+
+        return $key;
+    }
+
+    /**
+     * The other FlowElements with a part in this Engine's result, being all
+     * those up to the last one with its Data Key. A FlowElement doesn't say
+     * which others it works from, so the ones before it are all taken in.
+     *
+     * @return array<FlowElement> empty where no other FlowElement has the key
+     */
+    private function elementsInResult(Pipeline $pipeline): array
+    {
+        $others = [];
+        $count = 0;
+        foreach ($pipeline->flowElements as $element) {
+            if ($element === $this) {
+                continue;
+            }
+            $others[] = $element;
+            if (strcasecmp($element->dataKey, $this->dataKey) === 0) {
+                $count = count($others);
+            }
+        }
+
+        return array_slice($others, 0, $count);
+    }
+
+    /**
+     * Whether any of the FlowElements accepts the Evidence key. One that
+     * can't say, such as a Cloud Request Engine that hasn't reached the cloud
+     * service, may use any key.
+     *
+     * @param array<FlowElement> $elements
+     */
+    private static function isAcceptedByAny(array $elements, string $name): bool
+    {
+        foreach ($elements as $element) {
+            try {
+                if ($element->filterEvidenceKey($name)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The key a result is cached under, being the Evidence cacheEvidence
+     * gives with each key in lower case and the keys sorted. The same
      * Evidence then gives the same key whatever order it was set in and
      * whatever letters its keys were given in. Values keep their letters.
      *

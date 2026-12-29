@@ -100,6 +100,7 @@ final class DirectorySlot
         // such as a name lookup, isn't made twice.
         if (!$startedHere && $this->current !== null && $this->current->isExpired()) {
             $this->current = ($this->loader)();
+            $startedHere = true;
         }
         $current = $this->current;
         if ($current === null) {
@@ -110,7 +111,10 @@ final class DirectorySlot
         }
         $entry = self::resultOf($current);
         $this->remember($entry);
-        if ($this->isFresh($entry)) {
+        // A fetch this request started can finish at once, as where its
+        // address is refused. It answers the request that started it, even
+        // where nothing is remembered.
+        if ($startedHere || $this->isFresh($entry)) {
             return $this->answer($entry);
         }
 

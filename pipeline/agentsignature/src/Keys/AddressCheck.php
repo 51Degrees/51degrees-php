@@ -260,6 +260,25 @@ final class AddressCheck
     }
 
     /**
+     * An address an operator gave, or a registry lists, as a log entry shows
+     * it, without its user information, query, and fragment. One that is no
+     * HTTP or HTTPS address, and has an "@", is shown with no more than its
+     * scheme.
+     */
+    public static function shown(string $url): string
+    {
+        $parts = self::parse($url);
+        if ($parts !== null && in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . ($parts['path'] ?? '');
+        }
+        if (strpos($url, '@') !== false) {
+            return (preg_match('#^[a-z][a-z0-9+.-]*://#i', $url, $scheme) === 1 ? $scheme[0] : '') . '...';
+        }
+
+        return substr($url, 0, strcspn($url, '?#'));
+    }
+
+    /**
      * @param array<string> $blocks
      */
     private static function inAny(array $blocks, string $bytes): bool

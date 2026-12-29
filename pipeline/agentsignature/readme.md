@@ -222,6 +222,11 @@ own, so they take no place among the 1,000 that requests name. Each read of a
 registry ends with one warning that gives how many of its cards could not be
 read, if any.
 
+Log entries for a registry, or for a card it lists, show the address up to the
+query. Two cards that differ only in the query each get a warning, and both
+warnings read the same. If your HTTP client throws or gives an error of its own,
+the reason is "the request failed".
+
 A request waits for its fetches for one wait budget in all, across every
 signature it checks, and an agent card gets only the time the key directories
 leave. A fetch that has not finished then is left as it is, and the next request

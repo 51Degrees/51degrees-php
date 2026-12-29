@@ -93,10 +93,10 @@ final class CardRegistry
         $this->cards = [];
         $this->listed = null;
         $this->notRead = 0;
-        $this->read = $this->cache->start($this->fetch(), function (string $reason): void {
+        $this->read = $this->cache->start($this->fetch(), function (string $reason, ?FetchRequest $request, bool $tried, bool $thrown): void {
             // A fetch that fails doesn't end the read, and nor does a card
             // that can't be read, so this is about the registry's response.
-            $this->registryFailed(Messages::loggable($reason));
+            $this->registryFailed($thrown ? DirectoryFetcher::FAILED : Messages::loggable($reason));
             $this->end();
         }, true);
     }
@@ -148,7 +148,7 @@ final class CardRegistry
     {
         $response = yield new FetchRequest($this->url, 'text/plain');
         $this->fetchedAt = hrtime(true);
-        $failure = $this->fetcher->responseFailure($response, $this->url, 'the registry', $this->fetcher->texts()->request(), false);
+        $failure = $this->fetcher->responseFailure($response, $this->url, 'the registry', DirectoryFetcher::CONFIGURED, false);
         $cardUrls = $failure === null ? array_unique(DirectoryFetcher::parseRegistry((string) $response->body)) : [];
         $this->listed = $this->notRead = count($cardUrls);
         if ($failure !== null) {
@@ -166,7 +166,7 @@ final class CardRegistry
             $this->cards[$card->jwksUri] ??= [$card, hrtime(true)];
             $first = $this->cards[$card->jwksUri][0];
             if ($first !== $card) {
-                ($this->log)('debug', sprintf(Messages::LOG_CARD_IGNORED, Messages::loggable($card->clientId), Messages::loggable($first->clientId)));
+                ($this->log)('debug', sprintf(Messages::LOG_CARD_IGNORED, self::shown($card->clientId), self::shown($first->clientId)));
             }
         }
         $this->end();
@@ -182,7 +182,7 @@ final class CardRegistry
     {
         $this->before = [];
         if ($this->notRead > 0) {
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, $this->notRead, $this->listed, $this->url));
+            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, $this->notRead, $this->listed, self::shown($this->url)));
         }
     }
 
@@ -191,7 +191,15 @@ final class CardRegistry
      */
     private function registryFailed(string $reason): void
     {
-        ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $this->url, $reason));
+        ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::shown($this->url), $reason));
+    }
+
+    /**
+     * An address as a log entry holds it.
+     */
+    private static function shown(string $url): string
+    {
+        return Messages::loggable(AddressCheck::shown($url));
     }
 
     /**

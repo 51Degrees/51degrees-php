@@ -128,8 +128,11 @@ class TranslationEngine extends Engine
      * @param null|string $sourceElementDataKey upstream element to read from
      * @param array<string, string> $propertyMap source => destination names
      * @param array<string, array<string, string>> $localeMaps locale => map
-     * @param null|string $fixedLanguage a locale to always use, or null to
-     *   resolve from evidence
+     * @param null|string $fixedLanguage a locale to always use, such as
+     *   fr_FR, or a language such as fr, which means the first locale of it in
+     *   alphabetical order that has a source. The evidence is then never
+     *   used, and a language with no source is a missing translation. Null or
+     *   blank to resolve from evidence
      * @param string $missingTranslationBehavior what a value with no
      *   translation gives, one of the MissingTranslationBehavior values
      * @param null|string $behavior deprecated, use $missingTranslationBehavior.
@@ -170,7 +173,7 @@ class TranslationEngine extends Engine
         $this->dataKey = $elementDataKey;
         $this->sourceElementDataKey = $sourceElementDataKey;
         $this->propertyMap = $propertyMap;
-        $this->fixedLanguage = $fixedLanguage;
+        $this->fixedLanguage = $fixedLanguage === null || trim($fixedLanguage) === '' ? null : $fixedLanguage;
         $this->behavior = $behavior;
 
         foreach ($localeMaps as $locale => $map) {
@@ -306,9 +309,12 @@ class TranslationEngine extends Engine
     protected function resolveTranslator(FlowData $flowData): array
     {
         if ($this->fixedLanguage !== null) {
-            $translator = $this->translators[$this->fixedLanguage] ?? $this->emptyTranslator;
+            $locale = Languages::fixedLocale($this->fixedLanguage, $this->availableLocales);
 
-            return ['translator' => $translator, 'locale' => $this->fixedLanguage];
+            return [
+                'translator' => $locale === null ? $this->emptyTranslator : $this->translators[$locale],
+                'locale' => $locale ?? $this->fixedLanguage,
+            ];
         }
 
         $acceptLanguage = $this->getEvidenceValue($flowData);

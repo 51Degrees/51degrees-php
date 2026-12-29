@@ -26,14 +26,17 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\agentsignature\Http;
 
 /**
- * A request to a host name whose addresses have been checked, which
- * connects to the first of them and, where the connection is refused,
- * moves on to the next, within the fetch's time limit. An address that
- * gives no answer is waited on until the time limit is used.
+ * A request to a host name whose addresses have been checked, which tries
+ * each of them in turn within the fetch's time limit. Each address has an
+ * equal share of the time left among the addresses still to try, and the
+ * last has all that is left. An address that takes no connection in its
+ * share is given up like one that refuses it, and its request is closed
+ * before the next one starts. The share is for the connection alone, so once
+ * an address has answered, TLS and the response have the time left.
  */
 final class CheckedAddressTransfer implements HttpTransfer
 {
-    /** @var array<string> */
+    /** @var array<string> the addresses still to try after this one */
     private array $addresses;
 
     /** @var \Closure(string, int): CurlTransfer */
@@ -42,6 +45,13 @@ final class CheckedAddressTransfer implements HttpTransfer
     private WaitLimit $limit;
 
     private CurlTransfer $transfer;
+
+    /**
+     * The time the share ends, from hrtime in nanoseconds, or null where the
+     * address has the time left, being the last or having answered. It ends
+     * by the clock, as an address takes a connection between two waits too.
+     */
+    private ?int $shareEnd = null;
 
     /**
      * @param array<string> $addresses the checked addresses, at least one,
@@ -54,7 +64,7 @@ final class CheckedAddressTransfer implements HttpTransfer
         $this->limit = new WaitLimit($timeoutMs);
         $this->start = $start;
         $this->addresses = $addresses;
-        $this->transfer = ($start)((string) array_shift($this->addresses), $timeoutMs);
+        $this->transfer = $this->startNext($timeoutMs);
     }
 
     /**
@@ -71,19 +81,50 @@ final class CheckedAddressTransfer implements HttpTransfer
         $this->limit->begin();
         try {
             while (true) {
-                $left = intdiv(max(0, $end - hrtime(true)), 1000000);
-                $response = $this->transfer->wait($left);
-                if ($response === null || !$this->transfer->couldNotConnect() || $this->addresses === []) {
+                $shareFirst = $this->shareEnd !== null && $this->shareEnd < $end;
+                // Rounded up where the share ends first, so the wait never
+                // ends just short of it.
+                $left = max(0, ($shareFirst ? $this->shareEnd : $end) - hrtime(true)) + ($shareFirst ? 999999 : 0);
+                $response = $this->transfer->wait(intdiv($left, 1000000));
+                if ($response === null) {
+                    if ($this->transfer->hasAnswered()) {
+                        $this->shareEnd = null;
+                    }
+                    if ($this->shareEnd === null || hrtime(true) < $this->shareEnd) {
+                        if (!$shareFirst) {
+                            return null;
+                        }
+                        continue;
+                    }
+                } elseif (!$this->transfer->couldNotConnect() || $this->addresses === []) {
                     return $response;
                 }
                 $remaining = intdiv($this->limit->leftNs(), 1000000);
                 if ($remaining <= 0) {
-                    return $response;
+                    if ($response !== null) {
+                        return $response;
+                    }
+                    // The request ends at the same time limit.
+                    $this->shareEnd = null;
+                    continue;
                 }
-                $this->transfer = ($this->start)((string) array_shift($this->addresses), $remaining);
+                $this->transfer->close();
+                $this->transfer = $this->startNext($remaining);
             }
         } finally {
             $this->limit->end();
         }
+    }
+
+    /**
+     * Starts the request to the next address, and its share of the time.
+     */
+    private function startNext(int $timeoutMs): CurlTransfer
+    {
+        $share = intdiv($timeoutMs * 1000000, count($this->addresses));
+        $address = (string) array_shift($this->addresses);
+        $this->shareEnd = $this->addresses === [] ? null : hrtime(true) + $share;
+
+        return ($this->start)($address, $timeoutMs);
     }
 }

@@ -221,7 +221,11 @@ doesn't use up any of the 20. The element's `close` method, which
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,
-with no proxy. The address rule is the IANA Special-Purpose Address
+with no proxy. It tries the first eight addresses that passed, in order.
+Each has an equal share of the fetch time left to take the connection, and
+the last has all of it. An address that takes no connection in its share is
+given up, and the next one is tried. TLS and the response use the time
+that's left. The address rule is the IANA Special-Purpose Address
 Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
 RFC 8190 section 2.1 defines it), and a multicast or IPv6 site-local
 (RFC 3879) address is refused too.

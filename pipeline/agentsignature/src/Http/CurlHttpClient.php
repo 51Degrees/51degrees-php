@@ -34,7 +34,8 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  *
  * The client resolves the host name itself, once, checks each address it
  * gets with AddressCheck::isGloballyReachable, and has curl connect to the
- * first address that passed, then to the next where curl can't connect.
+ * first address that passed, then to the next where curl can't connect or
+ * the address takes no connection in its share of the time left.
  * The lookup runs in a PHP process of its own, read without waiting on it,
  * so a request waits for it only for the time it can spare, and the process
  * is stopped where the fetch's time limit ends first. Where this PHP can't
@@ -56,6 +57,9 @@ final class CurlHttpClient implements HttpClient
 {
     /** The reason a fetch fails where no address passes. */
     public const REFUSED_ADDRESS = 'the address may not be fetched';
+
+    /** The most addresses of one host a fetch tries to connect to. */
+    private const MAXIMUM_ADDRESSES_TRIED = 8;
 
     /** The reason a fetch fails where the host name has no address. */
     public const NO_ADDRESS = 'the name has no address';
@@ -216,13 +220,13 @@ final class CurlHttpClient implements HttpClient
         if ($addresses === []) {
             return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::NO_ADDRESS);
         }
-        $checked = array_values(array_filter($addresses, [AddressCheck::class, 'isGloballyReachable']));
+        $checked = array_filter($addresses, [AddressCheck::class, 'isGloballyReachable']);
         if ($checked === []) {
             return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::REFUSED_ADDRESS);
         }
 
         return new CheckedAddressTransfer(
-            $checked,
+            array_slice(array_values($checked), 0, self::MAXIMUM_ADDRESSES_TRIED),
             fn (string $address, int $timeLeftMs): CurlTransfer => new CurlTransfer(
                 $url, $headers, $maxBytes, $timeLeftMs, $this->caFile, ($this->connect)($address) . '|' . $port
             ),

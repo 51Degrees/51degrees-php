@@ -80,17 +80,6 @@ final class DirectoryFetcher
     /** Makes the texts of the log entries */
     private LogTexts $texts;
 
-    /** @var array<string> The registries whose read has not ended */
-    private array $registriesLeft = [];
-
-    /**
-     * The registry whose cards are being read, how many it lists, and how
-     * many of them have not been read
-     *
-     * @var null|array{string, int, int}
-     */
-    private ?array $cardsOf = null;
-
     /**
      * @param callable(): float $clock the time in seconds, for the places in
      *   the shared cache
@@ -195,8 +184,14 @@ final class DirectoryFetcher
     public function fetchCard(string $url): \Generator
     {
         $failure = '';
+        $started = $this->texts->request();
         $logged = $this->texts->text($url);
-        $card = yield from $this->readCard($url, $failure, $this->texts->request(), $logged);
+        try {
+            $card = yield from $this->readCard($url, $failure, $started, $logged);
+        } catch (\Throwable $e) {
+            $card = null;
+            $failure = Messages::loggable($e->getMessage());
+        }
         if ($card === null) {
             $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, Constants::AGENT_TYPE_CIMD, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS, $logged);
         }
@@ -230,79 +225,6 @@ final class DirectoryFetcher
         }
 
         return $card;
-    }
-
-    /**
-     * Fetches each registry and every card it lists, as the cards by the
-     * address of their keys. The read of a registry ends with one warning
-     * that gives how many of its cards could not be read, if any.
-     *
-     * @param array<string> $registries
-     * @return \Generator<int, FetchRequest, HttpResponse, array<string, AgentCard>>
-     */
-    public function fetchCards(array $registries): \Generator
-    {
-        $cards = [];
-        $this->registriesLeft = $registries;
-        foreach ($registries as $registry) {
-            $response = yield new FetchRequest($registry, 'text/plain');
-            $failure = $this->responseFailure($response, $registry, 'the registry', $this->texts->request(), false);
-            array_shift($this->registriesLeft);
-            if ($failure !== null) {
-                // The operator gave this address, so it always has a warning.
-                ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $failure));
-                continue;
-            }
-            $listed = self::parseRegistry((string) $response->body);
-            $notRead = count($listed);
-            $this->cardsOf = [$registry, count($listed), $notRead];
-            foreach ($listed as $cardUrl) {
-                $card = yield from $this->fetchCard($cardUrl);
-                if ($card === null) {
-                    continue;
-                }
-                $this->cardsOf = [$registry, count($listed), --$notRead];
-                if ($card->jwksUri !== null && $card->jwksUri !== '') {
-                    $cards[$card->jwksUri] = $card;
-                }
-            }
-            $this->logCardsNotRead();
-        }
-
-        return $cards;
-    }
-
-    /**
-     * Logs what a read of the registries that ended early left unread, which
-     * is the card it was on, how many cards of that registry could not be
-     * read, and each registry it had not read.
-     *
-     * @param bool $tried whether the request it was on was tried
-     */
-    public function cardsFailed(string $reason, ?FetchRequest $request, bool $tried): void
-    {
-        $reason = Messages::loggable($reason);
-        if ($tried && $request !== null && $request->type === Constants::AGENT_TYPE_CIMD) {
-            $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $request->url, Constants::AGENT_TYPE_CIMD, $reason, true, $request->logged ?? $this->texts->text($request->url));
-        }
-        $this->logCardsNotRead();
-        foreach ($this->registriesLeft as $registry) {
-            $reached = $tried && $request !== null && $request->url === $registry;
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $registry, $reached ? $reason : 'the fetch timeout ran out before it was read'));
-        }
-    }
-
-    /**
-     * Logs how many cards of the registry being read could not be read, if
-     * any, which ends its read.
-     */
-    private function logCardsNotRead(): void
-    {
-        [$registry, $listed, $notRead] = $this->cardsOf ?? ['', 0, 0];
-        $this->cardsOf = null;
-        if ($notRead > 0) {
-            ($this->log)('warning', sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, $notRead, $listed, $registry));
-        }
     }
 
     /**
@@ -369,7 +291,7 @@ final class DirectoryFetcher
      *
      * @param int $started the request that started the fetch
      */
-    private function responseFailure(HttpResponse $response, string $url, string $what, int $started, bool $checkRedirect = true): ?string
+    public function responseFailure(HttpResponse $response, string $url, string $what, int $started, bool $checkRedirect = true): ?string
     {
         if ($response->error !== null) {
             return self::isFixedError($response->error)

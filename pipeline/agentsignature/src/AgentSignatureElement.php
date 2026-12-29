@@ -29,10 +29,9 @@ use fiftyone\pipeline\agentsignature\Http\CurlHttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\AgentCard;
+use fiftyone\pipeline\agentsignature\Keys\CardRegistry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryCache;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
-use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
-use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
 use fiftyone\pipeline\agentsignature\Parsing\SfItem;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
@@ -75,10 +74,9 @@ use fiftyone\pipeline\core\Pipeline;
  * request, every request fetches the directory again, unless a PSR-16
  * cache is supplied, which keeps them between requests. A request waits for
  * a fetch for the wait budget, and a fetch that has not finished then is
- * carried on by the next request that uses the same element. The
- * registries are read once for the life of the element, so a registry or
- * card that cannot be fetched then is not fetched again until the element
- * is built again. Only the card Properties are affected.
+ * carried on by the next request that uses the same element. Each registry
+ * and its cards are kept for an hour in the same way, and one that cannot
+ * be fetched is tried again after it. Only the card Properties are affected.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md
  */
@@ -115,21 +113,16 @@ class AgentSignatureElement extends FlowElement
      * being processed ends, which its directory and card waits share.
      */
     private ?int $waitEnd = null;
-    /** @var array<string> */
+
+    private EvidenceKeyFilter $evidenceKeyFilter;
+
+    /** @var array<CardRegistry> */
     private array $registries;
     /** @var callable(): float */
     private $clock;
     private DirectoryCache $cache;
     private DirectoryFetcher $fetcher;
 
-    /**
-     * Reads the registries and their cards, and remembers the cards it
-     * warned of apart from the addresses that requests name.
-     */
-    private DirectoryFetcher $registryFetcher;
-
-    private EvidenceKeyFilter $evidenceKeyFilter;
-    private ?PendingFetch $cards = null;
     /** @var array<string> Registries named in the settings that are not read */
     private array $ignoredRegistries = [];
     /** @var array<string, bool> */
@@ -146,6 +139,10 @@ class AgentSignatureElement extends FlowElement
     private LogTexts $texts;
     /** @var null|false|string The scheme of the request in hand, false until it is needed */
     private $scheme = false;
+    /** @var array<string, string> Each covered header of the request in hand without the space around it, by its name */
+    private array $trimmed = [];
+    /** @var null|false|string The authority of the request in hand, false until it is needed */
+    private $authority = false;
     /** @var null|array<string, AspectPropertyValue> */
     private static ?array $absent = null;
     /** @var null|array<string, AspectPropertyValue> */
@@ -224,10 +221,11 @@ class AgentSignatureElement extends FlowElement
         if (!is_array($registries)) {
             throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'Registry', 'an address or a list of addresses'));
         }
-        $this->registries = [];
+        // One that is given twice is read once.
+        $registryUrls = [];
         foreach ($registries as $registry) {
             if (is_string($registry) && AddressCheck::isSafe($registry)) {
-                $this->registries[] = $registry;
+                $registryUrls[$registry] = $registry;
             } else {
                 $this->ignoredRegistries[] = is_string($registry) ? $registry : gettype($registry);
             }
@@ -236,7 +234,6 @@ class AgentSignatureElement extends FlowElement
         $log = fn (string $level, string $message) => $this->log($level, $message);
         $this->texts = new LogTexts();
         $this->fetcher = new DirectoryFetcher($this->clock, $log, $shared, texts: $this->texts);
-        $this->registryFetcher = new DirectoryFetcher($this->clock, $log, $shared, DirectoryFetcher::WARNED_REGISTRY_CARDS);
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,
@@ -249,6 +246,9 @@ class AgentSignatureElement extends FlowElement
             '51Degrees-Pipeline-AgentSignature/4',
             $shared
         );
+        // Remembers the cards it warned of apart from what a request names.
+        $cardFetcher = new DirectoryFetcher($this->clock, $log, $shared, DirectoryFetcher::WARNED_REGISTRY_CARDS);
+        $this->registries = array_map(fn (string $url): CardRegistry => new CardRegistry($url, $cardFetcher, $this->cache, $log), array_values($registryUrls));
 
         $keys = [];
         foreach (self::ACCEPTED_HEADERS as $name) {
@@ -354,9 +354,8 @@ class AgentSignatureElement extends FlowElement
     public function close(): void
     {
         $this->cache->close();
-        if ($this->cards !== null && !$this->cards->isFinished()) {
-            $this->cards->abandon();
-            $this->cards = null;
+        foreach ($this->registries as $registry) {
+            $registry->close();
         }
     }
 
@@ -381,6 +380,7 @@ class AgentSignatureElement extends FlowElement
     {
         $this->endExpiredFetches();
         $this->scheme = false;
+        $this->authority = false;
         // Nearly every request has no signature, so that is tested before
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
@@ -409,6 +409,8 @@ class AgentSignatureElement extends FlowElement
         } finally {
             $this->texts->end();
             $this->dictionaries = [];
+            $this->trimmed = [];
+            $this->authority = false;
         }
         $flowData->setElementData(new AgentSignatureData($this, self::values($outcome)));
 
@@ -518,6 +520,13 @@ class AgentSignatureElement extends FlowElement
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_NO_AGENT, Messages::NO_VALUE_NO_AGENT);
         }
         $outcome->agent = $agent->value;
+        // A card in a registry could describe an agent whose keys are
+        // published, so the registries that are due are read from here on.
+        if ($agent->inlineDirectory === null && $agent->type !== Constants::AGENT_TYPE_CIMD) {
+            foreach ($this->registries as $registry) {
+                $registry->startIfDue();
+            }
+        }
         if ($agent->inlineDirectory !== null && !$this->allowInlineDirectory) {
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_INLINE_DIRECTORY, Messages::NO_VALUE_INLINE_DIRECTORY);
         }
@@ -688,7 +697,7 @@ class AgentSignatureElement extends FlowElement
             }
         }
 
-        return trim($header, SignatureBase::WHITESPACE);
+        return $this->trimmed[strtolower($name)] ??= trim($header, SignatureBase::WHITESPACE);
     }
 
     /**
@@ -728,14 +737,29 @@ class AgentSignatureElement extends FlowElement
         return $this->scheme;
     }
 
+    /**
+     * The authority of the request the signature under the prefix describes,
+     * worked out once for the request, or null where there is none.
+     */
+    private function authority(FlowData $flowData, string $prefix): ?string
+    {
+        if ($this->authority === false) {
+            $this->authority = SignatureBase::authority(
+                self::evidence($flowData, $prefix . Constants::HOST),
+                $this->scheme($flowData, $prefix)
+            );
+        }
+
+        return $this->authority;
+    }
+
     private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
     {
-        $host = self::evidence($flowData, $prefix . Constants::HOST);
         $scheme = $this->scheme($flowData, $prefix);
         $line = $prefix === 'header.' ? 'server.' : $prefix;
         switch ($name) {
             case '@authority':
-                return SignatureBase::authority($host, $scheme);
+                return $this->authority($flowData, $prefix);
             case '@scheme':
                 return $scheme;
             case '@method':
@@ -753,11 +777,8 @@ class AgentSignatureElement extends FlowElement
             case '@target-uri':
                 $path = self::evidence($flowData, $line . Constants::REQUEST_PATH);
                 $query = self::evidence($flowData, $line . Constants::REQUEST_QUERY);
-                if ($scheme === null || $host === null || $path === null || $query === null) {
-                    return null;
-                }
-                $authority = SignatureBase::authority($host, $scheme);
-                if ($authority === null) {
+                $authority = $this->authority($flowData, $prefix);
+                if ($scheme === null || $authority === null || $path === null || $query === null) {
                     return null;
                 }
 
@@ -798,47 +819,42 @@ class AgentSignatureElement extends FlowElement
     }
 
     /**
-     * The card a configured registry lists for a key address. The
-     * registries are read on first use, waiting no longer than the end
-     * of the request's wait budget, and once for the life of the element.
+     * The card a configured registry lists for a key address, from the first
+     * registry that has one. A request waits only for a registry that is
+     * being read, no longer than the end of its wait budget, and a read it
+     * leaves unfinished is carried on by the next one that waits for a card,
+     * however much later. Each registry and each card has the fetch timeout
+     * to itself, which counts only the time requests wait on it, and with no
+     * wait budget also part of the time between them.
      */
-    private function findCardInRegistries(?string $keyUrl): ?AgentCard
+    private function findCardInRegistries(string $keyUrl): ?AgentCard
     {
-        if ($this->registries === [] || $keyUrl === null) {
-            return null;
-        }
-        if ($this->cards === null) {
-            $this->cards = $this->cache->start(
-                $this->registryFetcher->fetchCards($this->registries),
-                function (string $reason, ?FetchRequest $request, bool $tried): array {
-                    $this->registryFetcher->cardsFailed($reason, $request, $tried);
-
-                    return [];
-                }
-            );
-        }
         // The card gets only what is left of the request's wait budget,
         // which process() sets before any signature is checked.
-        $finished = $this->cards->waitUntil($this->waitEnd ?? hrtime(true));
-        if (!$finished) {
-            return null;
+        $end = $this->waitEnd ?? hrtime(true);
+        // With no wait budget set no request has any time, so each one takes
+        // one read one step on without a wait.
+        $canWait = $this->waitBudgetMs === 0 || hrtime(true) < $end;
+        foreach ($this->registries as $registry) {
+            $waits = $canWait && $registry->isReading();
+            $card = $registry->find($keyUrl, $waits ? $end : null);
+            if ($card !== null) {
+                return $card;
+            }
+            $canWait = $canWait && (!$waits || hrtime(true) < $end);
         }
-        $cards = $this->cards->result();
 
-        return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
+        return null;
     }
 
     /**
-     * Ends each fetch that has passed its time limit. A directory's fetch can
-     * start again, and the registries are read once, so theirs has failed.
+     * Ends each fetch of an agent's keys that has passed its time limit. It
+     * starts again when it is next needed. The read of a registry carries on
+     * with its request, however long that was left.
      */
     private function endExpiredFetches(): void
     {
         $this->cache->dropExpired();
-        if ($this->cards !== null && $this->cards->isExpired()) {
-            // With no time left, this only gives the read its result.
-            $this->cards->waitUntil(0);
-        }
     }
 
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void

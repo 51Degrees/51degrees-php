@@ -97,8 +97,8 @@ letter case, as a Pipeline configuration file gives them under
 | CacheSize | 1000 | The number of key directories held. |
 | CacheLifetime | 86400000 | How long a fetched key directory is used for, 24 hours. A shorter `Cache-Control: max-age` is used where the response gives one. |
 | NegativeCacheLifetime | 300000 | How long a failed fetch is remembered for, 5 minutes. |
-| WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. |
-| FetchTimeout | 5000 | The time limit on a fetch, from when it started. A fetch left unfinished past it is started again. |
+| WaitBudget | 350 | How long a request waits, in all, for the key directories and agent cards its signatures need, before it reports Timeout. On a site with little traffic, set it high enough to read a registry or a card in one go, as servers may close a connection that's left open until the next request. |
+| FetchTimeout | 5000 | The time limit on each fetch. For an agent's keys that's from when the fetch started, and one that isn't done by then is started again. For registries and cards, only time that a request spent waiting counts ([see below](#registries)). |
 | ClockSkew | 60000 | The tolerance on `created` and `expires`. |
 | MaxLifetime | 0 | The longest a signature may be valid for. 0 sets no limit. |
 | Registry | none | The address of a registry of agent cards, or a list of them. |
@@ -108,7 +108,7 @@ letter case, as a Pipeline configuration file gives them under
 | FixedScheme | none | The scheme of every request to the site, either `http` or `https`. |
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
-| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
+| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. The time limit it is given counts only the time the element waits on a request. |
 | Clock | the system clock | A callable giving the time in seconds that `created` and `expires` are compared with, and that the warnings in a supplied cache are timed by, in code only. How long a directory is kept does not follow it. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
@@ -169,23 +169,22 @@ $element = (new AgentSignatureElementBuilder())
     ->build();
 ```
 
-The element writes a directory to that cache, as plain values, once a
-signature has verified with it, and an element built for a later request
-uses it while it is younger than the cache lifetime, without fetching it
-again. A directory that could not be read, or that no signature has verified
-with, is not written. The cache receives one entry for each key address a
-signature has verified with, each up to the maximum response size, and up to
-2,000 small entries for the warnings of failed fetches, so give it a size
-limit of its own rather than sharing a store the application needs. Each
-entry is written with a time to live of twice the cache lifetime, as keys
-already held answer for one more lifetime while refreshes fail. On Linux,
-processes on one host measure how old an entry is on a clock that setting the
-system time does not move. Elsewhere, and between hosts, its age comes from
-the system time, so keep the clocks of hosts that share a cache in step.
-A cache that fails to read or write is left out, and the element's own cache
-answers.
-The package suggests `psr/simple-cache` rather than requiring it, so an
-application that supplies no cache installs nothing more.
+The element writes a directory to that cache, as plain values, once a signature
+has verified with it, and an element built for a later request uses it while it
+is younger than the cache lifetime, without fetching it again. A directory that
+could not be read, or that no signature has verified with, is not written. The
+cache receives one entry for each key address a signature has verified with,
+each up to the maximum response size, and up to 2,000 small entries for the
+warnings of failed fetches, so give it a size limit of its own rather than
+sharing a store the application needs. Each directory entry has a time to live
+of twice the cache lifetime, because keys already held answer for one more
+lifetime while refreshes fail. Warnings get 60 minutes. On Linux, processes on
+one host measure how old a directory entry is on a clock that setting the system
+time does not move. Elsewhere, and between hosts, its age comes from the system
+time, so keep the clocks of hosts that share a cache in step. A cache that fails
+to read or write is left out, and the element's own cache answers. The package
+suggests `psr/simple-cache` rather than requiring it, so an application that
+supplies no cache installs nothing more.
 
 A key directory or agent card that is fetched and cannot be read has one
 warning in the log for each address and kind of document, for up to 1,000 of
@@ -224,22 +223,21 @@ registry ends with one warning that gives how many of its cards could not be
 read, if any.
 
 A request waits for its fetches for one wait budget in all, across every
-signature it checks, and an agent card gets only the time the key
-directories leave. A fetch that has not finished then is left as it is,
-and the next request from that agent that uses the same element carries it
-on. So the first request from an agent can report Timeout, which is not a
-fault. A fetch runs only while a request waits on it, and the fetch
-timeout counts from when it started, so a fetch left for longer than the
-fetch timeout is started again by the next request
-rather than counted as a failure. Where a directory older than the cache
-lifetime is refreshed, the request waits on the refresh for the wait
-budget. Where the refresh has not finished by then, or has failed, the
-directory last fetched answers while it is less than twice the cache
-lifetime old. An element holds at most 20 fetches unfinished, each with its
-connection open. A request that would start one more is answered in the
-same way where a directory fetched earlier may still answer, and otherwise
-reports Timeout. A fetch past its fetch timeout is ended by the next
-request the element processes. The element's `close` method, which
+signature it checks, and an agent card gets only the time the key directories
+leave. A fetch that has not finished then is left as it is, and the next request
+from that agent that uses the same element carries it on. So the first request
+from an agent can report Timeout, which is not a fault. A fetch runs only while
+a request waits on it. For an agent's keys the fetch timeout counts from when
+the fetch started, so one left for longer than that is started again by the next
+request rather than counted as a failure. Where a directory older than the cache
+lifetime is refreshed, the request waits on the refresh for the wait budget.
+Where the refresh has not finished by then, or has failed, the directory last
+fetched answers while it is less than twice the cache lifetime old. An element
+holds at most 20 unfinished fetches for agents' keys, each with its connection
+open. If a request needs one more, it uses the directory from last time, or
+reports Timeout if there isn't one that's recent enough. A fetch past its fetch
+timeout is ended by the next request the element processes. Reading a registry
+doesn't use up any of the 20. The element's `close` method, which
 `Pipeline::close` calls, ends every fetch that has not finished.
 
 The element's own client looks up each key address's host name itself,
@@ -274,9 +272,29 @@ and the request reports Unverified with DirectoryUnavailable. A process
 still running when PHP runs its shutdown functions is stopped then, which
 PHP also does where the request ended with an error.
 
-The registries are read once for the life of the element. A registry or card
-that cannot be fetched then is not fetched again until the element is built
-again, and only the card properties are affected.
+### Registries
+
+A registry is good for an hour from when it was fetched, and so is each card.
+After that they're read again, but only once a signature arrives that names a
+key directory or a `jwks_uri`. On a quiet site nothing gets fetched.
+
+If the card a request needs has been read already, there's no wait. If it
+hasn't, the request waits for it up to the wait budget and then falls back to
+the previous read's copy, as long as that is still within its hour. Whatever is
+left of the read is picked up by the next request that needs a card.
+
+A registry or card that fails is skipped with a warning, until the next read.
+You only lose the card properties. Fetches fail by an error or a dropped
+connection, or by running out of `FetchTimeout`, which is counted over every
+request that waited. With lots of dead cards in a registry, a full read can take
+a long time, though no single request ever waits longer than its budget.
+
+Should two cards have the same keys, the first in the list wins. With several
+registries, it's the first one in your settings that has such a card.
+
+With `WaitBudget` at 0, nobody waits, so the gaps between requests are counted
+instead, each up to 1/20 of `FetchTimeout`. A dead registry is given up on after
+about 20 requests that wanted a card.
 
 ## Human Confidence on a data file without IsCrawler
 

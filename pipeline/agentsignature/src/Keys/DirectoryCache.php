@@ -155,8 +155,11 @@ final class DirectoryCache
     /**
      * Starts a fetch made of the generator given, with the cache's client
      * and limits.
+     *
+     * @param bool $limitEach whether each request of the fetch has the fetch
+     *   timeout to itself, counted only while that request is waited on
      */
-    public function start(\Generator $fetch, callable $onFailure): PendingFetch
+    public function start(\Generator $fetch, callable $onFailure, bool $limitEach = false): PendingFetch
     {
         return new PendingFetch(
             $fetch,
@@ -164,7 +167,9 @@ final class DirectoryCache
             $this->userAgent,
             $this->maxResponseBytes,
             $this->fetchTimeoutMs,
-            $onFailure
+            $onFailure,
+            $limitEach,
+            $limitEach && $this->waitBudgetMs === 0
         );
     }
 

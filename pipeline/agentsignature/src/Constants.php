@@ -142,6 +142,10 @@ final class Constants
     public const MIN_UNIX_SECONDS = -62135596800;
     public const MAX_UNIX_SECONDS = 253402300799;
 
+    // How long a registry and each agent card it lists are kept for, each
+    // from the end of its own fetch.
+    public const REGISTRY_LIFETIME_MINUTES = 60;
+
     // The most key directory fetches an element holds unfinished, each with
     // its connection open. A request that would start one more reports
     // Timeout.

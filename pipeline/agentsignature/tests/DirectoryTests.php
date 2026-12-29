@@ -32,6 +32,7 @@ use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\CardRegistry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
@@ -57,6 +58,7 @@ require_once __DIR__ . '/classes/ElapsedTime.php';
 class DirectoryTests extends TestCase
 {
     private const REGISTRY = 'https://registry.example/list';
+    private const LISTED = 'https://listed.example/card';
 
     private float $now = Harness::NOW;
 
@@ -199,9 +201,10 @@ class DirectoryTests extends TestCase
 
         $flowData = Harness::process($pipeline, Harness::signed());
 
-        // The response is ready once the start ends, so the one fetch
-        // gives it.
-        $this->assertSame('Verified', Harness::status($flowData));
+        // The response is ready once the start ends, which is after the
+        // time limit, so the one fetch has failed.
+        $this->assertSame('Unverified', Harness::status($flowData));
+        $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
         $this->assertSame(1, $element->fetchCount());
         $this->assertCount(1, $client->started);
     }
@@ -317,30 +320,18 @@ class DirectoryTests extends TestCase
         $this->assertSame(2, $element->fetchCount());
     }
 
-    public function testAnyRequestEndsAReadOfTheRegistriesPastItsTimeLimit(): void
+    public function testClosingThePipelineEndsARegistryRequest(): void
     {
         $client = Harness::answering();
         $client->heldUrls = [self::REGISTRY];
-        $logger = self::keepingLogger();
-        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 100, 'FetchTimeout' => 60000]);
-        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
-
-        $first = Harness::process($pipeline, Harness::signed());
-        $this->pass(30);
-        Harness::process($pipeline, []);
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 100]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element]);
+        Harness::process($pipeline, Harness::signed());
         $this->assertSame(1, $client->open);
-        $this->assertSame([], $logger->messages['warning'] ?? []);
 
-        $this->pass(31);
-        Harness::process($pipeline, []);
+        $pipeline->close();
+
         $this->assertSame(0, $client->open);
-        $this->assertCount(1, $logger->messages['warning'] ?? []);
-        $this->assertStringContainsString("'" . self::REGISTRY . "'", $logger->messages['warning'][0]);
-
-        // It isn't read again, and the signature's status stands without it.
-        $last = Harness::process($pipeline, Harness::signed());
-        $this->assertSame(['Verified', 'Verified'], [Harness::status($first), Harness::status($last)]);
-        $this->assertSame([self::REGISTRY], array_values(array_filter($client->started, static fn (string $url): bool => $url === self::REGISTRY)));
     }
 
     public function testARequestWithoutASignatureLeavesAReadOfTheRegistriesWithTimeLeft(): void
@@ -1615,7 +1606,9 @@ class DirectoryTests extends TestCase
 
     /**
      * A fetch is not tried where its time is up before its request is sent,
-     * so it is logged at debug level and the address keeps its warning.
+     * so it is logged at debug level and the address keeps its warning. One
+     * whose request uses all the time as it starts was tried, so it has its
+     * warning.
      */
     public function testAFetchWithNoTimeLeftWritesNoWarning(): void
     {
@@ -1625,7 +1618,7 @@ class DirectoryTests extends TestCase
         $card = ['client_id' => $cardUrl, 'client_name' => 'Agent', 'jwks_uri' => $keysUrl];
         // The first has no time at all, and the second uses it all to start
         // the request for the card.
-        foreach ([[0, 0, $cardUrl, []], [150, 100, $keysUrl, [$cardUrl]]] as [$startMs, $timeout, $url, $started]) {
+        foreach ([[0, 0, [], 'debug', 'warning'], [150, 100, [$cardUrl], 'warning', 'debug']] as [$startMs, $timeout, $started, $level, $other]) {
             $logger = self::keepingLogger();
             $client = (new FakeHttpClient())->addDirectory($cardUrl, (string) json_encode($card), 'application/json');
             $client->startMs = $startMs;
@@ -1635,9 +1628,9 @@ class DirectoryTests extends TestCase
             $flowData = Harness::process($pipeline, Harness::signed(['signatureAgent' => $cardUrl, 'agentParameters' => ';type=cimd']));
 
             $this->assertSame('DirectoryUnavailable', Harness::reason($flowData));
-            $this->assertSame([], $logger->messages['warning'] ?? []);
-            $this->assertCount(1, $logger->messages['debug'] ?? []);
-            $this->assertStringContainsString("'" . $url . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages['debug'][0]);
+            $this->assertSame([], $logger->messages[$other] ?? []);
+            $this->assertCount(1, $logger->messages[$level] ?? []);
+            $this->assertStringContainsString("'" . $cardUrl . "' could not be read because the fetch took longer than " . $timeout . 'ms', $logger->messages[$level][0]);
             $this->assertSame($started, $client->started);
         }
     }
@@ -1735,6 +1728,76 @@ class DirectoryTests extends TestCase
         }
     }
 
+    /**
+     * Of cards that name the same keys, the first one listed stands, in the
+     * order of the registries and of the cards in each, while the read goes
+     * on and after it. Each of the others in a registry has a debug line.
+     */
+    public function testTheFirstOfTwoCardsForTheSameKeysStands(): void
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $second = 'https://second.example/list';
+        $client = self::registry(['first', 'same'], [])
+            ->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], $url('later'), $second));
+        foreach (['first', 'same', 'later'] as $name) {
+            $client->addDirectory($url($name), (string) json_encode([
+                'client_id' => $url($name), 'client_name' => $name, 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+            ]), 'application/json');
+        }
+        // With no wait budget each request reads one document.
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second], 'WaitBudget' => 0]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $names = [];
+        for ($i = 0; $i < 10; $i++) {
+            $name = Harness::process($pipeline, Harness::signed())->get('agent-signature')->get('AgentSignatureName');
+            $names[] = $name->hasValue ? $name->value : null;
+        }
+        // A request that finds its card carries no read on, so the rest is
+        // read for keys that no card names.
+        self::finishReads($element);
+        $names[] = Harness::process($pipeline, Harness::signed())->get('agent-signature')->get('AgentSignatureName')->value;
+
+        $this->assertContains('first', $names);
+        $this->assertSame([], array_diff(array_filter($names), ['first']));
+        $ignored = array_values(array_filter(self::cardLines($logger, 'debug'), static fn (string $m): bool => strpos($m, 'is ignored') !== false));
+        $this->assertSame(array_map(
+            static fn (string $name): string => sprintf(Messages::LOG_CARD_IGNORED, $url($name), $url('first')),
+            ['same']
+        ), $ignored);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A card that is listed again in the same registry is fetched once in its
+     * read and counts once, whether or not it could be read. Another registry
+     * that lists it fetches it in a read of its own.
+     */
+    public function testACardThatIsListedTwiceIsFetchedOnce(): void
+    {
+        $url = static fn (string $name): string => 'https://' . $name . '.example/card';
+        $second = 'https://second.example/list';
+        $client = self::registry(['good', 'bad', 'good', 'bad'], ['good'])
+            ->add($second, new HttpResponse(200, ['content-type' => ['text/plain']], implode("\n", array_map($url, ['bad', 'good', 'gone'])), $second));
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second]]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $started = array_count_values($client->started);
+        foreach (['good' => 2, 'bad' => 2, 'gone' => 1] as $name => $times) {
+            $this->assertSame($times, $started[$url($name)] ?? 0, $name);
+        }
+        // The two reads share what they warned of.
+        $this->assertCount(2, self::cardLines($logger, 'warning'));
+        $this->assertCount(1, self::cardLines($logger, 'debug'));
+        $this->assertSame([
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 2, self::REGISTRY),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 2, 3, $second),
+        ], array_values(array_filter($logger->messages['warning'], static fn (string $m): bool => strpos($m, 'agent cards in the registry') !== false)));
+    }
+
     public function testARegistryWithEveryCardReadHasNoWarning(): void
     {
         $client = self::registry(['good1', 'good2'], ['good1', 'good2']);
@@ -1749,59 +1812,812 @@ class DirectoryTests extends TestCase
 
     /**
      * A registry with a line of each kind. A card counts where it was read,
-     * where its name has only addresses the element refuses, where its fetch
-     * was tried and failed, and where the time ran out before it. An address
-     * refused as it is written and a comment do not count. The cards are read
-     * one after another, so none can fail to start because too many fetches
-     * are running.
+     * where its name has only addresses the element refuses, where it used
+     * its time limit, and where it answered with an error. An address refused
+     * as it is written and a comment do not count. The cards are read one
+     * after another, so none can fail to start because too many fetches are
+     * running.
      */
     public function testTheCardsNotReadAreCountedByKindOfLine(): void
     {
+        ElapsedTime::stop();
         $card = static fn (string $name): string => 'https://' . $name . '.example/card';
-        $client = self::registry(['good', 'refused', 'failed', 'skipped'], ['good'], "# cards\n\nhttps://10.0.0.1/card\n");
+        $client = self::registry(['good', 'refused', 'slow', 'missing'], ['good'], "# cards\n\nhttps://10.0.0.1/card\n");
         $client->add($card('refused'), HttpResponse::failed($card('refused'), CurlHttpClient::REFUSED_ADDRESS));
-        $client->heldUrls = [$card('failed')];
-        // Starting the requests uses some of the fetch's time, so it ends
-        // before the time limit of the request it is on.
-        $client->startMs = 20;
-        $later = 'https://registry.example/later';
-        $element = $this->element($client, ['Registry' => [self::REGISTRY, $later], 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+        $client->heldUrls = [$card('slow')];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
         $logger = self::keepingLogger();
 
         self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
 
-        $warnings = $logger->messages['warning'] ?? [];
-        $this->assertCount(3, $warnings);
-        $this->assertStringContainsString("The agent card at '" . $card('failed') . "' could not be read because the fetch took longer than 1000ms", $warnings[0]);
-        $this->assertSame("3 of the 4 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
-        $this->assertStringContainsString("The agent card registry at '" . $later . "' could not be read because the fetch timeout ran out before it was read.", $warnings[2]);
+        $this->assertSame([
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, $card('slow'), 'the fetch took longer than 1000ms'),
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, $card('missing'), 'the response status was 404'),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 3, 4, self::REGISTRY),
+        ], $logger->messages['warning'] ?? []);
         $this->assertCount(1, self::cardLines($logger, 'debug'));
         $this->assertStringContainsString("'" . $card('refused') . "'", self::cardLines($logger, 'debug')[0]);
-        $this->assertNotContains($card('skipped'), $client->started);
     }
 
     /**
-     * Where the time runs out on a registry, it and each one after it have a
-     * warning of their own.
+     * Each registry has the time limit to itself, so two that use it, each
+     * with a warning of its own, leave the one after them to be read.
      */
-    public function testEachRegistryNotReadInTimeHasItsOwnWarning(): void
+    public function testARegistryThatUsesItsTimeLimitLeavesTheNextToBeRead(): void
     {
-        $registries = [self::REGISTRY, 'https://second.example/list', 'https://third.example/list'];
-        $client = Harness::answering();
-        $client->heldUrls = [self::REGISTRY];
-        // Starting the request uses some of the fetch's time, so it ends
-        // before the time limit of the request it is on.
-        $client->startMs = 20;
-        $element = $this->element($client, ['Registry' => $registries, 'WaitBudget' => 5000, 'FetchTimeout' => 500]);
+        ElapsedTime::stop();
+        $second = 'https://second.example/list';
+        $third = 'https://third.example/list';
+        $client = self::registry([], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->add($third, new HttpResponse(200, ['content-type' => ['text/plain']], self::LISTED, $third));
+        $client->heldUrls = [self::REGISTRY, $second];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second, $third], 'WaitBudget' => 5000, 'FetchTimeout' => 500]);
         $logger = self::keepingLogger();
 
-        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+        $this->assertTrue(self::hasCard(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger)));
 
+        $this->assertSame([
+            sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, 'the fetch took longer than 500ms'),
+            sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $second, 'the fetch took longer than 500ms'),
+        ], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * One card that uses its time limit leaves the cards after it to be read.
+     */
+    public function testASlowCardLeavesTheCardsAfterItToBeRead(): void
+    {
+        ElapsedTime::stop();
+        $slow = 'https://slow.example/card';
+        $client = self::registry(['slow', 'good', 'listed'], ['good'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->heldUrls = [$slow];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+        $logger = self::keepingLogger();
+
+        $this->assertTrue(self::hasCard(Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger)));
+
+        $this->assertSame(1, self::timesStarted($client, 'https://good.example/card'));
+        $this->assertSame([
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, $slow, 'the fetch took longer than 1000ms'),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 3, self::REGISTRY),
+        ], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A key directory that a client gives back after the time limit is a
+     * failed fetch, for the request that waited on it and for the next, and
+     * one given back before the limit is used.
+     *
+     * @dataProvider answersAroundTheLimit
+     */
+    #[DataProvider('answersAroundTheLimit')]
+    public function testAKeyDirectoryThatAnswersAfterTheTimeLimitIsNotUsed(int $blocksMs, int $timeoutMs, bool $used): void
+    {
+        $client = Harness::answering();
+        $client->blocksMs = [RequestSigner::DIRECTORY_URL => $blocksMs];
+        $element = $this->element($client, ['WaitBudget' => 5000, 'FetchTimeout' => $timeoutMs]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame($used ? 'Verified' : 'Unverified', $data->get('AgentSignature')->value, "The $request request");
+            $this->assertSame($used ? 'Verified' : 'DirectoryUnavailable', $data->get('AgentSignatureReason')->value, "The $request request");
+        }
+        $this->assertSame([RequestSigner::DIRECTORY_URL], $client->started);
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount($used ? 0 : 1, $warnings);
+        if (!$used) {
+            $this->assertStringContainsString("'" . RequestSigner::DIRECTORY_URL . "' could not be read because the fetch took longer than {$timeoutMs}ms.", $warnings[0]);
+        }
+    }
+
+    /**
+     * An agent card in a registry that a client gives back after the time
+     * limit is left out, for the request that waited on it and for the next,
+     * and counts as not read. One given back before the limit is used.
+     *
+     * @dataProvider answersAroundTheLimit
+     */
+    #[DataProvider('answersAroundTheLimit')]
+    public function testACardThatAnswersAfterTheTimeLimitIsLeftOut(int $blocksMs, int $timeoutMs, bool $used): void
+    {
+        ElapsedTime::stop();
+        $cardUrl = 'https://listed.example/card';
+        $client = self::registry(['good'], ['good'], $cardUrl . "\n");
+        $client->addDirectory($cardUrl, (string) json_encode([
+            'client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]), 'application/json');
+        $client->blocksMs = [$cardUrl => $blocksMs];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => $timeoutMs]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame('Verified', $data->get('AgentSignature')->value);
+            $this->assertSame($used, $data->get('AgentSignatureName')->hasValue, "The $request request");
+        }
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount($used ? 0 : 2, $warnings);
+        if (!$used) {
+            $this->assertStringContainsString("The agent card at '" . $cardUrl . "' could not be read because the fetch took longer than {$timeoutMs}ms.", $warnings[0]);
+            $this->assertSame("1 of the 2 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        }
+    }
+
+    /**
+     * @return array<string, array{int, int, bool}>
+     */
+    public static function answersAroundTheLimit(): array
+    {
+        return [
+            'before the limit' => [600, 1500, true],
+            'after the limit' => [600, 200, false],
+        ];
+    }
+
+    /**
+     * A registry whose documents each take 200 ms, more in all than one
+     * request waits, is read by requests 10 s apart, longer than the fetch
+     * timeout. Each document is fetched once, and there is no warning.
+     */
+    public function testAHealthyRegistryIsReadByRequestsFarApart(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['good1', 'good2', 'listed'], ['good1', 'good2'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $documents = [self::REGISTRY, 'https://good1.example/card', 'https://good2.example/card', self::LISTED];
+        $client->needsMsOf = array_fill_keys($documents, 200);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        // Each request waits 350 ms, so three of them wait for the 800 ms.
+        foreach ([false, false, true] as $i => $hasCard) {
+            $this->assertSame($hasCard, self::hasCard($pipeline), 'Request ' . ($i + 1));
+            ElapsedTime::advance(10);
+        }
+
+        $this->assertSame(array_merge([RequestSigner::DIRECTORY_URL], $documents), $client->started);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A read of the registries that a request leaves unfinished goes on with
+     * the next request, 10 s later, from the document it stopped on. Nothing
+     * is asked for twice, and what failed before it has no second warning.
+     *
+     * @dataProvider readsLeftUnfinished
+     */
+    #[DataProvider('readsLeftUnfinished')]
+    public function testARegistryReadLeftUnfinishedGoesOnWhereItStopped(string $slow): void
+    {
+        ElapsedTime::stop();
+        $failing = 'https://failing.example/list';
+        $client = self::registry(['good', 'listed'], ['good'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->heldUrls = [$slow];
+        $element = $this->element($client, ['Registry' => [$failing, self::REGISTRY]]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $client->heldUrls = [];
+        $this->assertTrue(self::hasCard($pipeline));
+
+        $this->assertSame([RequestSigner::DIRECTORY_URL, $failing, self::REGISTRY, 'https://good.example/card', self::LISTED], $client->started);
+        $this->assertSame([sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $failing, 'the response status was 404')], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * @return array<string, array<string>>
+     */
+    public static function readsLeftUnfinished(): array
+    {
+        return ['on the registry after one that fails' => [self::REGISTRY], 'on the second card' => [self::LISTED]];
+    }
+
+    /**
+     * A registry or card counts as failed, with its one line, once requests
+     * have waited on it for the fetch timeout between them. The request that
+     * uses the last of that time goes on with what comes after it.
+     *
+     * @dataProvider documentsThatDoNotAnswer
+     * @param array<string> $lines
+     */
+    #[DataProvider('documentsThatDoNotAnswer')]
+    public function testADocumentWaitedOnForTheFetchTimeoutCountsAsFailed(string $slow, array $lines): void
+    {
+        ElapsedTime::stop();
+        $last = 'https://last.example/list';
+        $client = self::registry(['slow'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->add($last, new HttpResponse(200, ['content-type' => ['text/plain']], self::LISTED, $last));
+        $client->heldUrls = [$slow];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $last], 'WaitBudget' => 400, 'FetchTimeout' => 1000]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        foreach (['first', 'second'] as $request) {
+            $this->assertFalse(self::hasCard($pipeline), "The $request request");
+            $this->assertSame([], $logger->messages['warning'] ?? [], "The $request request");
+            ElapsedTime::advance(10);
+        }
+        $this->assertTrue(self::hasCard($pipeline));
+
+        $this->assertSame($lines, $logger->messages['warning'] ?? []);
+        foreach ([$slow, $last, self::LISTED] as $url) {
+            $this->assertSame(1, self::timesStarted($client, $url), $url);
+        }
+
+        // The read has ended, so an agent with no card starts nothing.
+        $other = 'https://other.example';
+        $client->addDirectory($other . '/.well-known/http-message-signatures-directory', RequestSigner::directory());
+        $started = count($client->started);
+        $this->assertFalse(self::hasCard($pipeline, $other));
+        $this->assertCount($started + 1, $client->started);
+    }
+
+    /**
+     * @return array<string, array{string, array<string>}>
+     */
+    public static function documentsThatDoNotAnswer(): array
+    {
+        $card = 'https://slow.example/card';
+        $reason = 'the fetch took longer than 1000ms';
+
+        return [
+            'a registry' => [self::REGISTRY, [sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, $reason)]],
+            'a card' => [$card, [
+                sprintf(Messages::LOG_CARD_FETCH_FAILED, $card, $reason),
+                sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 1, self::REGISTRY),
+            ]],
+        ];
+    }
+
+    /**
+     * A registry that takes five requests, 10 s apart, to answer is read
+     * where it needs less than the fetch timeout, and otherwise fails with
+     * one warning. It is asked for once either way, and nothing is waited on
+     * after that.
+     *
+     * @dataProvider slowRegistries
+     */
+    #[DataProvider('slowRegistries')]
+    public function testARegistryIsWaitedOnAcrossFiveRequests(int $needsMs, bool $read): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->needsMsOf = [self::REGISTRY => $needsMs];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 400, 'FetchTimeout' => 2000]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        for ($request = 1; $request <= 4; ++$request) {
+            $this->assertFalse(self::hasCard($pipeline), "Request $request");
+            $this->assertSame([], $logger->messages['warning'] ?? [], "Request $request");
+            ElapsedTime::advance(10);
+        }
+        $this->assertSame($read, self::hasCard($pipeline));
+        $waits = $client->waits;
+        ElapsedTime::advance(10);
+        $this->assertSame($read, self::hasCard($pipeline));
+
+        $this->assertSame($waits, $client->waits);
+        $this->assertSame(array_merge([RequestSigner::DIRECTORY_URL, self::REGISTRY], $read ? [self::LISTED] : []), $client->started);
+        $this->assertSame($read ? [] : [sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, 'the fetch took longer than 2000ms')], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * @return array<string, array{int, bool}>
+     */
+    public static function slowRegistries(): array
+    {
+        return ['answers within the fetch timeout' => [1900, true], 'answers after it' => [2100, false]];
+    }
+
+    /**
+     * A registry or card whose connection the server closes between two
+     * requests has failed, with its usual warning. It isn't asked for again,
+     * and the read goes on.
+     *
+     * @dataProvider connectionsClosed
+     * @param array<string> $lines
+     */
+    #[DataProvider('connectionsClosed')]
+    public function testAConnectionClosedBetweenRequestsIsAFailure(string $closed, array $lines): void
+    {
+        ElapsedTime::stop();
+        $last = 'https://last.example/list';
+        $client = self::registry(['closed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->add($last, new HttpResponse(200, ['content-type' => ['text/plain']], self::LISTED, $last));
+        $client->needsMsOf = [$closed => 1000];
+        $client->closes = [$closed];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $last]]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+
+        $this->assertSame(1, self::timesStarted($client, $closed));
+        $this->assertSame($lines, $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * @return array<string, array{string, array<string>}>
+     */
+    public static function connectionsClosed(): array
+    {
+        $card = 'https://closed.example/card';
+        $reason = 'the server closed the connection';
+
+        return [
+            'a registry' => [self::REGISTRY, [sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, $reason)]],
+            'a card' => [$card, [
+                sprintf(Messages::LOG_CARD_FETCH_FAILED, $card, $reason),
+                sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 1, self::REGISTRY),
+            ]],
+        ];
+    }
+
+    /**
+     * A card whose request the client throws on as it starts has failed with
+     * the reason the client gave. Where the first of two uses the rest of the
+     * request's wait budget, the second waits for the next request, 10 s
+     * later, and is asked for once.
+     */
+    public function testCardsTheClientThrowsOnKeepTheirReasonAcrossRequests(): void
+    {
+        ElapsedTime::stop();
+        $answering = self::registry(['first', 'second', 'listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client = new class ($answering) implements HttpClient {
+            private FakeHttpClient $answering;
+
+            public function __construct(FakeHttpClient $answering)
+            {
+                $this->answering = $answering;
+            }
+
+            public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
+            {
+                if ($url === 'https://first.example/card' || $url === 'https://second.example/card') {
+                    $this->answering->started[] = $url;
+                    ElapsedTime::advanceMs($url === 'https://first.example/card' ? 400 : 0);
+
+                    throw new \RuntimeException('the client failed');
+                }
+
+                return $this->answering->start($url, $headers, $maxBytes, $timeoutMs);
+            }
+        };
+        $element = $this->element($answering, ['HttpClient' => $client, 'Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $this->assertFalse(self::hasCard($pipeline));
+        $this->assertCount(1, $logger->messages['warning'] ?? []);
+        $this->assertSame(0, self::timesStarted($answering, 'https://second.example/card'));
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+
+        $this->assertSame(1, self::timesStarted($answering, 'https://second.example/card'));
+        $this->assertSame([
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://first.example/card', 'the client failed'),
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://second.example/card', 'the client failed'),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 2, 3, self::REGISTRY),
+        ], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * A card that uses its time limit in the second request that waits on it,
+     * 10 s after the first, leaves the rest of the read to go on there. The
+     * closing count has only the card that failed, and the registry after it
+     * has its own line.
+     */
+    public function testTheReadGoesOnPastACardThatFailsAfterAPause(): void
+    {
+        ElapsedTime::stop();
+        $slow = 'https://slow.example/card';
+        $last = 'https://last.example/list';
+        $client = self::registry(['good', 'slow', 'listed'], ['good'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->heldUrls = [$slow];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $last], 'WaitBudget' => 400, 'FetchTimeout' => 600]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+        self::finishReads($element);
+
+        $this->assertSame([
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, $slow, 'the fetch took longer than 600ms'),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 3, self::REGISTRY),
+            sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, $last, 'the response status was 404'),
+        ], $logger->messages['warning'] ?? []);
+        $this->assertSame(array_unique($client->started), $client->started);
+    }
+
+    /**
+     * A request starts no registry or card once its wait budget is used, even
+     * where the client pays no heed to the time it is given. The next request
+     * starts the one that comes next.
+     */
+    public function testARequestStartsNoCardAfterItsWaitBudget(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['good1', 'good2', 'listed'], ['good1', 'good2'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->blocksMs = array_fill_keys([self::REGISTRY, 'https://good1.example/card', 'https://good2.example/card', self::LISTED], 300);
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $pipeline = self::pipeline($element);
+
+        $this->assertFalse(self::hasCard($pipeline));
+        $this->assertSame([RequestSigner::DIRECTORY_URL, self::REGISTRY, 'https://good1.example/card'], $client->started);
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+        $this->assertSame(1, self::timesStarted($client, 'https://good2.example/card'));
+    }
+
+    /**
+     * A request waits only until its card has been read, and one whose card
+     * has been read starts none of the rest, however much later.
+     */
+    public function testACardAlreadyReadIsGivenWithoutAWait(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['slow'], [], self::LISTED . "\n")->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->heldUrls = ['https://slow.example/card'];
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $pipeline = self::pipeline($element);
+
+        $this->assertTrue(self::hasCard($pipeline));
+        $this->assertNotContains('https://slow.example/card', $client->started);
+        $started = $client->started;
+        $waits = $client->waits;
+        $this->assertTrue(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+
+        $this->assertSame($started, $client->started);
+        $this->assertSame($waits, $client->waits);
+    }
+
+    /**
+     * A request whose key directory used all of its wait budget doesn't
+     * start the read of the registries, and leaves one that has started as
+     * it is.
+     */
+    public function testARequestWithNoTimeLeftLeavesTheRegistryRead(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $agents = ['https://slow1.example', 'https://slow2.example'];
+        foreach ($agents as $agent) {
+            $directory = $agent . '/.well-known/http-message-signatures-directory';
+            $client->addDirectory($directory, RequestSigner::directory());
+            $client->blocksMs[$directory] = 400;
+        }
+        $client->needsMsOf = [self::REGISTRY => 500];
+        $element = $this->element($client, ['Registry' => self::REGISTRY]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        $this->assertFalse(self::hasCard($pipeline, $agents[0]));
+        $this->assertSame(0, self::timesStarted($client, self::REGISTRY));
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $waits = $client->waits;
+        $this->assertFalse(self::hasCard($pipeline, $agents[1]));
+        $this->assertSame($waits + 1, $client->waits);
+        $this->assertTrue(self::hasCard($pipeline));
+        $this->assertSame(1, self::timesStarted($client, self::REGISTRY));
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * With no wait budget each request still takes the read of the
+     * registries on, by what has answered.
+     */
+    public function testTheRegistriesAreReadWithNoWaitBudget(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $pipeline = self::pipeline($this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 0]));
+
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advance(10);
+        $this->assertTrue(self::hasCard($pipeline));
+        $this->assertSame(1, self::timesStarted($client, self::REGISTRY));
+    }
+
+    /**
+     * With no wait budget, a registry or card that never answers fails with
+     * its warning, and the read goes on with the one after it. The time
+     * between two requests counts, up to a twentieth of the fetch timeout, so
+     * it takes 20 requests after the first where they are far apart, and the
+     * fetch timeout where they are not.
+     *
+     * @dataProvider deadDocumentsWithNoWaitBudget
+     * @param array<string> $lines
+     */
+    #[DataProvider('deadDocumentsWithNoWaitBudget')]
+    public function testADocumentThatNeverAnswersFailsWithNoWaitBudget(string $dead, array $lines, int $apartMs, int $requests): void
+    {
+        ElapsedTime::stop();
+        $last = 'https://last.example/list';
+        $client = self::registry(['dead'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->add($last, new HttpResponse(200, ['content-type' => ['text/plain']], self::LISTED, $last));
+        $client->heldUrls = [$dead];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $last], 'WaitBudget' => 0, 'FetchTimeout' => 1000]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        for ($i = 0; self::timesStarted($client, $dead) === 0 && $i < 5; ++$i) {
+            $this->assertFalse(self::hasCard($pipeline));
+        }
+        for ($i = 2; $i < $requests; ++$i) {
+            ElapsedTime::advanceMs($apartMs);
+            $this->assertFalse(self::hasCard($pipeline));
+        }
+        $this->assertSame([], $logger->messages['warning'] ?? [], 'One request before the limit');
+        ElapsedTime::advanceMs($apartMs);
+        $this->assertFalse(self::hasCard($pipeline));
+        $this->assertSame($lines, $logger->messages['warning'] ?? []);
+
+        // The next request reads the registry after it, and the one after
+        // that the card it lists.
+        ElapsedTime::advanceMs($apartMs);
+        $this->assertFalse(self::hasCard($pipeline));
+        ElapsedTime::advanceMs($apartMs);
+        $this->assertTrue(self::hasCard($pipeline));
+        $this->assertSame($lines, $logger->messages['warning'] ?? []);
+        foreach ([$dead, $last, self::LISTED] as $url) {
+            $this->assertSame(1, self::timesStarted($client, $url), $url);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, array<string>, int, int}>
+     */
+    public static function deadDocumentsWithNoWaitBudget(): array
+    {
+        $card = 'https://dead.example/card';
+        $reason = 'the fetch took longer than 1000ms';
+        $registry = [sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, $reason)];
+        $cards = [sprintf(Messages::LOG_CARD_FETCH_FAILED, $card, $reason), sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 1, self::REGISTRY)];
+
+        return [
+            'a registry, 10 s apart' => [self::REGISTRY, $registry, 10000, 21],
+            'a card, 10 s apart' => [$card, $cards, 10000, 21],
+            'a registry, 10 ms apart' => [self::REGISTRY, $registry, 10, 101],
+            'a card, 10 ms apart' => [$card, $cards, 10, 101],
+        ];
+    }
+
+    /**
+     * With no wait budget, a registry and its cards that need every wait they
+     * may have are read by requests 10 s apart, each fetched once and with no
+     * warning. Each document counts from its own first request, and an answer
+     * there at the last wait is used.
+     */
+    public function testAHealthyRegistryIsReadWithNoWaitBudgetByRequestsFarApart(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['good', 'listed'], ['good'])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $documents = [self::REGISTRY, 'https://good.example/card', self::LISTED];
+        $client->needsWaitsOf = array_fill_keys($documents, 21);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 0])], $logger);
+
+        $requests = 0;
+        do {
+            ElapsedTime::advance(10);
+            $hasCard = self::hasCard($pipeline);
+        } while (!$hasCard && ++$requests < 200);
+
+        $this->assertTrue($hasCard);
+        $this->assertSame(array_merge([RequestSigner::DIRECTORY_URL], $documents), $client->started);
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * With no wait budget, a registry whose server sends it slowly is read
+     * within its fetch timeout. It has the steps of a real connection, being
+     * five waits and then 1.5 s until the answer is there. The gap of 250 ms
+     * is a twentieth of the fetch timeout, so every one counts in full there.
+     *
+     * @dataProvider gapsBetweenRequests
+     */
+    #[DataProvider('gapsBetweenRequests')]
+    public function testASlowRegistryIsReadWithNoWaitBudget(int $apartMs, int $needed): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry(['listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->needsWaitsOf = [self::REGISTRY => 5];
+        $client->sendsForMsOf = [self::REGISTRY => 1500];
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 0])], $logger);
+
+        for ($i = 0; self::timesStarted($client, self::REGISTRY) === 0 && $i < 5; ++$i) {
+            $this->assertFalse(self::hasCard($pipeline));
+        }
+        for ($requests = 1; self::timesStarted($client, self::LISTED) === 0 && $requests < 50; ++$requests) {
+            ElapsedTime::advanceMs($apartMs);
+            $hasCard = self::hasCard($pipeline);
+        }
+
+        // The card is read by the request after the one that read the list.
+        $this->assertSame($needed + 1, $requests);
+        $this->assertTrue($hasCard ?? false);
+        $this->assertSame(1, self::timesStarted($client, self::REGISTRY));
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function gapsBetweenRequests(): array
+    {
+        return ['250 ms apart' => [250, 11], '1 s apart' => [1000, 7]];
+    }
+
+    /**
+     * With any wait budget, the time between two requests counts for nothing,
+     * and a registry that never answers fails once requests have waited on it
+     * for the fetch timeout.
+     */
+    public function testTheTimeBetweenRequestsDoesNotCountWithAWaitBudget(): void
+    {
+        ElapsedTime::stop();
+        $client = self::registry([], []);
+        $client->heldUrls = [self::REGISTRY];
+        $logger = self::keepingLogger();
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 1, 'FetchTimeout' => 100]);
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        for ($i = 0; $i < 60; ++$i) {
+            $this->assertFalse(self::hasCard($pipeline));
+            ElapsedTime::advance(10);
+        }
+        $this->assertSame(1, self::timesStarted($client, self::REGISTRY));
+        $this->assertSame([], $logger->messages['warning'] ?? []);
+        for ($i = 0; $i < 60; ++$i) {
+            $this->assertFalse(self::hasCard($pipeline));
+        }
+        $this->assertSame([sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, 'the fetch took longer than 100ms')], $logger->messages['warning'] ?? []);
+    }
+
+    /**
+     * With no wait budget, a healthy card after one that never answers has
+     * every wait it may have too, as the count starts at its own first
+     * request.
+     */
+    public function testACardAfterOneThatNeverAnswersHasALimitOfItsOwnWithNoWaitBudget(): void
+    {
+        ElapsedTime::stop();
+        $dead = 'https://dead.example/card';
+        $client = self::registry(['dead', 'listed'], [])->addDirectory(self::LISTED, self::listedCard(), 'application/json');
+        $client->heldUrls = [$dead];
+        $client->needsWaitsOf = [self::LISTED => 21];
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 0])], $logger);
+
+        $requests = 0;
+        do {
+            ElapsedTime::advance(10);
+            $hasCard = self::hasCard($pipeline);
+        } while (!$hasCard && ++$requests < 200);
+
+        $this->assertTrue($hasCard);
+        $this->assertSame([
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, $dead, 'the fetch took longer than 5000ms'),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 1, 2, self::REGISTRY),
+        ], $logger->messages['warning'] ?? []);
+        foreach ([self::REGISTRY, $dead, self::LISTED] as $url) {
+            $this->assertSame(1, self::timesStarted($client, $url), $url);
+        }
+    }
+
+    /**
+     * The card of the agent that Harness::signed() names.
+     */
+    private static function listedCard(): string
+    {
+        return (string) json_encode([
+            'client_id' => self::LISTED, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]);
+    }
+
+    /**
+     * Whether a request from an agent, which is verified, has a card.
+     */
+    private static function hasCard(Pipeline $pipeline, string $agent = RequestSigner::AGENT_ORIGIN): bool
+    {
+        $data = Harness::process($pipeline, Harness::signed(['signatureAgent' => $agent]))->get('agent-signature');
+        self::assertSame('Verified', $data->get('AgentSignature')->value);
+
+        return $data->get('AgentSignatureName')->hasValue;
+    }
+
+    private static function timesStarted(FakeHttpClient $client, string $url): int
+    {
+        return count(array_keys($client->started, $url, true));
+    }
+
+    /**
+     * A registry that uses its time limit while the request that started it
+     * waits fails, with one warning, and isn't started again.
+     */
+    public function testARegistryReadWaitedOnPastTheTimeLimitIsNotStartedAgain(): void
+    {
+        $client = self::registry(['good'], ['good']);
+        $client->blocksMs = [self::REGISTRY => 400];
+        $element = $this->element($client, ['Registry' => self::REGISTRY, 'WaitBudget' => 5000, 'FetchTimeout' => 200]);
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+
+        for ($i = 0; $i < 2; ++$i) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertFalse($data->get('AgentSignatureName')->hasValue);
+        }
+        $this->assertCount(1, array_keys($client->started, self::REGISTRY, true));
+        $warnings = $logger->messages['warning'] ?? [];
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString("'" . self::REGISTRY . "' could not be read because the fetch took longer than 200ms.", $warnings[0]);
+    }
+
+    /**
+     * Where the time runs out on a registry, or on a card, the cards already
+     * read still describe the agents they name.
+     *
+     * @dataProvider heldAfterACard
+     */
+    #[DataProvider('heldAfterACard')]
+    public function testTheCardsReadBeforeTheTimeRunsOutAreKept(string $held, string $cardReason, string $registryReason): void
+    {
+        ElapsedTime::stop();
+        $cardUrl = 'https://listed.example/card';
+        $second = 'https://second.example/list';
+        $client = Harness::answering();
+        $client->add(self::REGISTRY, new HttpResponse(200, ['content-type' => ['text/plain']], $cardUrl . "\nhttps://held.example/card", self::REGISTRY));
+        $client->addDirectory($cardUrl, (string) json_encode([
+            'client_id' => $cardUrl, 'client_name' => 'Listed Agent', 'jwks_uri' => RequestSigner::DIRECTORY_URL,
+        ]), 'application/json');
+        $client->heldUrls = [$held];
+        $element = $this->element($client, ['Registry' => [self::REGISTRY, $second], 'WaitBudget' => 5000, 'FetchTimeout' => 1000]);
+
+        // The first request reads the registries, and the second uses what
+        // the element kept of them.
+        $logger = self::keepingLogger();
+        $pipeline = Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger);
+        foreach (['first', 'second'] as $request) {
+            $data = Harness::process($pipeline, Harness::signed())->get('agent-signature');
+            $this->assertSame('Verified', $data->get('AgentSignature')->value);
+            $this->assertTrue($data->get('AgentSignatureName')->hasValue, "The $request request has no card.");
+            $this->assertSame('Listed Agent', $data->get('AgentSignatureName')->value);
+            // A request stops at its own card.
+            self::finishReads($element);
+        }
+        $this->assertContains($held, $client->started);
+        $this->assertCount(1, array_keys($client->started, self::REGISTRY, true));
+        // The warnings say what was left out beside the card that was kept.
         $warnings = $logger->messages['warning'] ?? [];
         $this->assertCount(3, $warnings);
-        foreach ($registries as $i => $registry) {
-            $this->assertStringContainsString("The agent card registry at '" . $registry . "' could not be read because " . ($i === 0 ? 'the fetch took longer than 500ms.' : 'the fetch timeout ran out before it was read.'), $warnings[$i]);
-        }
+        $this->assertStringContainsString("The agent card at 'https://held.example/card' could not be read because " . $cardReason . '.', $warnings[0]);
+        $this->assertSame("1 of the 2 agent cards in the registry at '" . self::REGISTRY . "' could not be read.", $warnings[1]);
+        $this->assertStringContainsString("The agent card registry at '" . $second . "' could not be read because " . $registryReason . '.', $warnings[2]);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function heldAfterACard(): array
+    {
+        return [
+            'on the registry after it' => ['https://second.example/list', 'the response status was 404', 'the fetch took longer than 1000ms'],
+            'on the card after it' => ['https://held.example/card', 'the fetch took longer than 1000ms', 'the response status was 404'],
+        ];
     }
 
     /**
@@ -1936,10 +2752,37 @@ class DirectoryTests extends TestCase
      */
     private static function readRegistries(AgentSignatureElement $element, Pipeline $pipeline): void
     {
-        (function (): void {
-            $this->cards = null;
-        })->call($element);
+        foreach (self::registriesOf($element) as $registry) {
+            (function (): void {
+                $this->read = null;
+                $this->fetchedAt = null;
+            })->call($registry);
+        }
         Harness::process($pipeline, Harness::signed());
+        self::finishReads($element);
+    }
+
+    /**
+     * Carries each read on to its end, as requests for keys that no card
+     * names do.
+     */
+    private static function finishReads(AgentSignatureElement $element): void
+    {
+        foreach (self::registriesOf($element) as $registry) {
+            while ($registry->isReading()) {
+                $registry->find('https://none.example/keys', ElapsedTime::hrtime(true) + 60 * 1000000000);
+            }
+        }
+    }
+
+    /**
+     * @return array<CardRegistry>
+     */
+    private static function registriesOf(AgentSignatureElement $element): array
+    {
+        return (function (): array {
+            return $this->registries;
+        })->call($element);
     }
 
     /**

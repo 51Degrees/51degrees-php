@@ -139,9 +139,10 @@ class FlowData
      * This can only be run once per FlowData instance.
      *
      * @return static
-     * @throws \Throwable the first error recorded in errors, which is the
-     *   first error a FlowElement threw or the error for a second call,
-     *   unless the Pipeline's suppressProcessExceptions setting is true
+     * @throws \Throwable the error for a second call, or, unless the
+     *   Pipeline's suppressProcessExceptions setting is true, the error
+     *   recorded in errors where there is one, and an AggregateException
+     *   holding every error where there are more
      */
     public function process(): FlowData
     {
@@ -179,9 +180,12 @@ class FlowData
         }
 
         if (count($this->errors) != 0 && $this->pipeline->suppressProcessExceptions === false) {
-            $exception = reset($this->errors);
+            $errors = [];
+            foreach ($this->errors as $error) {
+                array_push($errors, ...($error instanceof AggregateException ? $error->errors : [$error]));
+            }
 
-            throw $exception;
+            throw count($errors) === 1 ? $errors[0] : new AggregateException($errors);
         }
 
         return $this;

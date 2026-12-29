@@ -56,14 +56,18 @@ class SwigData extends AspectData
     private const ANGLE_DECIMAL_PLACES = 3;
 
     /**
-     * The type each type of single value is read as for a list of weighted
-     * values. Any other is read as weighted strings.
+     * The type each type is read as for a list of weighted values. Any other
+     * is read as weighted strings.
      */
     private const WEIGHTED_TYPES = [
         'bool' => 'weightedbool',
+        'weightedbool' => 'weightedbool',
         'int' => 'weightedint',
+        'weightedint' => 'weightedint',
         'double' => 'weighteddouble',
-        'single' => 'weighteddouble'
+        'weighteddouble' => 'weighteddouble',
+        'single' => 'weighteddouble',
+        'weightedsingle' => 'weighteddouble'
     ];
 
     /**
@@ -128,7 +132,7 @@ class SwigData extends AspectData
      * @throws \Exception when the property is missing, as get() does, or
      * the results are closed
      */
-    public function getWeighted(string $key): AspectPropertyValue
+    public function getWeighted(string $key)
     {
         if ($this->result === null) {
             throw new \Exception(Messages::RESULTS_CLOSED);
@@ -146,18 +150,20 @@ class SwigData extends AspectData
                 : $value;
         }
 
-        $property = $this->flowElement->findProperty($name);
-        if ($property === null) {
-            return $this->missingPropertyService->check($key, $this->flowElement);
+        try {
+            $property = $this->flowElement->findProperty($name);
+            if ($property !== null) {
+                return $this->read(
+                    $property['name'],
+                    self::WEIGHTED_TYPES[strtolower((string) $property['type'])] ?? 'weightedstring',
+                    $this->flowElement->getPosition($name)
+                );
+            }
+        } catch (\Exception $exception) {
+            // As get() does, the reason is the missing property service's.
         }
 
-        $type = strtolower((string) $property['type']);
-
-        return $this->read(
-            $property['name'],
-            self::WEIGHTED_TYPES[$type] ?? (strpos($type, 'weighted') === 0 ? $type : 'weightedstring'),
-            $this->flowElement->getPosition($name)
-        );
+        return $this->missingPropertyService->check($key, $this->flowElement);
     }
 
     /**

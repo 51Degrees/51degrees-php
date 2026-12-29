@@ -96,14 +96,6 @@ class Engine extends FlowElement
     }
 
     /**
-     * Whether the Engine has a results cache.
-     */
-    public function hasResultsCache(): bool
-    {
-        return $this->cache !== null;
-    }
-
-    /**
      * Add a subset of properties.
      *
      * @param array<string> $propertiesList Array of properties to include
@@ -188,7 +180,7 @@ class Engine extends FlowElement
      * request's write to the other. A copy keeps each write with its own
      * request, so copied data is cached as before.
      *
-     * The check reads the Pipeline's FlowElements and the keys they write
+     * The check reads the Pipeline's FlowElements and their Data Keys
      * each time the cache is used, so a cache set, or a key changed, after
      * the Pipeline was built is checked in the same way.
      *
@@ -202,10 +194,8 @@ class Engine extends FlowElement
                 continue;
             }
 
-            foreach (array_merge([$flowElement->dataKey], $flowElement->getSharedDataKeys()) as $key) {
-                if (strcasecmp((string) $key, $this->dataKey) === 0) {
-                    throw new \Exception(sprintf(self::CACHE_SHARES_WRITTEN_DATA, $this->dataKey));
-                }
+            if (strcasecmp((string) $flowElement->dataKey, $this->dataKey) === 0) {
+                throw new \Exception(sprintf(self::CACHE_SHARES_WRITTEN_DATA, $this->dataKey));
             }
         }
     }

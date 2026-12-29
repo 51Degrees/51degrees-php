@@ -33,9 +33,8 @@ a cached result, so a value another flow element sets on one FlowData's
 result stays with that FlowData. A result PHP can't copy, being one whose
 class has a destructor, can't be cloned, or whose `__clone` throws, is
 given back as it is. Where another flow element in the Pipeline writes the
-engine's data, by having the same data key or naming it in
-`getSharedDataKeys`, the engine throws each time it would use its cache for
-such a result, and doesn't serve or store it. Whether a result is copied
+engine's data, by having the same data key, the engine throws each time it
+would use its cache for such a result, and doesn't serve or store it. Whether a result is copied
 is known only once a result is made, so the engine checks when the cache
 is used, rather than when the Pipeline is built or the cache is set.
 

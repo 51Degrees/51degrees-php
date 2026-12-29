@@ -236,40 +236,23 @@ class HandleEngine extends Engine
 }
 
 /**
- * A FlowElement that shares the data under the keys it is given, and
- * writes the property named into it when told to.
+ * A FlowElement with the Data Key it is given, which writes the data another
+ * FlowElement added under that key when told to.
  */
-class SharingElement extends FlowElement
+class WritingElement extends FlowElement
 {
-    public string $dataKey = 'sharing';
-
-    /** @var array<string> */
-    public array $shares;
-
     public bool $write = false;
 
-    public string $property = 'value';
-
-    /**
-     * @param array<string> $shares
-     */
-    public function __construct(array $shares)
+    public function __construct(string $dataKey)
     {
         parent::__construct();
-        $this->shares = $shares;
-    }
-
-    public function getSharedDataKeys(): array
-    {
-        return $this->shares;
+        $this->dataKey = $dataKey;
     }
 
     public function processInternal(FlowData $flowData): void
     {
         if ($this->write) {
-            foreach ($this->shares as $key) {
-                $flowData->setValue($key, $this->property, 'written');
-            }
+            $flowData->get($this->dataKey)->note = 'written';
         }
     }
 }
@@ -496,7 +479,7 @@ class CacheKeyTests extends TestCase
         $evidence = ['header.user-agent' => 'Agent A'];
         // A Pipeline with no writer caches the result.
         self::processed(new Pipeline([$engine], []), $evidence)->close();
-        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+        $pipeline = new Pipeline([$engine, new WritingElement('handle')], []);
 
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
@@ -504,7 +487,7 @@ class CacheKeyTests extends TestCase
 
         $fresh = new HandleEngine();
         $fresh->setCache(new MemoryKeyedCache());
-        $pipeline = new Pipeline([$fresh, new SharingElement(['HANDLE'])], []);
+        $pipeline = new Pipeline([$fresh, new WritingElement('HANDLE')], []);
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
         $this->assertSame(2, $fresh->processed);
@@ -522,14 +505,14 @@ class CacheKeyTests extends TestCase
         $evidence = ['header.user-agent' => 'Agent A'];
         // A Pipeline with no writer caches the result.
         self::processed(new Pipeline([$engine], []), $evidence)->close();
-        $pipeline = new Pipeline([$engine, new SharingElement(['shaped'])], []);
+        $pipeline = new Pipeline([$engine, new WritingElement('shaped')], []);
 
         $this->assertProcessThrows($pipeline, $evidence, 'shaped');
         $this->assertSame(1, $engine->processed);
 
         $fresh = new ShapedEngine(static fn (Engine $engine) =>
             new ThrowingCloneData($engine, ['value' => 'original']));
-        $pipeline = new Pipeline([$fresh, new SharingElement(['shaped'])], []);
+        $pipeline = new Pipeline([$fresh, new WritingElement('shaped')], []);
         $this->assertProcessThrows($pipeline, $evidence, 'shaped');
         $this->assertProcessThrows($pipeline, $evidence, 'shaped');
         $this->assertSame(2, $fresh->processed);
@@ -544,7 +527,7 @@ class CacheKeyTests extends TestCase
         $engine = new HandleEngine();
         $engine->setCache(new MemoryKeyedCache());
         $pipeline = new Pipeline(
-            [$engine, new SharingElement(['handle'])],
+            [$engine, new WritingElement('handle')],
             ['suppressProcessExceptions' => true]
         );
         $evidence = ['header.user-agent' => 'Agent A'];
@@ -569,17 +552,16 @@ class CacheKeyTests extends TestCase
     {
         $evidence = ['header.user-agent' => 'Agent A'];
         $engine = new HandleEngine();
-        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+        $pipeline = new Pipeline([$engine, new WritingElement('handle')], []);
         self::processed($pipeline, $evidence)->close();
 
         $engine->setCache(new MemoryKeyedCache());
 
-        $this->assertTrue($engine->hasResultsCache());
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
     }
 
     /**
-     * A key a FlowElement names only after the Pipeline is built is
+     * A FlowElement's Data Key changed after the Pipeline is built is
      * checked when the cache is next used.
      */
     public function testAKeyNamedAfterTheBuildIsChecked()
@@ -587,11 +569,11 @@ class CacheKeyTests extends TestCase
         $evidence = ['header.user-agent' => 'Agent A'];
         $engine = new HandleEngine();
         $engine->setCache(new MemoryKeyedCache());
-        $writer = new SharingElement([]);
+        $writer = new WritingElement('other');
         $pipeline = new Pipeline([$engine, $writer], []);
         self::processed($pipeline, $evidence)->close();
 
-        $writer->shares = ['handle'];
+        $writer->dataKey = 'handle';
 
         $this->assertProcessThrows($pipeline, $evidence, 'handle');
     }
@@ -606,7 +588,7 @@ class CacheKeyTests extends TestCase
         $engine = new HandleEngine();
         $engine->dataKey = 'handle-staging';
         $engine->setCache(new MemoryKeyedCache());
-        $pipeline = new Pipeline([$engine, new SharingElement(['handle'])], []);
+        $pipeline = new Pipeline([$engine, new WritingElement('handle')], []);
         self::processed($pipeline, $evidence)->close();
 
         $engine->dataKey = 'handle';
@@ -622,8 +604,7 @@ class CacheKeyTests extends TestCase
     public function testACopiedResultAnotherElementWritesIsCached()
     {
         $engine = self::engine();
-        $writer = new SharingElement(['counting']);
-        $writer->property = 'aspect';
+        $writer = new WritingElement('counting');
         $pipeline = new Pipeline([$engine, $writer], []);
         $evidence = ['header.user-agent' => 'Agent A'];
 
@@ -633,8 +614,8 @@ class CacheKeyTests extends TestCase
         $second = self::processed($pipeline, $evidence);
 
         $this->assertSame(1, $engine->processed);
-        $this->assertSame('written', $first->get('counting')->get('aspect'));
-        $this->assertSame('original', $second->get('counting')->get('aspect')->value);
+        $this->assertSame('written', $first->get('counting')->note);
+        $this->assertFalse(isset($second->get('counting')->note));
         $first->close();
         $second->close();
     }

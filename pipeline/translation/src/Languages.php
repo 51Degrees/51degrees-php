@@ -128,6 +128,42 @@ class Languages
     }
 
     /**
+     * The available locale that a fixed language means. That is the locale
+     * itself, or else the first locale of its language in alphabetical order,
+     * so "fr" and "fr-CA" are both "fr_FR" where that is the only French
+     * locale. Letter case doesn't matter, and a dash is the same as an
+     * underscore.
+     *
+     * @param array<string> $availableLocales
+     * @return null|string the locale, or null where there is no locale of the
+     *   language
+     */
+    public static function fixedLocale(string $language, array $availableLocales): ?string
+    {
+        $wanted = strtolower(str_replace('-', '_', trim($language)));
+        $base = explode('_', $wanted, 2)[0];
+        if ($base === '') {
+            return null;
+        }
+
+        $locales = [];
+        foreach ($availableLocales as $locale) {
+            $locales[strtolower((string) $locale)] = (string) $locale;
+        }
+        if (isset($locales[$wanted])) {
+            return $locales[$wanted];
+        }
+        ksort($locales, SORT_STRING);
+        foreach ($locales as $lower => $locale) {
+            if ($lower === $base || strpos((string) $lower, $base . '_') === 0) {
+                return $locale;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Extract the locale from a translation filename. The locale is the
      * second-to-last dot separated segment and must match LOCALE_REGEX, so
      * "countries.fr_FR.yml" resolves to "fr_FR".

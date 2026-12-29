@@ -296,7 +296,8 @@ class CloudRequestEngine extends Engine
 
     /**
      * The Evidence the engine accepts, being the evidence keys the cloud
-     * service lists and the page scripts' answers, as
+     * service lists, the page scripts' answers, and the sealed Human
+     * Confidence result with its page id, as
      * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
      * them in the cache key. The keys are asked for when the engine is
      * built. Where that failed, they are asked for again the first time
@@ -315,6 +316,23 @@ class CloudRequestEngine extends Engine
         }
 
         return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
+    }
+
+    /**
+     * The Evidence that makes the cache key, being what the engine accepts
+     * without the sealed Human Confidence result and its page id. A request
+     * with a sealed result never reaches the cache, and the cloud service is
+     * never sent the page id or a blank result.
+     *
+     * @return array<string, mixed>
+     */
+    public function filterEvidence(FlowData $flowData): array
+    {
+        return array_filter(
+            parent::filterEvidence($flowData),
+            static fn ($key): bool => !CloudRequestEvidenceKeyFilter::isRedeemKey((string) $key),
+            ARRAY_FILTER_USE_KEY
+        );
     }
 
     /**
@@ -477,9 +495,10 @@ class CloudRequestEngine extends Engine
      * request's page id, which goes in as transaction. Where no transaction
      * is kept for the page, as when the request has no page id, an unknown
      * one, or one whose transaction was taken or has expired, the sealed
-     * result is left out and reads Medium. Where no element in the Pipeline
-     * accepts query.humanconfidence, the sealed result is not in the fields,
-     * so the transaction stays kept and nothing redeems the sealed result.
+     * result is left out and reads Medium. In a subclass whose filter does not
+     * accept query.humanconfidence, and where no other element does, the sealed
+     * result is not in the fields, so the transaction stays kept and nothing
+     * redeems the sealed result.
      * A call that holds the sealed result names derived.HumanConfidence and
      * derived.HumanConfidenceSource.
      *

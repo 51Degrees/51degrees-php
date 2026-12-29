@@ -34,6 +34,7 @@ use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidencePage;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
 use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
@@ -162,7 +163,8 @@ class HumanConfidenceRedeemTests extends TestCase
         ?callable $evidenceKeys = null,
         bool $suppress = true,
         ?FlowElement $before = null,
-        ?FlowElement $after = null
+        ?FlowElement $after = null,
+        bool $acceptsSealedResult = true
     ): Pipeline {
         $this->calls = [];
         $this->logged = [];
@@ -187,12 +189,20 @@ class HumanConfidenceRedeemTests extends TestCase
             }
         );
 
-        $engine = new CloudRequestEngine($settings + [
+        $settings += [
             'resourceKey' => 'resource_key',
             'licenseKey' => self::LICENSE,
             'httpClient' => $client,
             'humanConfidenceTransactions' => $this->transactions,
-        ]);
+        ];
+        $engine = $acceptsSealedResult
+            ? new CloudRequestEngine($settings)
+            : new class ($settings) extends CloudRequestEngine {
+                public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+                {
+                    return new BasicListEvidenceKeyFilter(['header.user-agent']);
+                }
+            };
         if ($cache !== null) {
             $engine->setCache($cache);
         }
@@ -1289,6 +1299,53 @@ PHP
     }
 
     /**
+     * The Cloud Request Engine accepts the sealed result and its page id, in
+     * any letter case, so it redeems whatever the cloud service lists. Neither
+     * is in its cache key, and the derived cloud engine accepts no Evidence.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+     */
+    public function testASealedResultTheCloudServiceDoesNotListIsRedeemed(): void
+    {
+        $pipeline = $this->pipeline(
+            self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
+            [],
+            null,
+            static fn (): string => '["header.user-agent"]'
+        );
+        $page = $this->newPage();
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(self::SEALED, $this->calls[0]['humanconfidence']);
+        $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
+        $this->assertArrayNotHasKey('humanconfidencepage', $this->calls[0]);
+        $this->assertSame(['High', 'Active'], self::read($flowData));
+        $engine = $pipeline->getElement(Constants::DATA_KEY);
+        $derived = $pipeline->getElement('derived');
+        foreach (['query.humanconfidence', 'query.humanconfidencepage', 'Query.HumanConfidence'] as $key) {
+            $this->assertTrue($engine->filterEvidenceKey($key), $key);
+            $this->assertFalse($derived->filterEvidenceKey($key), $key);
+        }
+        $this->assertSame(
+            [],
+            preg_grep('/^query\\.humanconfidence/i', array_keys($engine->filterEvidence($flowData)))
+        );
+    }
+
+    /**
+     * With a License Key and no kept transaction, the message is about the
+     * transaction though the cloud service doesn't list the sealed result.
+     */
+    public function testASealedResultTheCloudServiceDoesNotListNeedsAKeptTransaction(): void
+    {
+        $pipeline = $this->pipeline(self::answer([]), [], null, static fn (): string => '["header.user-agent"]');
+        $flowData = $this->process($pipeline, [], 'no-such-page');
+        $this->assertCount(1, $this->calls);
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
+        $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($flowData));
+    }
+
+    /**
      * Where no element in the Pipeline accepts query.humanconfidence, the
      * call carries neither the sealed result nor a transaction, the page's
      * transaction stays kept, and the sealed result reads Medium as not
@@ -1300,7 +1357,11 @@ PHP
             self::answer(['humanconfidence' => 'High', 'humanconfidencesource' => 'Active']),
             [],
             null,
-            static fn (): string => '["header.user-agent"]'
+            static fn (): string => '["header.user-agent"]',
+            true,
+            null,
+            null,
+            false
         );
         $page = $this->newPage();
         $flowData = $this->process($pipeline, [], $page->pageId());
@@ -1396,7 +1457,7 @@ PHP
             };
             $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']), [], $cache);
             $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
-            $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
+            $this->process($pipeline, ['query.humanconfidence' => $blank], 'another-page');
             $this->assertCount(1, $this->calls, $case);
             $this->assertNotSame([], $cache->entries, $case);
         }

@@ -23,8 +23,12 @@
 
 namespace fiftyone\pipeline\core\tests;
 
+use AstrologyFlowElement;
+use DateTimeImmutable;
+use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\tests\classes\ExampleRun;
 use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\TestCase;
 
 class ExampleTests extends TestCase
@@ -41,6 +45,53 @@ class ExampleTests extends TestCase
         ob_end_clean(); // discard output
 
         $this->assertTrue(strpos($output, 'Starsign') !== false);
+    }
+
+    /**
+     * Every day of a leap year has a star sign.
+     *
+     * @depends testCustomFlowElementExample
+     */
+    #[Depends('testCustomFlowElementExample')]
+    public function testEveryDayOfTheYearHasAStarSign()
+    {
+        $without = [];
+        $day = new DateTimeImmutable('2024-01-01');
+        for ($i = 0; $i < 366; ++$i, $day = $day->modify('+1 day')) {
+            if (!getStarSign((int) $day->format('n'), (int) $day->format('j'))) {
+                $without[] = $day->format('Y-m-d');
+            }
+        }
+
+        $this->assertSame([], $without);
+    }
+
+    /**
+     * A date of birth or a latitude that can't be read gives no star sign
+     * and no hemisphere.
+     *
+     * @depends testCustomFlowElementExample
+     */
+    #[Depends('testCustomFlowElementExample')]
+    public function testAValueItCannotReadGivesNoResult()
+    {
+        $pipeline = (new PipelineBuilder())->add(new AstrologyFlowElement())->build();
+        foreach (['x', '1990-13-40', '1990-03', "1990-03-25\n", ['1990-03-25']] as $value) {
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('query.dateOfBirth', $value);
+            $flowData->evidence->set('cookie.latitude', 'x');
+            $flowData->process();
+
+            $this->assertEmpty($flowData->astrology->starSign, (string) json_encode($value));
+            $this->assertEmpty($flowData->astrology->hemisphere);
+        }
+
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->set('query.dateOfBirth', '1990-03-25');
+        $flowData->evidence->set('cookie.latitude', '-33.9');
+        $flowData->process();
+        $this->assertSame('aries', $flowData->astrology->starSign);
+        $this->assertSame('Southern', $flowData->astrology->hemisphere);
     }
 
     public function testPipelineExample()

@@ -40,13 +40,6 @@ use fiftyone\pipeline\core\FlowElement;
 class Engine extends FlowElement
 {
     /**
-     * The message of the error an Engine throws where its cache would give
-     * more than one FlowData the same ElementData, and another FlowElement
-     * writes that data.
-     */
-    public const CACHE_SHARES_WRITTEN_DATA = "The results cache of the engine under key '%s' cannot be used, because its results are not copied for each request and another element writes them. Remove the cache, or give the results a class that can be copied.";
-
-    /**
      * @var array<string>
      */
     public array $restrictedProperties;
@@ -80,14 +73,6 @@ class Engine extends FlowElement
     /**
      * Add a cache to an engine.
      *
-     * The cache gives each FlowData its own copy of a result. Where a
-     * result comes back as it is rather than a copy and another
-     * FlowElement writes the engine's ElementData, the engine refuses the
-     * cache each time it would use it. Whether a result is copied depends
-     * on its class, which is known only once a result is made, so PHP makes
-     * that check when the cache is used, rather than when the Pipeline is
-     * built or the cache is set.
-     *
      * @param \fiftyone\pipeline\engines\DataKeyedCache $cache Cache implementation with get and set methods
      */
     public function setCache(DataKeyedCache $cache): void
@@ -113,8 +98,6 @@ class Engine extends FlowElement
      * never reaches the cache or another FlowData.
      *
      * @param \fiftyone\pipeline\core\FlowData $flowData
-     * @throws \Exception the cached ElementData would be given to this
-     *   FlowData as it is, and another FlowElement writes it
      */
     public function inCache(FlowData $flowData): bool
     {
@@ -123,11 +106,7 @@ class Engine extends FlowElement
         $cached = $this->cache->get($keys);
 
         if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $copy = self::copyOf($cached);
-            if ($copy === $cached) {
-                $this->refuseSharedWrite($flowData);
-            }
-            $flowData->setElementData($copy);
+            $flowData->setElementData(self::copyOf($cached));
 
             return true;
         }
@@ -139,9 +118,6 @@ class Engine extends FlowElement
      * Engine's core process function.
      * Calls specific overridden processInternal methods but wraps it in a cache check
      * and a cache put.
-     *
-     * @throws \Exception the cache would give more than one FlowData the
-     *   same ElementData, and another FlowElement writes it
      */
     public function process(FlowData $flowData): void
     {
@@ -161,41 +137,7 @@ class Engine extends FlowElement
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $copy = self::copyOf($data);
-                if ($copy === $data) {
-                    $this->refuseSharedWrite($flowData);
-                }
-                $this->cache->set($keys, $copy);
-            }
-        }
-    }
-
-    /**
-     * Refuses to use the cache for ElementData that copyOf gave back as it
-     * is, rather than a copy, where another FlowElement of the Pipeline
-     * processing the FlowData writes it. That is ElementData PHP cannot
-     * copy, whose class has a destructor, or whose __clone throws. Thread
-     * safety lets the FlowElements that share an instance write it, so a
-     * cache that gave two requests the same instance would carry one
-     * request's write to the other. A copy keeps each write with its own
-     * request, so copied data is cached as before.
-     *
-     * The check reads the Pipeline's FlowElements and their Data Keys
-     * each time the cache is used, so a cache set, or a key changed, after
-     * the Pipeline was built is checked in the same way.
-     *
-     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#data-lifetime-and-concurrency-issues
-     * @throws \Exception where the cache is refused
-     */
-    private function refuseSharedWrite(FlowData $flowData): void
-    {
-        foreach ($flowData->pipeline->flowElements as $flowElement) {
-            if ($flowElement === $this) {
-                continue;
-            }
-
-            if (strcasecmp((string) $flowElement->dataKey, $this->dataKey) === 0) {
-                throw new \Exception(sprintf(self::CACHE_SHARES_WRITTEN_DATA, $this->dataKey));
+                $this->cache->set($keys, self::copyOf($data));
             }
         }
     }

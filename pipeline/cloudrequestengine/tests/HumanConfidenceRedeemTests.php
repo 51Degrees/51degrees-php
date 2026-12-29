@@ -160,7 +160,7 @@ class HumanConfidenceRedeemTests extends TestCase
         ?DataKeyedCache $cache = null,
         ?callable $evidenceKeys = null,
         bool $suppress = true,
-        ?DerivedCloudEngine $derived = null
+        bool $acceptsSealedResult = true
     ): Pipeline {
         $this->calls = [];
         $this->logged = [];
@@ -185,12 +185,20 @@ class HumanConfidenceRedeemTests extends TestCase
             }
         );
 
-        $engine = new CloudRequestEngine($settings + [
+        $settings += [
             'resourceKey' => 'resource_key',
             'licenseKey' => self::LICENSE,
             'httpClient' => $client,
             'humanConfidenceTransactions' => $this->transactions,
-        ]);
+        ];
+        $engine = $acceptsSealedResult
+            ? new CloudRequestEngine($settings)
+            : new class ($settings) extends CloudRequestEngine {
+                public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+                {
+                    return new BasicListEvidenceKeyFilter(['header.user-agent']);
+                }
+            };
         if ($cache !== null) {
             $engine->setCache($cache);
         }
@@ -218,7 +226,7 @@ class HumanConfidenceRedeemTests extends TestCase
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
             'suppressProcessExceptions' => $suppress,
-        ]))->addLogger($logger)->add($engine)->add($derived ?? new DerivedCloudEngine())->build();
+        ]))->addLogger($logger)->add($engine)->add(new DerivedCloudEngine())->build();
     }
 
     /**
@@ -1278,9 +1286,9 @@ PHP
     }
 
     /**
-     * The derived cloud engine accepts the sealed result and its page id,
-     * so the Cloud Request Engine redeems whatever the cloud service lists,
-     * and its own accepted keys, which make its cache key, hold neither.
+     * The Cloud Request Engine accepts the sealed result and its page id, in
+     * any letter case, so it redeems whatever the cloud service lists. Neither
+     * is in its cache key, and the derived cloud engine accepts no Evidence.
      *
      * @see https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
      */
@@ -1299,10 +1307,16 @@ PHP
         $this->assertSame(self::transactionOf($page), $this->calls[0]['transaction']);
         $this->assertArrayNotHasKey('humanconfidencepage', $this->calls[0]);
         $this->assertSame(['High', 'Active'], self::read($flowData));
-        $filter = $pipeline->getElement(Constants::DATA_KEY)->getEvidenceKeyFilter();
-        foreach (['query.humanconfidence', 'query.humanconfidencepage'] as $key) {
-            $this->assertFalse($filter->filterEvidenceKey($key), $key);
+        $engine = $pipeline->getElement(Constants::DATA_KEY);
+        $derived = $pipeline->getElement('derived');
+        foreach (['query.humanconfidence', 'query.humanconfidencepage', 'Query.HumanConfidence'] as $key) {
+            $this->assertTrue($engine->filterEvidenceKey($key), $key);
+            $this->assertFalse($derived->filterEvidenceKey($key), $key);
         }
+        $this->assertSame(
+            [],
+            preg_grep('/^query\\.humanconfidence/i', array_keys($engine->filterEvidence($flowData)))
+        );
     }
 
     /**
@@ -1319,12 +1333,7 @@ PHP
             null,
             static fn (): string => '["header.user-agent"]',
             true,
-            new class () extends DerivedCloudEngine {
-                public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
-                {
-                    return new BasicListEvidenceKeyFilter([]);
-                }
-            }
+            false
         );
         $page = $this->newPage();
         $flowData = $this->process($pipeline, [], $page->pageId());

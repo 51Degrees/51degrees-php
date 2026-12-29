@@ -70,6 +70,7 @@ class Engine extends FlowElement
      * getProperties() uses, with 'available' false.
      *
      * @return null|array<string, mixed>
+     * @throws \Exception the engine reads the metadata, and is closed
      */
     public function getExcludedProperty(string $propertyName): ?array
     {

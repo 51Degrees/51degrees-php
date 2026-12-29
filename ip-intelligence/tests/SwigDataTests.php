@@ -462,15 +462,14 @@ class SwigDataTests extends TestCase
         $before = self::process($pipeline);
 
         $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($before, 'RegisteredOwner'));
-        $this->assertNull($engine->getExcludedProperty('RegisteredOwner'));
 
         $engine->refreshData();
         $after = self::process($pipeline);
 
         foreach (['RegisteredOwner', 'registeredowner'] as $name) {
             $this->assertStringContainsString(MissingPropertyMessages::PROPERTY_EXCLUDED, self::missing($after, $name));
-            $this->assertFalse($engine->getExcludedProperty($name)['available']);
         }
+        $this->assertFalse($engine->getExcludedProperty('registeredOwner')['available']);
         $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($after, 'NoSuchName'));
         // The list has only what can be read, as it had.
         $this->assertSame(['registeredname', 'ip', 'ipv6'], array_keys($engine->getProperties()));

@@ -120,6 +120,85 @@ class SwigDataTests extends TestCase
         }
     }
 
+    /**
+     * The data model asks for each property as a weighted value too,
+     * whatever type the data file stores it as.
+     */
+    public function testGetWeightedGivesAPropertyOfEachTypeAsAList(): void
+    {
+        $text = ['getValuesAsWeightedStringList', ['US', 'GB']];
+        $whole = ['getValuesAsWeightedIntegerList', [1, 2]];
+        $real = ['getValuesAsWeightedDoubleList', [1.5, 2.5]];
+        $flag = ['getValuesAsWeightedBoolList', [true, false]];
+        $types = [
+            'string' => $text, 'javascript' => $text, 'ipaddress' => $text,
+            'wkb' => $text, 'wkbr' => $text, 'string[]' => $text, 'other' => $text,
+            'weightedstring' => $text, 'weightedwkb' => $text,
+            'weightedwkbr' => $text, 'weightedipaddress' => $text,
+            'weightedbyte' => $text,
+            'int' => $whole, 'weightedint' => $whole,
+            'single' => $real, 'double' => $real,
+            'weightedsingle' => $real, 'weighteddouble' => $real,
+            'bool' => $flag, 'weightedbool' => $flag,
+        ];
+        foreach ($types as $type => [$accessor, $values]) {
+            $result = new StubSwigResult(['Example' => new StubSwigValue(true, new StubSwigList([
+                new StubWeightedValue($values[0], 52428),
+                new StubWeightedValue($values[1], 13107),
+            ]))]);
+            $engine = new StubSwigEngine(['example' => ['name' => 'Example', 'type' => $type]]);
+
+            $value = (new SwigData($engine, $result))->getWeighted('EXAMPLE');
+
+            $this->assertSame([
+                ['value' => $values[0], 'rawweighting' => 52428],
+                ['value' => $values[1], 'rawweighting' => 13107],
+            ], $value->value, $type);
+            $this->assertSame([$accessor], $result->weightedAccessors, $type);
+            $this->assertSame([], $result->scalarRequests, $type);
+        }
+    }
+
+    public function testGetWeightedRoundsACoordinate(): void
+    {
+        $data = $this->buildData(
+            ['latitude' => ['name' => 'Latitude', 'type' => 'single']],
+            ['Latitude' => new StubSwigValue(true, new StubSwigList([
+                new StubWeightedValue(18.54274117, 65535),
+            ]))]
+        );
+
+        $this->assertSame(
+            [['value' => 18.543, 'rawweighting' => 65535]],
+            $data->getWeighted('Latitude')->value
+        );
+    }
+
+    public function testGetWeightedSaysWhyThereIsNoValue(): void
+    {
+        $data = $this->buildData(
+            ['registeredname' => ['name' => 'RegisteredName', 'type' => 'string']],
+            ['RegisteredName' => new StubSwigValue(false, null, 'No name for this IP.')]
+        );
+
+        $value = $data->getWeighted('registeredname');
+
+        $this->assertFalse($value->hasValue);
+        $this->assertSame('No name for this IP.', $value->noValueMessage);
+
+        $messages = [];
+        foreach (['get', 'getWeighted'] as $read) {
+            try {
+                $data->$read('other');
+            } catch (\Exception $e) {
+                $messages[] = $e->getMessage();
+            }
+        }
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString("'other'", $messages[1]);
+        $this->assertSame($messages[0], $messages[1]);
+    }
+
     public function testWeightedListWithNoValueCarriesTheNoValueMessage(): void
     {
         $data = $this->buildData(

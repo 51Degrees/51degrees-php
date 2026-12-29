@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 use fiftyone\pipeline\ipintelligence\IpIntelligenceOnPremise;
 use fiftyone\pipeline\ipintelligence\Messages;
 use fiftyone\pipeline\ipintelligence\SwigData;
@@ -525,6 +526,44 @@ class SwigDataTests extends TestCase
         $this->assertSame(0, $engine->getPosition('RegisteredCountry'));
         $this->assertSame(1, $engine->getPosition('registeredname'));
         $this->assertSame(-1, $engine->getPosition('RegisteredOwner'));
+    }
+
+    /**
+     * A property only a later data file has is excluded from the engine's
+     * configuration, which is the names it was created with.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/ip-intelligence-specification/pipeline-elements/ip-intelligence-on-premise.md
+     */
+    public function testAPropertyOnlyALaterDataSetHasIsExcluded(): void
+    {
+        $engine = self::engineOver(self::namedNative());
+        $pipeline = self::pipeline($engine);
+        $before = self::process($pipeline);
+
+        $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($before, 'RegisteredOwner'));
+
+        $engine->refreshData();
+        $after = self::process($pipeline);
+
+        foreach (['RegisteredOwner', 'registeredowner'] as $name) {
+            $this->assertStringContainsString(MissingPropertyMessages::PROPERTY_EXCLUDED, self::missing($after, $name));
+        }
+        $this->assertFalse($engine->getExcludedProperty('registeredOwner')['available']);
+        $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($after, 'NoSuchName'));
+        // The list has only what can be read, as it had.
+        $this->assertSame(['registeredname', 'ip', 'ipv6'], array_keys($engine->getProperties()));
+        $this->assertNull($engine->getExcludedProperty('RegisteredName'));
+        $this->assertFalse(isset($after->ip->registeredowner));
+    }
+
+    private static function missing(FlowData $flowData, string $name): string
+    {
+        try {
+            $flowData->ip->get($name);
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+        self::fail($name . ' has a value.');
     }
 
     private static function namedNative(): StubNamedNativeEngine

@@ -665,7 +665,7 @@ class CurlTransferTests extends TestCase
 
     public function testAnAddressThatTakesOnlyOneConnectionKeepsTheTimeLeft(): void
     {
-        [$address, $listener, $held] = self::silentAddress();
+        [$address, $listener, $held] = self::fullQueue();
         // The last one held is still waiting. Without it, taking one from
         // the queue leaves room there for exactly one more.
         fclose(array_pop($held));
@@ -909,15 +909,27 @@ class CurlTransferTests extends TestCase
     }
 
     /**
-     * A local address that answers no connection, as its listener accepts
-     * none and its queue is full. Windows refuses a connection there after
-     * about 2 seconds, and the tests end their waits on it well before that,
-     * as the time moves without waiting.
+     * An address that never answers. On Windows it is one from the range kept
+     * for documentation, as a full queue refuses a connection there. The
+     * tests move the time without waiting, so they end long before the
+     * network could say anything of it.
+     *
+     * @return array{string, null|resource, array<int, resource>} the address
+     *   and port joined by '|', and the sockets to keep while it is used
+     */
+    private static function silentAddress(): array
+    {
+        return PHP_OS_FAMILY === 'Windows' ? ['192.0.2.1|443', null, []] : self::fullQueue();
+    }
+
+    /**
+     * A local address whose listener accepts no connection and has a full
+     * queue.
      *
      * @return array{string, resource, array<int, resource>} the address and
      *   port joined by '|', and the sockets to keep while it is used
      */
-    private static function silentAddress(): array
+    private static function fullQueue(): array
     {
         $listener = stream_socket_server(
             'tcp://127.0.0.1:0',

@@ -27,8 +27,8 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
     /**
      * The time the element's own client goes by, which a test can stop and
      * then move itself, so that a slow machine changes nothing. This file
-     * declares an hrtime, a curl_multi_select, and a curl_getinfo in the
-     * client's namespace, which PHP calls in place of its own, so a test that
+     * declares an hrtime, and three of curl's functions, in the client's
+     * namespace, which PHP calls in place of its own, so a test that
      * uses it loads this file before any test runs. Until a test stops the
      * time, they do what PHP's own do.
      */
@@ -46,6 +46,9 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
 
         private static int $added = 0;
 
+        /** Whether curl is kept from running, so that no address answers it. */
+        private static bool $silent = false;
+
         /** Whether a wait for curl's socket waits, rather than moving the time. */
         private static bool $waits = false;
 
@@ -62,11 +65,13 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
             self::$stopped = \hrtime(true);
             self::$added = 0;
             self::$waits = false;
+            self::$silent = false;
             self::$moveOnceReady = 0;
         }
 
         public static function start(): void
         {
+            self::$silent = false;
             self::$stopped = null;
             self::$unknownPort = null;
         }
@@ -113,6 +118,17 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
         public static function moveWhileWaiting(): void
         {
             self::$waits = false;
+            self::$silent = false;
+        }
+
+        /**
+         * As moveWhileWaiting, and curl isn't run, so it never connects. It
+         * is for a system with no local address that never answers.
+         */
+        public static function neverAnswer(): void
+        {
+            self::$waits = false;
+            self::$silent = true;
         }
 
         /**
@@ -123,6 +139,7 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
         public static function waitUntilReady(int $thenMove = 0): void
         {
             self::$waits = true;
+            self::$silent = false;
             self::$empty = 0;
             self::$moveOnceReady = $thenMove;
         }
@@ -143,12 +160,26 @@ namespace fiftyone\pipeline\agentsignature\tests\classes {
         /**
          * @param \CurlMultiHandle|resource $multi
          */
+        public static function exec($multi, int &$running): int
+        {
+            if (self::$silent) {
+                $running = 1;
+
+                return CURLM_OK;
+            }
+
+            return \curl_multi_exec($multi, $running);
+        }
+
+        /**
+         * @param \CurlMultiHandle|resource $multi
+         */
         public static function select($multi, float $seconds): int
         {
             if (self::$stopped === null) {
                 return \curl_multi_select($multi, $seconds);
             }
-            $ready = \curl_multi_select($multi, self::$waits ? $seconds : 0);
+            $ready = self::$silent ? 0 : \curl_multi_select($multi, self::$waits ? $seconds : 0);
             if (!self::$waits) {
                 self::$added += $ready > 0 ? 0 : (int) round($seconds * 1000000000);
             } elseif ($ready > 0 || ++self::$empty >= self::EMPTY_WAITS) {
@@ -178,6 +209,14 @@ namespace fiftyone\pipeline\agentsignature\Http {
     function curl_multi_select($multi, float $seconds = 1.0): int
     {
         return ClientTime::select($multi, $seconds);
+    }
+
+    /**
+     * @param \CurlMultiHandle|resource $multi
+     */
+    function curl_multi_exec($multi, int &$running): int
+    {
+        return ClientTime::exec($multi, $running);
     }
 
     /**

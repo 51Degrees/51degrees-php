@@ -137,11 +137,12 @@ class ChildLookupTests extends TestCase
 
     public function testAProcessThatPrintsSlowlyIsReadOnlyForTheTimeGiven(): void
     {
-        // A byte every 10 ms for 3 s, then the list.
+        // A byte about every 10 ms for 3 s, then the list. It goes by the
+        // clock, as some systems sleep for longer than they are asked to.
         $lookup = new ChildLookup([
             PHP_BINARY,
             '-r',
-            'for ($i = 0; $i < 300; $i++) { echo " "; usleep(10000); } echo json_encode(["127.0.0.1"]);',
+            '$end = hrtime(true) + 3e9; while (hrtime(true) < $end) { echo " "; usleep(10000); } echo json_encode(["127.0.0.1"]);',
             '--',
             'localhost',
         ]);

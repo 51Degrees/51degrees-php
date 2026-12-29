@@ -25,8 +25,9 @@
 // whose first address never answers, and prints, as JSON, the status, the
 // error, and the addresses it started. It takes the file of the server's
 // certificate, the server's port, and the address that never answers with
-// its port, joined by '|'. The test turns the stream functions off, as the
-// client needs none to move on to the next address.
+// its port, joined by '|', and 'not run' where curl isn't to be run for that
+// address. The test turns the stream functions off, as the client needs none
+// to move on to the next address.
 
 declare(strict_types=1);
 
@@ -45,6 +46,9 @@ use fiftyone\pipeline\agentsignature\tests\classes\ClientTime;
 
 // The time moves without waiting until the second address starts.
 ClientTime::stop();
+if (($argv[4] ?? '') === 'not run') {
+    ClientTime::neverAnswer();
+}
 $started = [];
 $local = ['8.8.8.8' => $argv[3], '1.1.1.1' => '127.0.0.1'];
 $client = new CurlHttpClient(

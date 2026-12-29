@@ -22,8 +22,9 @@
  * ********************************************************************* */
 
 // An HTTPS server on 127.0.0.1 for CurlTransferTests. It takes the file of
-// its certificate and key, writes the port it listens on, and answers one
-// connection at a time by path until it has waited 30 seconds for one:
+// its certificate and key and a file that the tests keep locked, writes the
+// port it listens on, and ends once that file isn't locked, as the tests have
+// ended then. It answers one connection at a time by path:
 //   /ok           200 with a small JSON body
 //   /big          200 with a 300,000 byte body and no Content-Length
 //   /big-length   200 that gives a Content-Length of 300,000 first
@@ -57,15 +58,15 @@ fflush(STDOUT);
 
 $closed = 0;
 while (true) {
-    $waited = microtime(true);
-    $connection = stream_socket_accept($server, 30);
+    $connection = stream_socket_accept($server, 5);
     if ($connection === false) {
-        // A plain HTTP request or a failed handshake gives no connection,
-        // and the server goes on to the next. Thirty seconds with no
-        // request ends it.
-        if (microtime(true) - $waited >= 29) {
+        // Five seconds with no request, a plain HTTP request, or a failed
+        // handshake gives no connection.
+        $lock = fopen($argv[2], 'r');
+        if ($lock === false || flock($lock, LOCK_SH | LOCK_NB)) {
             break;
         }
+        fclose($lock);
         continue;
     }
     $request = '';

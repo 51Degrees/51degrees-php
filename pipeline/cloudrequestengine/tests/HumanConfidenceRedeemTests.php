@@ -1358,7 +1358,10 @@ PHP
             [],
             null,
             static fn (): string => '["header.user-agent"]',
-            acceptsSealedResult: false
+            true,
+            null,
+            null,
+            false
         );
         $page = $this->newPage();
         $flowData = $this->process($pipeline, [], $page->pageId());

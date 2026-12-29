@@ -85,7 +85,7 @@ class ClientSideResponseTests extends TestCase
                 $method
             );
             $this->assertSame(
-                'Host, User-Agent',
+                'Host, Protocol, User-Agent',
                 $response->headers['Vary'],
                 $method
             );
@@ -102,8 +102,7 @@ class ClientSideResponseTests extends TestCase
      * cache header detail of the web integration specification says, and
      * not only the ones this request carried. A browser that kept the
      * response to a request without one of them then asks again when it
-     * sends one. Host comes from the JavaScript Builder Element, whose filter
-     * is not a list.
+     * sends one. Host and Protocol come from the JavaScript Builder Element.
      */
     public function testVaryNamesEveryListedHeader(): void
     {
@@ -117,7 +116,7 @@ class ClientSideResponseTests extends TestCase
 
         foreach (['GET', 'POST'] as $method) {
             $this->assertSame(
-                'Accept-Language, Host, Sec-Ch-Ua-Platform, User-Agent',
+                'Accept-Language, Host, Protocol, Sec-Ch-Ua-Platform, User-Agent',
                 $app->respond($method)->headers['Vary'],
                 $method
             );
@@ -142,7 +141,7 @@ class ClientSideResponseTests extends TestCase
         ])]);
 
         $this->assertSame(
-            'Accept-Language, Host, User-Agent',
+            'Accept-Language, Host, Protocol, User-Agent',
             $app->respond('GET')->headers['Vary']
         );
     }

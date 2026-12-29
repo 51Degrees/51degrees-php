@@ -33,7 +33,7 @@ use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
  * the sealed Human Confidence result with its page id, which the engine reads
  * itself.
  * The answers have names that change with each script, so the service's
- * list cannot hold every one. Accepting them puts them in the cache key, so two
+ * list cannot hold every one. They are part of the cache key, so two
  * requests that differ only in an answer never share a cached response.
  * The list holds the listed keys alone.
  */

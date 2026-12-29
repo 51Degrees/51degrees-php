@@ -103,6 +103,14 @@ class CloudRequestEngine extends Engine
      * @var null|array<string>
      */
     private ?array $howItArrivedListed = null;
+
+    /**
+     * The names of $evidenceKeys, without their prefixes and in lower case,
+     * as the keys of an array, worked out when a cache first needs them.
+     *
+     * @var null|array<string, int>
+     */
+    private ?array $listedNames = null;
     // The failure of a fetch made for the filter, which processInternal
     // reports rather than fetching again.
     private ?\Throwable $evidenceKeysFailure = null;
@@ -307,9 +315,8 @@ class CloudRequestEngine extends Engine
      * The Evidence the engine accepts, being the evidence keys the cloud
      * service lists, the page scripts' answers, and the sealed Human
      * Confidence result with its page id, as
-     * {@see CloudRequestEvidenceKeyFilter} says. Accepting the answers puts
-     * them in the cache key. The keys are asked for when the engine is
-     * built. Where that failed, they are asked for again the first time
+     * {@see CloudRequestEvidenceKeyFilter} says. The keys are asked for when
+     * the engine is built. Where that failed, they are asked for again the first time
      * they are needed, which is when the first Evidence is set, so that the
      * Evidence the cloud service uses is kept. A failed request leaves the
      * list empty, and processInternal reports the failure.
@@ -328,10 +335,9 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * The Evidence that makes the cache key, being what the engine accepts
-     * without the sealed Human Confidence result and its page id. A request
-     * with a sealed result never reaches the cache, and the cloud service is
-     * never sent the page id or a blank result.
+     * The Evidence the engine accepts, without the sealed Human Confidence
+     * result and its page id. A request with a sealed result never reaches the
+     * cache, and the cloud service is never sent the page id or a blank result.
      *
      * @return array<string, mixed>
      */
@@ -1018,20 +1024,53 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * The Evidence a result is cached by, being what the cloud service lists
-     * of the Evidence the engine sends. A listed value that is never sent,
-     * such as the request path, takes no part. Nor do the sealed Human
+     * The Evidence a result is cached by, being each value the engine sends
+     * whose name the cloud service lists or starts with 51D_, and each value
+     * whose key the engine's filter accepts. A listed value that is never
+     * sent, such as the request path, takes no part. Nor do the sealed Human
      * Confidence and its page.
      *
      * @return array<string, mixed>
      */
     protected function cacheEvidence(FlowData $flowData): array
     {
+        // Asks for the evidence keys where the engine doesn't have them yet.
+        $filter = $this->getEvidenceKeyFilter();
+
         return array_filter(
-            $this->getEvidenceKeyFilter()->filterEvidence($this->sendableEvidence($flowData)),
-            static fn ($key): bool => !CloudRequestEvidenceKeyFilter::isRedeemKey((string) $key),
+            $this->sendableEvidence($flowData),
+            fn ($key): bool => !CloudRequestEvidenceKeyFilter::isRedeemKey((string) $key) &&
+                ($this->isCachedBy(self::nameOf((string) $key)) ||
+                    $filter->filterEvidenceKey((string) $key)),
             ARRAY_FILTER_USE_KEY
         );
+    }
+
+    /**
+     * Whether a value sent under a name, in lower case, is one a result is
+     * cached by.
+     */
+    private function isCachedBy(string $name): bool
+    {
+        if (in_array($name, Constants::RESERVED_EVIDENCE_SUFFIXES, true) ||
+            $name === strtolower(SealedHumanConfidence::PAGE_FIELD)) {
+            return false;
+        }
+        if ($this->listedNames === null) {
+            $this->listedNames = array_flip(array_map([self::class, 'nameOf'], $this->evidenceKeys));
+        }
+
+        return isset($this->listedNames[$name]) || strncmp($name, '51d_', 4) === 0;
+    }
+
+    /**
+     * The name of an Evidence key, without its prefix and in lower case.
+     */
+    private static function nameOf(string $key): string
+    {
+        $parts = explode(Constants::EVIDENCE_SEPERATOR, strtolower($key), 2);
+
+        return $parts[1] ?? $parts[0];
     }
 
     /**
@@ -1458,6 +1497,7 @@ class CloudRequestEngine extends Engine
 
         $this->evidenceKeys = array_values($results['evidenceKeys']);
         $this->howItArrivedListed = null;
+        $this->listedNames = null;
         $this->evidenceKeysLoaded = true;
         $this->flowElementProperties = $results['accessibleProperties'];
         $this->propertiesLoaded = true;
@@ -1539,6 +1579,7 @@ class CloudRequestEngine extends Engine
     {
         $this->evidenceKeys = $this->getEvidenceKeys();
         $this->howItArrivedListed = null;
+        $this->listedNames = null;
         $this->evidenceKeysLoaded = true;
     }
 

@@ -500,6 +500,20 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
+    public function testAPortThatCurlDoesNotKnowYetIsNoAnswer(): void
+    {
+        // What the versions of curl and the systems give for it.
+        foreach ([0, -1, 4294967295] as $unknown) {
+            $silent = self::silentAddress();
+            $transfer = self::clientFor(['8.8.8.8' => $silent], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
+            ClientTime::giveForAnUnknownPort($unknown);
+
+            $this->assertSame(200, self::finish($transfer)->status, "for {$unknown}");
+            $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started, "for {$unknown}");
+        }
+    }
+
     public function testEachAddressThatNeverAnswersHasAnEqualShare(): void
     {
         $silent = self::silentAddress();

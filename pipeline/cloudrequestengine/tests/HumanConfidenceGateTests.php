@@ -517,8 +517,9 @@ class HumanConfidenceGateTests extends TestCase
         }
 
         try {
-            $this->address = "127.0.0.1:{$port}";
-            $this->waitFor($port);
+            // The example serves localhost, which can be ::1 or 127.0.0.1.
+            $this->address = "localhost:{$port}";
+            self::waitFor($port, 'localhost');
             $this->assertSame(200, $this->visit('/products/1')['status']);
         } finally {
             // php starts PHP's built-in server as its child.
@@ -595,14 +596,14 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
-     * Waits for a server to listen on the port.
+     * Waits for a server to listen on the port of the host.
      */
-    private static function waitFor(int $port): void
+    private static function waitFor(int $port, string $host = '127.0.0.1'): void
     {
         $deadline = microtime(true) + self::START_SECONDS;
         while (microtime(true) < $deadline) {
-            $connection = PhpMessage::take(static function () use ($port) {
-                return fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+            $connection = PhpMessage::take(static function () use ($host, $port) {
+                return fsockopen($host, $port, $errno, $errstr, 0.2);
             });
             if ($connection !== false) {
                 fclose($connection);
@@ -611,7 +612,7 @@ class HumanConfidenceGateTests extends TestCase
             }
             usleep(100000);
         }
-        self::fail("Nothing listens on port {$port}.");
+        self::fail("Nothing listens on port {$port} of {$host}.");
     }
 
     /**

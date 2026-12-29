@@ -30,7 +30,7 @@ namespace fiftyone\pipeline\agentsignature\Http;
  * A request whose host name is being looked up in a process of its own.
  * Each wait reads the lookup for no longer than the time given, so a slow
  * lookup holds no request past it. Once the addresses arrive, the request
- * goes on as the client starts it, and where the fetch's time limit ends
+ * goes on as the client starts it, and where the fetch's time limit is used
  * first, the lookup is stopped and the fetch fails.
  */
 final class LookupTransfer implements HttpTransfer
@@ -42,8 +42,7 @@ final class LookupTransfer implements HttpTransfer
 
     private ?HttpTransfer $transfer = null;
 
-    /** The time the fetch must end by, from hrtime in nanoseconds. */
-    private int $deadline;
+    private WaitLimit $limit;
 
     /**
      * @param \Closure(null|array<string>, int): HttpTransfer $next starts
@@ -52,7 +51,7 @@ final class LookupTransfer implements HttpTransfer
      */
     public function __construct(ChildLookup $lookup, \Closure $next, int $timeoutMs)
     {
-        $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+        $this->limit = new WaitLimit($timeoutMs);
         $this->lookup = $lookup;
         $this->next = $next;
     }
@@ -61,12 +60,14 @@ final class LookupTransfer implements HttpTransfer
     {
         $end = hrtime(true) + max(0, $milliseconds) * 1000000;
         if ($this->transfer === null && $this->lookup !== null) {
+            $this->limit->begin();
             // Rounded up to the next whole millisecond, so the lookup is read
-            // until the time limit has passed and never ends just short of it.
-            $left = intdiv(max(0, min($end, $this->deadline) - hrtime(true)) + 999999, 1000000);
+            // until the time limit is used and never ends just short of it.
+            $left = intdiv(max(0, min($end - hrtime(true), $this->limit->leftNs())) + 999999, 1000000);
             $addresses = $this->lookup->poll($left);
+            $this->limit->end();
             if ($addresses === null) {
-                if (hrtime(true) < $this->deadline) {
+                if ($this->limit->leftNs() > 0) {
                     return null;
                 }
                 $this->lookup->stop();
@@ -74,7 +75,7 @@ final class LookupTransfer implements HttpTransfer
                 $this->transfer = ($this->next)(null, 0);
             } else {
                 $this->lookup = null;
-                $remaining = intdiv($this->deadline - hrtime(true), 1000000);
+                $remaining = intdiv($this->limit->leftNs(), 1000000);
                 $this->transfer = ($this->next)($remaining > 0 ? $addresses : null, max(0, $remaining));
             }
         }

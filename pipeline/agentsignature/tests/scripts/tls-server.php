@@ -27,8 +27,11 @@
 //   /ok           200 with a small JSON body
 //   /big          200 with a 300,000 byte body and no Content-Length
 //   /big-length   200 that gives a Content-Length of 300,000 first
+//   /largest      200 with a 262,144 byte body
 //   /redirect     302 to /ok
 //   /slow         200 after a second and a half
+//   /closes       no answer, as the connection is closed
+//   /closed       200 with the number of /closes requests so far
 
 declare(strict_types=1);
 
@@ -52,6 +55,7 @@ $name = (string) stream_socket_get_name($server, false);
 fwrite(STDOUT, substr($name, (int) strrpos($name, ':') + 1) . "\n");
 fflush(STDOUT);
 
+$closed = 0;
 while (true) {
     $waited = microtime(true);
     $connection = stream_socket_accept($server, 30);
@@ -89,12 +93,23 @@ while (true) {
             fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 300000\r\nConnection: close\r\n\r\n");
             fwrite($connection, str_repeat('x', 300000));
             break;
+        case '/largest':
+            fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 262144\r\nConnection: close\r\n\r\n");
+            fwrite($connection, str_repeat('x', 262144));
+            break;
         case '/redirect':
             fwrite($connection, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             break;
         case '/slow':
             usleep(1500000);
             fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            break;
+        case '/closes':
+            ++$closed;
+            break;
+        case '/closed':
+            fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Length: " . strlen((string) $closed) .
+                "\r\nConnection: close\r\n\r\n" . $closed);
             break;
         default:
             fwrite($connection, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");

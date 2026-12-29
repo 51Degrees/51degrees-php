@@ -32,6 +32,7 @@
       <file>tests/SignaturePassedOnTests.php</file>
       <file>tests/HeadersReadOnceTests.php</file>
       <file>tests/DirectoryTests.php</file>
+      <file>tests/RegistryHourTests.php</file>
       <file>tests/SharedCacheTests.php</file>
       <file>tests/LogTextTests.php</file>
       <file>tests/CurlTransferTests.php</file>

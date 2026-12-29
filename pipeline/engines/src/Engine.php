@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\Pipeline;
 
 /**
  * An engine is an extension of the Pipeline Core flowElement class
@@ -101,7 +102,7 @@ class Engine extends FlowElement
      */
     public function inCache(FlowData $flowData): bool
     {
-        $keys = self::cacheKey($this->cacheEvidence($flowData));
+        $keys = $this->resultKey($flowData);
 
         $cached = $this->cache->get($keys);
 
@@ -130,7 +131,7 @@ class Engine extends FlowElement
         $this->processInternal($flowData);
 
         if ($this->cache) {
-            $keys = self::cacheKey($this->cacheEvidence($flowData));
+            $keys = $this->resultKey($flowData);
 
             $data = $flowData->get($this->dataKey);
 
@@ -278,6 +279,88 @@ class Engine extends FlowElement
     protected function cacheEvidence(FlowData $flowData): array
     {
         return $this->filterEvidence($flowData);
+    }
+
+    /**
+     * The key of this FlowData's result. Where another FlowElement in the
+     * Pipeline has the Engine's Data Key, the key has the Evidence of every
+     * FlowElement up to that one, not only the Engine's, and names them. The
+     * same Engine in a Pipeline of other FlowElements then has other keys.
+     *
+     * "The cache key MUST include the Evidence keys of all the Flow Elements
+     * whose output is in the cache."
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md
+     *
+     * @return array<string, int|string>
+     */
+    private function resultKey(FlowData $flowData): array
+    {
+        $evidence = $this->cacheEvidence($flowData);
+        $elements = $this->elementsInResult($flowData->pipeline);
+        if ($elements === []) {
+            return self::cacheKey($evidence);
+        }
+
+        foreach ($flowData->evidence->getAll() as $name => $value) {
+            if (self::isAcceptedByAny($elements, (string) $name)) {
+                $evidence[$name] = $value;
+            }
+        }
+        $key = self::cacheKey($evidence);
+        // Text, like the Evidence values, under a name no Evidence has.
+        $key[''] = implode(',', array_map(
+            static fn (FlowElement $element): string => get_class($element) . ':' . strtolower($element->dataKey),
+            $elements
+        ));
+
+        return $key;
+    }
+
+    /**
+     * The other FlowElements with a part in this Engine's result, being all
+     * those up to the last one with its Data Key. A FlowElement doesn't say
+     * which others it works from, so the ones before it are all taken in.
+     *
+     * @return array<FlowElement> empty where no other FlowElement has the key
+     */
+    private function elementsInResult(Pipeline $pipeline): array
+    {
+        $others = [];
+        $count = 0;
+        foreach ($pipeline->flowElements as $element) {
+            if ($element === $this) {
+                continue;
+            }
+            $others[] = $element;
+            if (strcasecmp($element->dataKey, $this->dataKey) === 0) {
+                $count = count($others);
+            }
+        }
+
+        return array_slice($others, 0, $count);
+    }
+
+    /**
+     * Whether any of the FlowElements accepts the Evidence key. One that
+     * can't say, such as a Cloud Request Engine that hasn't reached the cloud
+     * service, may use any key.
+     *
+     * @param array<FlowElement> $elements
+     */
+    private static function isAcceptedByAny(array $elements, string $name): bool
+    {
+        foreach ($elements as $element) {
+            try {
+                if ($element->filterEvidenceKey($name)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

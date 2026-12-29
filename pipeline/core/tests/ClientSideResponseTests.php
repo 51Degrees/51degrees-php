@@ -131,7 +131,7 @@ class ClientSideResponseTests extends TestCase
      * An element whose filter is a function gives the headers it reads with
      * setVaryKeys. Vary names them for a request that carries none of them.
      */
-    public function testVaryNamesTheKeysGivenToAFilterFunction(): void
+    public function testVaryNamesTheKeysGivenToAFilterThatIsAFunction(): void
     {
         $app = new ClientSideApp([new class () extends FlowElement {
             public string $dataKey = 'own';
@@ -149,7 +149,8 @@ class ClientSideResponseTests extends TestCase
         foreach ([[], ['HTTP_X_OWN' => 'a']] as $headers) {
             $this->assertSame(
                 'Host, Protocol, User-Agent, X-Own',
-                $app->respond('GET', $headers)->headers['Vary']
+                $app->respond('GET', $headers)->headers['Vary'],
+                $headers === [] ? 'without the header' : 'with the header'
             );
         }
     }

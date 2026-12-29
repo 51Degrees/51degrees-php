@@ -489,6 +489,23 @@ class DirectoryTests extends TestCase
         $this->assertSame(2, $element->fetchCount());
     }
 
+    /**
+     * A fetch from an address that is refused ends when it starts. A request
+     * starts one fetch, with failures remembered or not.
+     */
+    public function testARequestStartsOneFetchWhereItsAddressIsRefused(): void
+    {
+        foreach ([0 => '2', 60000 => '1'] as $negative => $fetches) {
+            foreach (['https://127.0.0.1' => '', 'https://127.0.0.1/card' => ';type=cimd'] as $agent => $type) {
+                $element = $this->element(new FakeHttpClient(), ['NegativeCacheLifetime' => $negative]);
+                $answer = $this->answers($element, $agent, $type);
+
+                $this->assertSame('Unverified 1', $answer(), $negative . ' ' . $agent);
+                $this->assertSame('Unverified ' . $fetches, $answer(), $negative . ' ' . $agent);
+            }
+        }
+    }
+
     public function testKeysHeldAnswerWhileARefreshFailsForOneMoreLifetime(): void
     {
         $client = Harness::answering();

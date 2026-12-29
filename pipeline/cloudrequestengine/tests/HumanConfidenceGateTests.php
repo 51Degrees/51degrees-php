@@ -368,8 +368,8 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
-     * The JA4 gate sends only the listed headers, less protocol and the
-     * signature headers, with ja4 and h2 from the headers it names, then
+     * The JA4 gate sends only the listed headers, less the ones it names,
+     * and the Referer up to its query string, with ja4 and h2 from the headers it names, then
      * license and values, and client-ip last.
      */
     public function testJa4SendsOnlyTheListedHeadersAndClientIpLast(): void
@@ -380,9 +380,13 @@ class HumanConfidenceGateTests extends TestCase
             'User-Agent: Mozilla/5.0 test',
             'Sec-CH-UA: "Chromium";v="120"',
             'Protocol: HTTP/2',
+            'Request-Method: PUT',
             'Signature: sig1=:abc:',
             'Signature-Input: sig1=()',
             'Authorization: Bearer secret',
+            'Proxy-Authorization: Basic secret',
+            'Cookie: a=b',
+            'Referer: https://example.com/a?b=c?d',
             'ja4: sent-by-the-visitor',
             'h2: sent-by-the-visitor',
             'Client-IP: 203.0.113.7',
@@ -401,8 +405,9 @@ class HumanConfidenceGateTests extends TestCase
         }
         $names = array_column($fields, 0);
         $values = array_combine($names, array_column($fields, 1));
-        $this->assertEqualsCanonicalizing(['user-agent', 'sec-ch-ua'], array_slice($names, 0, -5));
+        $this->assertEqualsCanonicalizing(['user-agent', 'sec-ch-ua', 'referer'], array_slice($names, 0, -5));
         $this->assertSame(['ja4', 'h2', 'license', 'values', 'client-ip'], array_slice($names, -5));
+        $this->assertSame('https://example.com/a', $values['referer']);
         $this->assertSame(self::JA4_VALUE, $values['ja4']);
         $this->assertSame(self::H2_VALUE, $values['h2']);
         $this->assertSame(self::LICENSE, $values['license']);

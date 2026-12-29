@@ -61,7 +61,7 @@ class EvidenceKeyFilter
     /**
      * Set the headers that the Vary header names for this filter whether or
      * not a request has them. A filter that is a function has no list to read
-     * them from.
+     * them from, and a filter made from a list calls this itself.
      *
      * @param array<string> $keys Evidence keys, such as header.host
      */

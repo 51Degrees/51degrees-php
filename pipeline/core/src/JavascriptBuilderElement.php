@@ -360,15 +360,22 @@ class JavascriptBuilderElement extends FlowElement
      * callback URL and the two query values that choose the script's object
      * name and whether it writes cookies, and no other query key.
      *
-     * The filter is a list, so the Vary header of a client side response names
-     * both headers whether or not the request has them.
+     * The filter gives both headers for the Vary header of a client side
+     * response, which names them whether or not the request has them.
      *
      * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
      * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/features/advertize-accepted-evidence.md#vary-header
      */
     public function getEvidenceKeyFilter(): EvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter(self::ACCEPTED_EVIDENCE);
+        $filter = new EvidenceKeyFilter();
+
+        $filter->filterEvidenceKey = static function (string $key): bool {
+            return in_array($key, self::ACCEPTED_EVIDENCE, true);
+        };
+        $filter->setVaryKeys(['header.host', 'header.protocol']);
+
+        return $filter;
     }
 
     /**

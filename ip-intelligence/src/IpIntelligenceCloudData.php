@@ -25,60 +25,12 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\ipintelligence;
 
-use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\engines\AspectDataDictionary;
 
 /**
- * The Element Data of the IP Intelligence cloud engine, which gives any of
- * its properties as weighted values.
- *
- * @see https://github.com/51Degrees/specifications/blob/main/ip-intelligence-specification/data-model.md#user-facing-structure
+ * The Element Data of the IP Intelligence cloud engine.
  */
 class IpIntelligenceCloudData extends AspectDataDictionary
 {
-    // The weighting of the only value of a property, which has all of it.
-    private const FULL_RAW_WEIGHTING = 65535;
-
-    /**
-     * Get a property as a list of weighted values, whether or not get()
-     * gives it as one. The list is in the form get() gives a weighted
-     * property in. A property with one value has a list of one with the full
-     * weighting, as the cloud gives none.
-     *
-     * @param string $key The property's name, in any letter case
-     * @return AspectPropertyValue The weighted values, or why there are none
-     * @throws \Exception when the property is missing, as get() does
-     */
-    public function getWeighted(string $key)
-    {
-        $value = $this->get($key);
-        if (!$value instanceof AspectPropertyValue) {
-            $value = new AspectPropertyValue(null, $value);
-        }
-        if (!$value->hasValue || self::isWeighted($value->value)) {
-            return $value;
-        }
-
-        return new AspectPropertyValue(null, [[
-            Constants::WEIGHTED_VALUE_KEY => $value->value,
-            Constants::WEIGHTED_RAW_WEIGHTING_KEY => self::FULL_RAW_WEIGHTING
-        ]]);
-    }
-
-    /**
-     * @param mixed $value
-     */
-    private static function isWeighted($value): bool
-    {
-        if (!is_array($value)) {
-            return false;
-        }
-        foreach ($value as $item) {
-            if (!is_array($item) || !isset($item[Constants::WEIGHTED_RAW_WEIGHTING_KEY])) {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    use WeightedCloudValues;
 }

@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\ipintelligence\tests;
 
+use fiftyone\pipeline\cloudrequestengine\CloudRequestFailedData;
 use fiftyone\pipeline\cloudrequestengine\Constants as CloudConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\EnvironmentVariable;
 use fiftyone\pipeline\ipintelligence\IpIntelligenceCloud;
@@ -144,6 +145,7 @@ class IpIntelligenceCloudTests extends TestCase
             }
         };
         $messages = [];
+        $failed = [];
         foreach ([new MockHttpClient(), $failing] as $client) {
             $flowData = (new IpIntelligencePipelineBuilder([
                 'resourceKey' => 'mock_resource_key',
@@ -151,6 +153,7 @@ class IpIntelligenceCloudTests extends TestCase
                 'suppressProcessExceptions' => true
             ]))->build()->createFlowData();
             $ip = $flowData->process()->ip;
+            $failed[] = $ip instanceof CloudRequestFailedData;
             foreach (['get', 'getWeighted'] as $read) {
                 try {
                     $ip->{$read}('notaproperty');
@@ -163,6 +166,7 @@ class IpIntelligenceCloudTests extends TestCase
 
         $this->assertSame($messages['get'], $messages['getWeighted']);
         $this->assertCount(2, array_unique($messages['get']));
+        $this->assertSame([false, true], $failed);
     }
 
     public function testScalarPropertyValues(): void

@@ -64,7 +64,7 @@ function getStarSign($month, $day)
     if (($month == 5 && $day >= 21) || ($month == 6 && $day <= 20)) {
         return 'gemini';
     }
-    if (($month == 6 && $day >= 22) || ($month == 7 && $day <= 22)) {
+    if (($month == 6 && $day >= 21) || ($month == 7 && $day <= 22)) {
         return 'cancer';
     }
     if (($month == 7 && $day >= 23) || ($month == 8 && $day <= 23)) {
@@ -115,16 +115,14 @@ class AstrologyFlowElement extends FlowElement
         $result = [];
 
         // Get the date of birth from the query string (submitted through
-        // a form on the client side)
+        // a form on the client side). There is no star sign when it isn't a
+        // date written as YYYY-MM-DD.
         $dateOfBirth = $flowData->evidence->get('query.dateOfBirth');
 
-        if ($dateOfBirth) {
-            $dateOfBirth = explode('-', $dateOfBirth);
-
-            $month = $dateOfBirth[1];
-            $day = $dateOfBirth[2];
-
-            $result['starSign'] = getStarSign($month, $day);
+        if (is_string($dateOfBirth) &&
+            preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $dateOfBirth, $parts) === 1 &&
+            checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            $result['starSign'] = getStarSign((int) $parts[2], (int) $parts[3]);
         }
 
         // Serve some JavaScript to the user that will be used to save
@@ -134,11 +132,12 @@ class AstrologyFlowElement extends FlowElement
             loadHemisphere();
         });';
 
-        // Get the latitude from the above cookie
+        // Get the latitude from the above cookie. There is no hemisphere when
+        // it isn't a number.
         $latitude = $flowData->evidence->get('cookie.latitude');
 
         // Calculate the hemisphere
-        if ($latitude) {
+        if (is_numeric($latitude)) {
             $result['hemisphere'] = $latitude > 0 ? 'Northern' : 'Southern';
         }
 

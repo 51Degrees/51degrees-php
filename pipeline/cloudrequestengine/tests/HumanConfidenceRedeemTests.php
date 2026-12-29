@@ -1333,6 +1333,19 @@ PHP
     }
 
     /**
+     * With a License Key and no kept transaction, the message is about the
+     * transaction though the cloud service doesn't list the sealed result.
+     */
+    public function testASealedResultTheCloudServiceDoesNotListNeedsAKeptTransaction(): void
+    {
+        $pipeline = $this->pipeline(self::answer([]), [], null, static fn (): string => '["header.user-agent"]');
+        $flowData = $this->process($pipeline, [], 'no-such-page');
+        $this->assertCount(1, $this->calls);
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[0]);
+        $this->assertSame(['Medium', self::NO_TRANSACTION], self::read($flowData));
+    }
+
+    /**
      * Where no element in the Pipeline accepts query.humanconfidence, the
      * call carries neither the sealed result nor a transaction, the page's
      * transaction stays kept, and the sealed result reads Medium as not
@@ -1441,7 +1454,7 @@ PHP
             };
             $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']), [], $cache);
             $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
-            $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
+            $this->process($pipeline, ['query.humanconfidence' => $blank], 'another-page');
             $this->assertCount(1, $this->calls, $case);
             $this->assertNotSame([], $cache->entries, $case);
         }

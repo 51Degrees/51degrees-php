@@ -495,9 +495,10 @@ class CloudRequestEngine extends Engine
      * request's page id, which goes in as transaction. Where no transaction
      * is kept for the page, as when the request has no page id, an unknown
      * one, or one whose transaction was taken or has expired, the sealed
-     * result is left out and reads Medium. Where no element in the Pipeline
-     * accepts query.humanconfidence, the sealed result is not in the fields,
-     * so the transaction stays kept and nothing redeems the sealed result.
+     * result is left out and reads Medium. In a subclass whose filter does not
+     * accept query.humanconfidence, and where no other element does, the sealed
+     * result is not in the fields, so the transaction stays kept and nothing
+     * redeems the sealed result.
      * A call that holds the sealed result names derived.HumanConfidence and
      * derived.HumanConfidenceSource.
      *

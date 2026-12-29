@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\core\tests;
 
 use fiftyone\pipeline\core\AggregateException;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\PipelineBuilder;
 use PHPUnit\Framework\TestCase;
 
@@ -85,5 +86,64 @@ class FlowDataErrorsTests extends TestCase
         $flowData->setError('two', $two);
 
         $this->assertSame(['one' => $one, 'two' => $two], $flowData->errors);
+    }
+
+    /**
+     * @param array<string, array<\Throwable>> $errors what each element
+     *   sets and, last, throws, by its Data Key
+     */
+    private static function thrownBy(array $errors): \Throwable
+    {
+        $builder = new PipelineBuilder(['addJavaScriptBuilder' => false, 'useSetHeaderProperties' => false]);
+        foreach ($errors as $key => $each) {
+            $element = new class($each) extends FlowElement {
+                /** @var array<\Throwable> */
+                private array $each;
+
+                public function __construct(array $each)
+                {
+                    $this->each = $each;
+                    parent::__construct();
+                }
+
+                public function processInternal(FlowData $flowData): void
+                {
+                    $last = array_pop($this->each);
+                    foreach ($this->each as $error) {
+                        $flowData->setError($this->dataKey, $error);
+                    }
+
+                    throw $last;
+                }
+            };
+            $element->dataKey = $key;
+            $builder->add($element);
+        }
+
+        try {
+            $builder->build()->createFlowData()->process();
+        } catch (\Throwable $thrown) {
+            return $thrown;
+        }
+        self::fail('Nothing was thrown.');
+    }
+
+    public function testProcessThrowsOneErrorAsItIs(): void
+    {
+        $error = new \DomainException('only');
+
+        $this->assertSame($error, self::thrownBy(['one' => [$error]]));
+    }
+
+    public function testProcessThrowsEveryErrorInOneException(): void
+    {
+        $errors = [new \DomainException('first'), new \RuntimeException('second'), new \LogicException('third')];
+
+        $thrown = self::thrownBy(['one' => [$errors[0], $errors[1]], 'two' => [$errors[2]]]);
+
+        $this->assertInstanceOf(AggregateException::class, $thrown);
+        $this->assertSame($errors, $thrown->errors);
+        $this->assertSame("first\nsecond\nthird", $thrown->getMessage());
+        $this->assertSame($errors[0], $thrown->getPrevious());
     }
 }

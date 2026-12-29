@@ -120,16 +120,18 @@ class ChildLookupTests extends TestCase
 
     public function testAProcessThatPrintsWithoutEndIsStoppedAtItsOutputLimit(): void
     {
-        $lookup = new ChildLookup([PHP_BINARY, '-r', 'while (true) { echo str_repeat("1", 8192); }', '--', 'localhost']);
-        $started = hrtime(true);
+        // The process never ends, so only the output limit ends the lookup.
+        // It rests after each write, so a lookup with no limit would hold
+        // little by the time finish() gives up.
+        $lookup = new ChildLookup([
+            PHP_BINARY,
+            '-r',
+            'while (true) { echo str_repeat("1", 8192); usleep(1000); }',
+            '--',
+            'localhost',
+        ]);
 
-        $addresses = $lookup->poll(500);
-
-        $this->assertLessThan(2.0, (hrtime(true) - $started) / 1e9, 'The read went on past the time it was given.');
-        if ($addresses === null) {
-            $lookup->stop();
-        }
-        $this->assertSame([], $addresses ?? []);
+        $this->assertSame([], self::finish($lookup));
         $this->assertTrue($lookup->failed());
     }
 

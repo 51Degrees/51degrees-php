@@ -31,7 +31,8 @@ use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 
 /**
  * An HttpClient that answers from responses set by address, and can hold
- * every request unanswered until it is released.
+ * every request unanswered until it is released. Where ElapsedTime is
+ * stopped, a request that takes time moves it on and doesn't sleep.
  */
 final class FakeHttpClient implements HttpClient
 {
@@ -40,6 +41,9 @@ final class FakeHttpClient implements HttpClient
 
     /** @var array<string> The address of each request started */
     public array $started = [];
+
+    /** How many requests are started and not yet closed */
+    public int $open = 0;
 
     public bool $held = false;
 
@@ -104,6 +108,12 @@ final class FakeHttpClient implements HttpClient
                 $this->url = $url;
                 $this->maxBytes = $maxBytes;
                 $this->deadline = hrtime(true) + $timeoutMs * 1000000;
+                ++$client->open;
+            }
+
+            public function __destruct()
+            {
+                --$this->client->open;
             }
 
             public function wait(int $milliseconds): ?HttpResponse

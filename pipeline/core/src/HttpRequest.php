@@ -86,7 +86,9 @@ final class HttpRequest
     }
 
     /**
-     * Every header, including Cookie, by lower case name.
+     * Every header, including Cookie, by lower case name. The host is the
+     * one in header.host, so it comes from the request target where that is
+     * in absolute form, and is missing where that names no host.
      *
      * @return array<string, string>
      */

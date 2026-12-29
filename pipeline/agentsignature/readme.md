@@ -54,6 +54,21 @@ echo $flowData->get('device')->get('IsCrawler')->value ? 'crawler' : 'not a craw
 Where the Pipeline has no device detection, the element writes nothing
 there, adds no error, and still gives its own properties.
 
+Where the request target is in absolute form, such as
+`http://example.com/page`, a signature covers the target's authority rather
+than the `Host` header, so a web server that leaves the authority out of
+`REQUEST_URI`, as NGINX does with PHP-FPM, must pass it as `HTTP_HOST`.
+With NGINX 1.29.3 or later, add this line beside the other `fastcgi_param`
+lines.
+
+```nginx
+fastcgi_param HTTP_HOST $host$is_request_port$request_port;
+```
+
+An earlier NGINX doesn't have these two variables. There,
+`fastcgi_param HTTP_HOST $host;` passes the host without its port, which
+suits a site on the default port only.
+
 ## Properties
 
 | Name | Description |
@@ -93,7 +108,7 @@ letter case, as a Pipeline configuration file gives them under
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
 | HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. |
-| Clock | the system clock | A callable giving the time in seconds, in code only. |
+| Clock | the system clock | A callable giving the time in seconds that `created` and `expires` are compared with, and that the warnings in a supplied cache are timed by, in code only. How long a directory is kept does not follow it. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
 ## Keys and caching in PHP
@@ -123,8 +138,12 @@ signature has verified with, each up to the maximum response size, and up to
 2,000 small entries for the warnings of failed fetches, so give it a size
 limit of its own rather than sharing a store the application needs. Each
 entry is written with a time to live of twice the cache lifetime, as keys
-already held answer for one more lifetime while refreshes fail. A cache that
-fails to read or write is left out, and the element's own cache answers.
+already held answer for one more lifetime while refreshes fail. On Linux,
+processes on one host measure how old an entry is on a clock that setting the
+system time does not move. Elsewhere, and between hosts, its age comes from
+the system time, so keep the clocks of hosts that share a cache in step.
+A cache that fails to read or write is left out, and the element's own cache
+answers.
 The package suggests `psr/simple-cache` rather than requiring it, so an
 application that supplies no cache installs nothing more.
 
@@ -174,8 +193,9 @@ directory last fetched answers while it is less than twice the cache
 lifetime old. An element holds at most 20 fetches unfinished, each with its
 connection open. A request that would start one more is answered in the
 same way where a directory fetched earlier may still answer, and otherwise
-reports Timeout. A fetch past its fetch timeout is dropped on the next
-lookup. A fetch cannot outlive the PHP request that started it.
+reports Timeout. A fetch past its fetch timeout is ended by the next
+request the element processes. The element's `close` method, which
+`Pipeline::close` calls, ends every fetch that has not finished.
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,

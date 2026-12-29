@@ -1,8 +1,9 @@
 name: Package Update
 
 # common-ci runs ci/update-packages.ps1 once for the whole repository. That
-# runs the update script of each package that has one, which today means the
-# javascript-templates refresh of pipeline/core.
+# runs the update script of each package that has one. pipeline/core refreshes
+# its copy of the javascript-templates files, and pipeline/derivedproperty its
+# copy of the derived-properties scripts.
 
 on:
   workflow_dispatch:

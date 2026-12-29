@@ -38,6 +38,9 @@ class UACHHashTests extends TestCase
 {
     public static $process;
 
+    /** @var string The address of the example's page */
+    private static $url;
+
     public function tearDown(): void
     {
         // stop server
@@ -52,11 +55,11 @@ class UACHHashTests extends TestCase
         $propertiesShell = escapeshellarg((string) $properties);
 
         // start server
-        self::$process = new Process("php -dFiftyOneDegreesHashEngine.required_properties={$propertiesShell} -S localhost:5151 examples/onpremise/userAgentClientHints-Web.php");
+        $port = Process::freePort();
+        self::$url = "http://localhost:{$port}/";
+        self::$process = new Process("php -dFiftyOneDegreesHashEngine.required_properties={$propertiesShell} -S localhost:{$port} examples/onpremise/userAgentClientHints-Web.php");
         self::$process->start();
-        if (self::$process->status()) {
-            shell_exec('lsof -i tcp:5151 1>/dev/null 2>&1');
-            sleep(1);
+        if (self::$process->waitUntilListening($port)) {
             echo "User Agent Client Hints On-Premise Web example has started running.\n";
         } else {
             throw new \Exception("Could not start the User Agent Client Hints On-Premise Web example.\n");
@@ -134,7 +137,7 @@ class UACHHashTests extends TestCase
             ]
         ]);
 
-        $data = PhpMessage::read(Constants::URL, $context, $headers);
+        $data = PhpMessage::read(self::$url, $context, $headers);
         $responseHeaders = self::parseHeaders($headers);
 
         $this->assertSame(200, $responseHeaders['response_code']);

@@ -97,8 +97,9 @@ final class PendingFetch
     /**
      * Whether the fetch is unfinished and past its time limit. PHP runs a
      * fetch only while it is waited on, so one left between requests can
-     * pass its limit without being waited on at all, and is then started
-     * again rather than counted as a failure.
+     * pass its limit without being waited on at all. A directory's fetch is
+     * then started again rather than counted as a failure, and the read of
+     * the registries has failed.
      */
     public function isExpired(): bool
     {
@@ -106,11 +107,13 @@ final class PendingFetch
     }
 
     /**
-     * Drops the request in progress, closing its connection. The fetch
-     * stays unfinished.
+     * Drops the request in progress, which closes its connection where the
+     * element's own client made it. The fetch stays unfinished and is
+     * expired, so the next lookup of a directory starts its fetch again.
      */
     public function abandon(): void
     {
+        $this->deadline = min($this->deadline, hrtime(true));
         $this->transfer = null;
         $this->startFailure = null;
     }

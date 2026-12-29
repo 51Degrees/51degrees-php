@@ -167,7 +167,8 @@ cd pipeline/derivedproperty
 phpunit --testsuite Unit
 ```
 
-`ci/update-packages.ps1` moves the submodule to the head of derived-properties,
+`ci/update-packages.ps1` moves the submodule forward to the head of the
+derived-properties branch with the same name as the branch the update goes into,
 copies its scripts into `scripts`, and runs `ci/compile-built-in-scripts.php`,
 which writes each script compiled into `compiled` as a PHP file. PHP builds
 the pipeline on every request, so the element reads a built in script from

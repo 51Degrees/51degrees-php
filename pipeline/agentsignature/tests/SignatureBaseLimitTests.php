@@ -65,6 +65,31 @@ class SignatureBaseLimitTests extends TestCase
         $this->assertNull($text);
     }
 
+    public function testTheParametersAloneAreBuiltUpToTheLimit(): void
+    {
+        $text = null;
+
+        $result = SignatureBase::build([], self::paramsOfLineLength(65536), static fn (): ?string => null, $text);
+
+        $this->assertSame(SignatureBase::BUILT, $result);
+        $this->assertSame(65536, strlen((string) $text));
+
+        $result = SignatureBase::build([], self::paramsOfLineLength(65537), static fn (): ?string => null, $text);
+
+        $this->assertSame(SignatureBase::TOO_LARGE, $result);
+        $this->assertNull($text);
+    }
+
+    public function testAFirstComponentThatCannotBeRebuiltDecidesBeforeTheParameters(): void
+    {
+        $text = null;
+
+        $result = SignatureBase::build([new SfItem('x', [])], self::paramsOfLineLength(65537), static fn (): ?string => null, $text);
+
+        $this->assertSame(SignatureBase::UNAVAILABLE, $result);
+        $this->assertNull($text);
+    }
+
     public function testAValueOutsideAsciiBuildsNoBaseWhateverItsLength(): void
     {
         foreach (["\u{e9}", "https\u{a0}", "\xff", str_repeat("\u{e9}", 40000)] as $value) {
@@ -120,6 +145,14 @@ class SignatureBaseLimitTests extends TestCase
         $result = SignatureBase::build($components, self::PARAMS, static fn (): string => 'GET', $text);
 
         $this->assertSame(SignatureBase::UNAVAILABLE, $result);
+    }
+
+    /**
+     * Parameters that make the signature params line the length given.
+     */
+    private static function paramsOfLineLength(int $length): string
+    {
+        return str_repeat('a', $length - strlen('"@signature-params": '));
     }
 
     /**

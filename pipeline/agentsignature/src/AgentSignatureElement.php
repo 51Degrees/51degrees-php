@@ -224,7 +224,6 @@ class AgentSignatureElement extends FlowElement
         $this->cache = new DirectoryCache(
             $this->fetcher,
             $client,
-            $this->clock,
             $cacheSize,
             $cacheLifetime,
             $negativeLifetime,
@@ -306,6 +305,19 @@ class AgentSignatureElement extends FlowElement
         return $this->cache->unfinishedCount();
     }
 
+    /**
+     * Ends every fetch that has not finished. Pipeline::close calls it. An
+     * element that is used again afterwards starts the fetches it needs.
+     */
+    public function close(): void
+    {
+        $this->cache->close();
+        if ($this->cards !== null && !$this->cards->isFinished()) {
+            $this->cards->abandon();
+            $this->cards = null;
+        }
+    }
+
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
@@ -326,16 +338,17 @@ class AgentSignatureElement extends FlowElement
     public function processInternal(FlowData $flowData): void
     {
         $this->dictionaries = [];
+        $this->endExpiredFetches();
         // Nearly every request has no signature, so that is tested before
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
         if ($this->trustForwardedEvidence &&
-            (self::evidence($flowData, 'query.' . Constants::SIGNATURE) !== null ||
-                self::evidence($flowData, 'query.' . Constants::SIGNATURE_INPUT) !== null)) {
+            (self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE) !== null ||
+                self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE_INPUT) !== null)) {
             $prefix = 'query.';
         }
-        $signature = self::evidence($flowData, $prefix . Constants::SIGNATURE);
-        $input = self::evidence($flowData, $prefix . Constants::SIGNATURE_INPUT);
+        $signature = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE);
+        $input = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_INPUT);
         if ($signature === null && $input === null) {
             $flowData->setElementData(new AgentSignatureData($this, self::absent()));
 
@@ -376,7 +389,7 @@ class AgentSignatureElement extends FlowElement
         }
 
         $agents = null;
-        $agentHeader = self::evidence($flowData, $prefix . Constants::SIGNATURE_AGENT);
+        $agentHeader = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_AGENT);
         if ($agentHeader !== null) {
             $agents = SignatureAgentEntry::parse($agentHeader, $this->allowLegacySignatureAgent);
             if ($agents === null) {
@@ -732,6 +745,19 @@ class AgentSignatureElement extends FlowElement
         return is_array($cards) && ($cards[$keyUrl] ?? null) instanceof AgentCard ? $cards[$keyUrl] : null;
     }
 
+    /**
+     * Ends each fetch that has passed its time limit. A directory's fetch can
+     * start again, and the registries are read once, so theirs has failed.
+     */
+    private function endExpiredFetches(): void
+    {
+        $this->cache->dropExpired();
+        if ($this->cards !== null && $this->cards->isExpired()) {
+            // With no time left, this only gives the read its result.
+            $this->cards->waitUntil(0);
+        }
+    }
+
     private function reportUnsupportedAlgorithm(string $algorithm, ?string $keyId): void
     {
         if ($algorithm !== Constants::ALGORITHM_HMAC_SHA256) {
@@ -791,6 +817,20 @@ class AgentSignatureElement extends FlowElement
         } catch (\Throwable $e) {
             // The logger failed, so there is nowhere to log it.
         }
+    }
+
+    /**
+     * The value of a signature header as text, or null where it is not
+     * there. A value of nothing but spaces and tabs is not there either,
+     * because a structured field with no members is not sent at all.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9651#section-3.2
+     */
+    private static function signatureHeader(FlowData $flowData, string $key): ?string
+    {
+        $value = self::evidence($flowData, $key);
+
+        return $value === null || trim($value, SignatureBase::WHITESPACE) === '' ? null : $value;
     }
 
     /**

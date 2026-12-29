@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\engines\DataKeyedCache;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -47,6 +48,7 @@ class CacheKeyEvidenceTests extends TestCase
         'query.signature', 'query.signature-input', 'query.signature-agent',
         'query.host', 'query.protocol', 'query.request-method',
         'query.request-path', 'query.request-query', 'query.kept',
+        'query.dotted.name',
     ];
 
     /**
@@ -54,9 +56,11 @@ class CacheKeyEvidenceTests extends TestCase
      *
      * @param array<array<string, string>> $requests what differs from the
      *   Evidence of a GET of /
+     * @param null|array<string> $accepted the keys an engine with a filter of
+     *   its own accepts
      * @return array<array<string, string>> what was sent to the service
      */
-    private function sentFor(array $requests): array
+    private function sentFor(array $requests, ?array $accepted = null): array
     {
         $sent = [];
         $client = $this->createStub(HttpClient::class);
@@ -78,7 +82,28 @@ class CacheKeyEvidenceTests extends TestCase
                 return '{"device":{"value":"1"}}';
             }
         );
-        $engine = new CloudRequestEngine(['resourceKey' => 'AAAAAAAAAAAA', 'httpClient' => $client]);
+        $settings = ['resourceKey' => 'AAAAAAAAAAAA', 'httpClient' => $client];
+        $engine = $accepted === null
+            ? new CloudRequestEngine($settings)
+            : new class ($settings, $accepted) extends CloudRequestEngine {
+                /** @var array<string> */
+                private array $accepted;
+
+                /**
+                 * @param array<string, mixed> $settings
+                 * @param array<string> $accepted
+                 */
+                public function __construct(array $settings, array $accepted)
+                {
+                    $this->accepted = $accepted;
+                    parent::__construct($settings);
+                }
+
+                public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
+                {
+                    return new BasicListEvidenceKeyFilter($this->accepted);
+                }
+            };
         $engine->setCache(new class () extends DataKeyedCache {
             /** @var array<string, mixed> */
             private array $entries = [];
@@ -138,6 +163,16 @@ class CacheKeyEvidenceTests extends TestCase
     }
 
     /**
+     * What an engine's own filter accepts is part of the cache key.
+     */
+    public function testAFilterOfItsOwnDecidesTheKeyToo(): void
+    {
+        $requests = [[], ['query.own' => 'x'], ['query.own' => 'y'], ['query.own' => 'x']];
+        $this->assertCount(3, $this->sentFor($requests, ['header.user-agent', 'query.own']));
+        $this->assertCount(1, $this->sentFor($requests));
+    }
+
+    /**
      * Requests that differ only in the Referer's query string share an
      * answer, and those from two pages don't.
      */
@@ -162,7 +197,8 @@ class CacheKeyEvidenceTests extends TestCase
         $keys = [
             'server.request-method', 'header.host', 'header.user-agent',
             'header.signature', 'header.x-forwarded-proto', 'query.kept',
-            'query.51D_a', 'cookie.51D_a',
+            'query.51D_a', 'cookie.51D_a', 'header.51D_a',
+            'header.kept', 'server.KEPT', 'own.kept', 'header.dotted.name',
         ];
 
         return array_combine($keys, array_map(static fn (string $key): array => [$key], $keys));

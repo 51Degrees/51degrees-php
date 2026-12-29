@@ -128,6 +128,45 @@ class ClientSideResponseTests extends TestCase
     }
 
     /**
+     * An element whose filter is a function gives the headers it reads with
+     * setVaryKeys. Vary names them for a request that carries none of them.
+     */
+    public function testVaryNamesTheKeysGivenToAFilterFunction(): void
+    {
+        $app = new ClientSideApp([new class () extends FlowElement {
+            public string $dataKey = 'own';
+
+            public function getEvidenceKeyFilter(): EvidenceKeyFilter
+            {
+                $filter = new EvidenceKeyFilter();
+                $filter->filterEvidenceKey = static fn (string $key): bool => $key === 'header.x-own';
+                $filter->setVaryKeys(['Header.X-Own']);
+
+                return $filter;
+            }
+        }]);
+
+        foreach ([[], ['HTTP_X_OWN' => 'a']] as $headers) {
+            $this->assertSame(
+                'Host, Protocol, User-Agent, X-Own',
+                $app->respond('GET', $headers)->headers['Vary']
+            );
+        }
+    }
+
+    public function testVaryNamesHostForARequestWithoutIt(): void
+    {
+        $server = ['REQUEST_METHOD' => 'GET', 'HTTP_USER_AGENT' => ClientSideApp::CHROME];
+        $flowData = $this->app->pipeline->createFlowData();
+        $flowData->evidence->setFromWebRequest($server, [], []);
+
+        $this->assertSame(
+            'Host, Protocol, User-Agent',
+            Utils::javascriptResponse($flowData, $server)->headers['Vary']
+        );
+    }
+
+    /**
      * A listed name that is not an HTTP field name, RFC 9110 section 5.1,
      * would make the Vary header invalid, and a header a browser adds when
      * it revalidates is not Evidence, so neither is named.

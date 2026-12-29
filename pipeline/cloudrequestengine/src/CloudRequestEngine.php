@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\cloudrequestengine;
 
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\Constants as CoreConstants;
 use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
@@ -94,6 +95,14 @@ class CloudRequestEngine extends Engine
      */
     private array $evidenceKeys = [];
     private bool $evidenceKeysLoaded = false;
+
+    /**
+     * The keys of Constants::HOW_IT_ARRIVED_KEYS that $evidenceKeys lists,
+     * worked out when a request first needs them.
+     *
+     * @var null|array<string>
+     */
+    private ?array $howItArrivedListed = null;
     // The failure of a fetch made for the filter, which processInternal
     // reports rather than fetching again.
     private ?\Throwable $evidenceKeysFailure = null;
@@ -956,8 +965,9 @@ class CloudRequestEngine extends Engine
      * the Evidence that usage sharing shares or that an element in the
      * Pipeline accepts. A header or a 51D_ cookie goes in whether or not the
      * cloud service lists it, because what the service uses changes over
-     * time. The reserved names, and any value under the web request view's
-     * key, are left out by addQueryData. The view itself is never in the
+     * time. Constants::HOW_IT_ARRIVED_KEYS go in only where it lists them.
+     * The reserved names, and any value under the web request view's key,
+     * are left out by addQueryData. The view itself is never in the
      * Evidence values.
      *
      * @return array<string, int|string>
@@ -966,12 +976,7 @@ class CloudRequestEngine extends Engine
     {
         $queryData = [];
 
-        $evidence = [];
-        foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
-            if (self::usageSharingMayShare($flowData, (string) $key)) {
-                $evidence[$key] = $value;
-            }
-        }
+        $evidence = $this->sendableEvidence($flowData);
 
         // The warning about conflicting Evidence withholds these.
         $before = $this->secretsInFlight;
@@ -992,6 +997,62 @@ class CloudRequestEngine extends Engine
     }
 
     /**
+     * The Evidence the engine sends, before addQueryData leaves out the
+     * reserved names. The Referer header goes up to its first question mark.
+     *
+     * @return array<string, mixed>
+     */
+    private function sendableEvidence(FlowData $flowData): array
+    {
+        $evidence = [];
+        foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
+            if (self::usageSharingMayShare($flowData, (string) $key) && $this->isListedWhereItMustBe((string) $key)) {
+                // A header that arrived twice can be a list.
+                $evidence[$key] = strtolower((string) $key) === Constants::REFERER_HEADER_KEY
+                    ? explode('?', is_array($value) ? implode(', ', $value) : (string) $value, 2)[0]
+                    : $value;
+            }
+        }
+
+        return $evidence;
+    }
+
+    /**
+     * The Evidence a result is cached by, being what the cloud service lists
+     * of the Evidence the engine sends. A listed value that is never sent,
+     * such as the request path, takes no part. Nor do the sealed Human
+     * Confidence and its page.
+     *
+     * @return array<string, mixed>
+     */
+    protected function cacheEvidence(FlowData $flowData): array
+    {
+        return array_filter(
+            $this->getEvidenceKeyFilter()->filterEvidence($this->sendableEvidence($flowData)),
+            static fn ($key): bool => !CloudRequestEvidenceKeyFilter::isRedeemKey((string) $key),
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
+    /**
+     * Whether a key is one the request carries whatever the cloud service
+     * lists, or one of Constants::HOW_IT_ARRIVED_KEYS that it does list.
+     */
+    private function isListedWhereItMustBe(string $key): bool
+    {
+        $lower = strtolower($key);
+
+        if (!in_array($lower, Constants::HOW_IT_ARRIVED_KEYS, true)) {
+            return true;
+        }
+        if ($this->howItArrivedListed === null) {
+            $this->howItArrivedListed = array_intersect(Constants::HOW_IT_ARRIVED_KEYS, array_map('strtolower', $this->evidenceKeys));
+        }
+
+        return in_array($lower, $this->howItArrivedListed, true);
+    }
+
+    /**
      * Whether the request may carry the Evidence under $key, which it may
      * where usage sharing could share it, whatever the Usage Sharing
      * Element's configuration and whether or not the Pipeline has one, or
@@ -1000,6 +1061,10 @@ class CloudRequestEngine extends Engine
      *
      * - A header may go, apart from Constants::COOKIE_HEADER_KEY, which
      *   never goes as the whole key or after a dot.
+     * - Constants::REQUEST_METHOD_HEADER_KEY never goes, and nor do the keys
+     *   in the core package's Constants::EVIDENCE_NEVER_PASSED_ON.
+     * - Constants::CREDENTIAL_HEADER_KEYS never go, as the whole key or after
+     *   a dot.
      * - A cookie may go where its name starts with 51D_.
      * - A query value may go where its name starts with 51D_ or an element
      *   in the Pipeline accepts it.
@@ -1013,10 +1078,14 @@ class CloudRequestEngine extends Engine
     private static function usageSharingMayShare(FlowData $flowData, string $key): bool
     {
         $lower = strtolower($key);
-        if (self::isNamed($lower, Constants::COOKIE_HEADER_KEY)) {
+        if (
+            self::isNamed($lower, Constants::COOKIE_HEADER_KEY) ||
+            $lower === Constants::REQUEST_METHOD_HEADER_KEY ||
+            in_array($lower, CoreConstants::EVIDENCE_NEVER_PASSED_ON, true)
+        ) {
             return false;
         }
-        foreach (Constants::NEVER_SHARED_EVIDENCE_NAMES as $name) {
+        foreach (array_merge(Constants::CREDENTIAL_HEADER_KEYS, Constants::NEVER_SHARED_EVIDENCE_NAMES) as $name) {
             if (self::isNamed($lower, $name)) {
                 return false;
             }
@@ -1388,6 +1457,7 @@ class CloudRequestEngine extends Engine
         }
 
         $this->evidenceKeys = array_values($results['evidenceKeys']);
+        $this->howItArrivedListed = null;
         $this->evidenceKeysLoaded = true;
         $this->flowElementProperties = $results['accessibleProperties'];
         $this->propertiesLoaded = true;
@@ -1468,6 +1538,7 @@ class CloudRequestEngine extends Engine
     private function loadEvidenceKeys(): void
     {
         $this->evidenceKeys = $this->getEvidenceKeys();
+        $this->howItArrivedListed = null;
         $this->evidenceKeysLoaded = true;
     }
 

@@ -68,6 +68,7 @@ final class Constants
 
     // Reason codes.
     public const REASON_NO_SIGNATURE = 'NoSignature';
+    public const REASON_FORWARDED_NOT_TRUSTED = 'ForwardedNotTrusted';
     public const REASON_MALFORMED = 'Malformed';
     public const REASON_TAG_MISMATCH = 'TagMismatch';
     public const REASON_MISSING_PARAMETER = 'MissingParameter';

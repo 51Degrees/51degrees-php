@@ -32,6 +32,7 @@ use fiftyone\pipeline\core\EvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -63,6 +64,9 @@ class UsageSharingRulesTests extends TestCase
      * The one key the other element in the pipeline accepts.
      */
     public const acceptedElsewhere = 'query.accepted-elsewhere';
+
+    /** @var array<string> The evidencekeys answer */
+    private array $listed = self::listedKeys;
 
     /** @var array<array{string, string, null|string}> */
     private array $requests = [];
@@ -242,6 +246,110 @@ class UsageSharingRulesTests extends TestCase
     }
 
     /**
+     * The headers for this server only are never in the request, listed or
+     * not and in any letter case, and an element that accepts them still
+     * reads them. The same names under another prefix, and other headers
+     * with a question mark, go in whole.
+     */
+    public function testCredentialHeadersAreNeverSent(): void
+    {
+        $headers = [
+            'header.authorization' => 'a', 'Header.Proxy-Authorization' => 'b',
+            'own.header.authorization' => 'f', 'a.b.Header.Proxy-Authorization' => 'g',
+        ];
+        foreach ([self::listedKeys, array_merge(self::listedKeys, array_keys($headers))] as $listed) {
+            $this->listed = $listed;
+            $fields = $this->sentFields(
+                $headers + ['header.x-other' => 'c?d', 'server.authorization' => 'e'],
+                array_keys($headers)
+            );
+
+            $this->assertSame('c?d', $fields['x-other'] ?? null);
+            $this->assertSame('e', $fields['authorization'] ?? null);
+            foreach (array_keys(array_change_key_case($fields)) as $name) {
+                $this->assertDoesNotMatchRegularExpression('/proxy-authorization|header\.authorization/', $name);
+            }
+        }
+    }
+
+    /**
+     * The Referer header goes in up to its first question mark, listed or
+     * not, and the Evidence keeps the whole value.
+     *
+     * @dataProvider referers
+     */
+    #[DataProvider('referers')]
+    public function testRefererIsSentWithoutItsQueryString(string $key, string $value, string $sent): void
+    {
+        foreach ([self::listedKeys, array_merge(self::listedKeys, [$key])] as $listed) {
+            $this->listed = $listed;
+            $data = $this->pipeline()->createFlowData();
+            $data->evidence->set($key, $value);
+            $data->process();
+
+            $this->assertSame($sent, array_change_key_case($this->dataRequestFields())['referer'] ?? null);
+            $this->assertSame($value, $data->evidence->getAllIncludingUnaccepted()[$key] ?? null);
+        }
+    }
+
+    /**
+     * A Referer header given as a list goes in joined, up to the first
+     * question mark.
+     */
+    public function testARefererGivenAsAListIsSentWithoutItsQueryString(): void
+    {
+        $data = $this->pipeline()->createFlowData();
+        $data->evidence->set('header.referer', ['https://site.example/a', 'https://site.example/b?c']);
+        $data->process();
+
+        $this->assertSame(
+            'https://site.example/a, https://site.example/b',
+            $this->dataRequestFields()['referer'] ?? null
+        );
+    }
+
+    /**
+     * @return array<array{string, string, string}>
+     */
+    public static function referers(): array
+    {
+        return [
+            ['header.referer', 'https://site.example/a?b=c?d', 'https://site.example/a'],
+            ['Header.Referer', 'https://site.example/a?', 'https://site.example/a'],
+            ['header.referer', 'https://site.example/a', 'https://site.example/a'],
+            ['server.referer', 'https://site.example/a?b', 'https://site.example/a?b'],
+        ];
+    }
+
+    /**
+     * The keys that say how the request reached the Pipeline go in only
+     * where the cloud service lists them. Another element accepting one
+     * does not send it.
+     */
+    public function testHowTheRequestArrivedIsSentOnlyWhereItIsListed(): void
+    {
+        $values = [
+            'server.request-scheme' => 'https',
+            'header.forwarded' => 'proto=https',
+            'header.x-origin-proto' => 'https',
+            'Header.X-Forwarded-Proto' => 'https',
+        ];
+        $names = array_map(static fn (string $key): string => explode('.', $key, 2)[1], array_keys($values));
+
+        $fields = $this->sentFields($values + ['header.user-agent' => 'agent'], array_keys($values));
+
+        $this->assertSame('agent', $fields['user-agent'] ?? null);
+        $this->assertSame([], array_intersect($names, array_keys($fields)));
+
+        foreach (array_keys($values) as $index => $key) {
+            $this->listed = array_merge(self::listedKeys, [strtoupper($key)]);
+            $fields = $this->sentFields($values);
+
+            $this->assertSame([$index => $names[$index]], array_intersect($names, array_keys($fields)), $key);
+        }
+    }
+
+    /**
      * The Engine and an element that accepts the keys given, which are
      * query.accepted-elsewhere alone unless a test names more.
      *
@@ -322,7 +430,7 @@ class UsageSharingRulesTests extends TestCase
     /**
      * A client that records every request as [method, url, body] and answers
      * each endpoint with canned data. The evidencekeys answer lists
-     * self::listedKeys alone.
+     * $this->listed alone.
      */
     private function recordingClient(): HttpClient
     {
@@ -337,7 +445,7 @@ class UsageSharingRulesTests extends TestCase
                         '{"Name": "IsMobile", "Type": "Boolean"}]}}}';
                 }
                 if (strpos($lower, 'evidencekeys') !== false) {
-                    return (string) json_encode(self::listedKeys);
+                    return (string) json_encode($this->listed);
                 }
 
                 return '{"device":{"ismobile":true}}';

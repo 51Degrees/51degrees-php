@@ -38,6 +38,7 @@ use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureCandidate;
 use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldParser;
 use fiftyone\pipeline\agentsignature\Parsing\StructuredFieldSerializer;
+use fiftyone\pipeline\agentsignature\Verification\RequestScheme;
 use fiftyone\pipeline\agentsignature\Verification\SignatureBase;
 use fiftyone\pipeline\agentsignature\Verification\SignatureVerifier;
 use fiftyone\pipeline\core\AspectPropertyValue;
@@ -62,7 +63,8 @@ use fiftyone\pipeline\core\Pipeline;
  * milliseconds: CacheSize, CacheLifetime, NegativeCacheLifetime,
  * WaitBudget, FetchTimeout, ClockSkew, MaxLifetime, Registry (an address
  * or a list of them), AllowLegacySignatureAgent, AllowInlineDirectory,
- * TrustForwardedEvidence, MaxResponseBytes and LookupPhpPath (the PHP
+ * TrustForwardedEvidence, FixedScheme (http or https, the scheme every
+ * request to the site has), MaxResponseBytes and LookupPhpPath (the PHP
  * command-line binary the element's own client looks names up with), and
  * in code HttpClient (an
  * HttpClient), Clock (a callable giving the time in seconds) and Cache (a
@@ -86,7 +88,7 @@ class AgentSignatureElement extends FlowElement
         'cachesize', 'cachelifetime', 'negativecachelifetime', 'waitbudget',
         'fetchtimeout', 'clockskew', 'maxlifetime', 'registry',
         'allowlegacysignatureagent', 'allowinlinedirectory',
-        'trustforwardedevidence', 'maxresponsebytes', 'lookupphppath',
+        'trustforwardedevidence', 'fixedscheme', 'maxresponsebytes', 'lookupphppath',
         'httpclient', 'clock', 'cache',
     ];
 
@@ -101,6 +103,7 @@ class AgentSignatureElement extends FlowElement
     public string $dataKey = Constants::ELEMENT_DATA_KEY;
 
     private bool $trustForwardedEvidence;
+    private ?string $fixedScheme;
     private bool $allowLegacySignatureAgent;
     private bool $allowInlineDirectory;
     private int $clockSkewMs;
@@ -137,12 +140,16 @@ class AgentSignatureElement extends FlowElement
     private array $pendingLogged = [];
     /** When the first of those directories was added, from hrtime in nanoseconds */
     private int $pendingSince = 0;
-    /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
+    /** @var array<int|string, null|array<string, Parsing\SfMember>> The dictionary read from each header of the request in hand, by the header's text */
     private array $dictionaries = [];
     /** Makes the texts of the log entries about a request */
     private LogTexts $texts;
+    /** @var null|false|string The scheme of the request in hand, false until it is needed */
+    private $scheme = false;
     /** @var null|array<string, AspectPropertyValue> */
     private static ?array $absent = null;
+    /** @var null|array<string, AspectPropertyValue> */
+    private static ?array $passedOn = null;
 
     /**
      * @param array<string, mixed> $settings the settings above, by name in
@@ -163,7 +170,7 @@ class AgentSignatureElement extends FlowElement
                     $name,
                     'CacheSize, CacheLifetime, NegativeCacheLifetime, WaitBudget, FetchTimeout, ' .
                         'ClockSkew, MaxLifetime, Registry, AllowLegacySignatureAgent, ' .
-                        'AllowInlineDirectory, TrustForwardedEvidence, MaxResponseBytes, LookupPhpPath, ' .
+                        'AllowInlineDirectory, TrustForwardedEvidence, FixedScheme, MaxResponseBytes, LookupPhpPath, ' .
                         'HttpClient, Clock and Cache'
                 ));
             }
@@ -181,6 +188,12 @@ class AgentSignatureElement extends FlowElement
         $this->allowLegacySignatureAgent = self::flag($values, 'allowlegacysignatureagent', 'AllowLegacySignatureAgent', Constants::DEFAULT_ALLOW_LEGACY_SIGNATURE_AGENT);
         $this->allowInlineDirectory = self::flag($values, 'allowinlinedirectory', 'AllowInlineDirectory', Constants::DEFAULT_ALLOW_INLINE_DIRECTORY);
         $this->trustForwardedEvidence = self::flag($values, 'trustforwardedevidence', 'TrustForwardedEvidence', Constants::DEFAULT_TRUST_FORWARDED_EVIDENCE);
+
+        $fixedScheme = $values['fixedscheme'] ?? null;
+        if (!in_array($fixedScheme, [null, 'http', 'https'], true)) {
+            throw new \InvalidArgumentException(sprintf(Messages::SETTING_TYPE, 'FixedScheme', 'http or https, in lower case'));
+        }
+        $this->fixedScheme = $fixedScheme;
 
         $lookupPhpPath = $values['lookupphppath'] ?? null;
         if ($lookupPhpPath !== null && !is_string($lookupPhpPath)) {
@@ -244,12 +257,38 @@ class AgentSignatureElement extends FlowElement
         foreach ([Constants::REQUEST_METHOD, Constants::REQUEST_PATH, Constants::REQUEST_QUERY] as $name) {
             $keys[] = 'server.' . $name;
         }
+        // The query keys are accepted and not listed, as a front server sends
+        // the header and never has to learn the query form.
+        $unlisted = [];
+        // Where forwarded Evidence is not trusted, two of them only say
+        // whether a signature was passed on.
+        $passedOn = ['query.' . Constants::SIGNATURE, 'query.' . Constants::SIGNATURE_INPUT];
         if ($this->trustForwardedEvidence) {
+            $passedOn = [];
             foreach (array_merge(self::ACCEPTED_HEADERS, [Constants::REQUEST_METHOD, Constants::REQUEST_PATH, Constants::REQUEST_QUERY]) as $name) {
-                $keys[] = 'query.' . $name;
+                $unlisted[] = 'query.' . $name;
             }
         }
-        $this->evidenceKeyFilter = new BasicListEvidenceKeyFilter($keys);
+        // What settles the scheme describes how the request reached this
+        // server, so it is not listed either. Vary names the gateway's headers
+        // where they count. With a fixed scheme none is read.
+        $isSchemeRead = $this->fixedScheme === null;
+        if ($isSchemeRead) {
+            array_push($unlisted, RequestScheme::CONNECTION_KEY, ...RequestScheme::GATEWAY_KEYS);
+        }
+        $this->evidenceKeyFilter = new BasicListEvidenceKeyFilter(
+            $keys,
+            array_merge($unlisted, $passedOn),
+            $isSchemeRead && $this->trustForwardedEvidence ? RequestScheme::GATEWAY_KEYS : []
+        );
+        // A core from another release can ignore the unlisted keys, and what
+        // they hold would then not be read. A signature that was passed on is
+        // then reported as none, which needs no refusal.
+        foreach ($unlisted as $key) {
+            if (!$this->evidenceKeyFilter->filterEvidenceKey($key)) {
+                throw new \LogicException(Messages::CORE_VERSION);
+            }
+        }
 
         foreach (self::PROPERTIES as $name => $type) {
             $this->properties[strtolower($name)] = [
@@ -340,8 +379,8 @@ class AgentSignatureElement extends FlowElement
 
     public function processInternal(FlowData $flowData): void
     {
-        $this->dictionaries = [];
         $this->endExpiredFetches();
+        $this->scheme = false;
         // Nearly every request has no signature, so that is tested before
         // anything is parsed, and answered from values made once.
         $prefix = 'header.';
@@ -353,7 +392,12 @@ class AgentSignatureElement extends FlowElement
         $signature = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE);
         $input = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_INPUT);
         if ($signature === null && $input === null) {
-            $flowData->setElementData(new AgentSignatureData($this, self::absent()));
+            // Where forwarded Evidence is trusted, one that was passed on has
+            // been found above and is checked below.
+            $flowData->setElementData(new AgentSignatureData(
+                $this,
+                self::wasPassedOn($flowData) ? self::passedOn() : self::absent()
+            ));
 
             return;
         }
@@ -364,6 +408,7 @@ class AgentSignatureElement extends FlowElement
             $outcome = $this->evaluate($flowData, $prefix, $signature, $input, $webBotAuth);
         } finally {
             $this->texts->end();
+            $this->dictionaries = [];
         }
         $flowData->setElementData(new AgentSignatureData($this, self::values($outcome)));
 
@@ -383,10 +428,10 @@ class AgentSignatureElement extends FlowElement
     {
         $outcome = new AgentSignatureOutcome();
         $webBotAuth = false;
-        $input = $inputHeader === null ? null : StructuredFieldParser::parseDictionary($inputHeader);
+        $input = $inputHeader === null ? null : $this->dictionary($inputHeader);
         $signature = $signatureHeader === null || $input === null
             ? null
-            : StructuredFieldParser::parseDictionary($signatureHeader);
+            : $this->dictionary($signatureHeader);
         if ($input === null || $signature === null) {
             return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
         }
@@ -399,7 +444,7 @@ class AgentSignatureElement extends FlowElement
         $agents = null;
         $agentHeader = self::signatureHeader($flowData, $prefix . Constants::SIGNATURE_AGENT);
         if ($agentHeader !== null) {
-            $agents = SignatureAgentEntry::parse($agentHeader, $this->allowLegacySignatureAgent);
+            $agents = SignatureAgentEntry::parse($agentHeader, $this->allowLegacySignatureAgent, fn (string $header): ?array => $this->dictionary($header));
             if ($agents === null) {
                 return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
             }
@@ -603,9 +648,9 @@ class AgentSignatureElement extends FlowElement
     }
 
     /**
-     * The value of a covered component, from the accepted Evidence under
-     * the prefix the signature came from, or null where it cannot be
-     * rebuilt.
+     * The value of a covered component, or null where it cannot be rebuilt.
+     * It comes from the accepted Evidence under the prefix the signature
+     * came from, and from the scheme that RequestScheme settles.
      */
     private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component): ?string
     {
@@ -632,13 +677,7 @@ class AgentSignatureElement extends FlowElement
             return null;
         }
         if ($label !== null) {
-            // Each header is read as a dictionary once for the request, as
-            // a signature can cover many members of it.
-            $key = $prefix . strtolower($name);
-            if (!array_key_exists($key, $this->dictionaries)) {
-                $this->dictionaries[$key] = StructuredFieldParser::parseDictionary($header);
-            }
-            $dictionary = $this->dictionaries[$key];
+            $dictionary = $this->dictionary($header);
             if ($dictionary === null || !isset($dictionary[$label])) {
                 return null;
             }
@@ -652,11 +691,47 @@ class AgentSignatureElement extends FlowElement
         return trim($header, SignatureBase::WHITESPACE);
     }
 
+    /**
+     * The dictionary a header holds, or null where it cannot be read. Each
+     * header is read once for the request.
+     *
+     * @return null|array<string, Parsing\SfMember>
+     */
+    private function dictionary(string $header): ?array
+    {
+        if (!array_key_exists($header, $this->dictionaries)) {
+            $this->dictionaries[$header] = StructuredFieldParser::parseDictionary($header);
+        }
+
+        return $this->dictionaries[$header];
+    }
+
+    /**
+     * The scheme the signature under the prefix is checked with, settled
+     * once for the request, or null where it is not known.
+     */
+    private function scheme(FlowData $flowData, string $prefix): ?string
+    {
+        if ($this->scheme === false) {
+            // A forwarded signature describes a request made to another
+            // server, so nothing about the request to this one settles its
+            // scheme.
+            $this->scheme = $prefix === 'query.'
+                ? RequestScheme::named($flowData->evidence->get($prefix . Constants::PROTOCOL))
+                : RequestScheme::of(
+                    [$flowData->evidence, 'get'],
+                    $this->fixedScheme,
+                    $this->trustForwardedEvidence
+                );
+        }
+
+        return $this->scheme;
+    }
+
     private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
     {
         $host = self::evidence($flowData, $prefix . Constants::HOST);
-        $protocol = self::evidence($flowData, $prefix . Constants::PROTOCOL);
-        $scheme = $protocol === null ? null : strtolower(trim($protocol, SignatureBase::WHITESPACE));
+        $scheme = $this->scheme($flowData, $prefix);
         $line = $prefix === 'header.' ? 'server.' : $prefix;
         switch ($name) {
             case '@authority':
@@ -849,6 +924,41 @@ class AgentSignatureElement extends FlowElement
         $value = $flowData->evidence->get($key);
 
         return is_string($value) || is_int($value) ? (string) $value : null;
+    }
+
+    /**
+     * Whether another server passed a signature on in the query Evidence.
+     * This looks for the tag's text only. Neither value is parsed, and anyone
+     * can send both, so it says nothing about the sender.
+     */
+    private static function wasPassedOn(FlowData $flowData): bool
+    {
+        // An ordinary request does not have the input, so it is looked at
+        // first.
+        $input = self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE_INPUT);
+
+        return $input !== null &&
+            self::signatureHeader($flowData, 'query.' . Constants::SIGNATURE) !== null &&
+            strpos($input, Constants::TAG_WEB_BOT_AUTH) !== false;
+    }
+
+    /**
+     * The values of a request with a signature another server passed on,
+     * where forwarded Evidence is not trusted, made once.
+     *
+     * @return array<string, AspectPropertyValue>
+     */
+    private static function passedOn(): array
+    {
+        if (self::$passedOn === null) {
+            self::$passedOn = self::values((new AgentSignatureOutcome())->fail(
+                Constants::STATUS_UNVERIFIED,
+                Constants::REASON_FORWARDED_NOT_TRUSTED,
+                Messages::NO_VALUE_PASSED_ON
+            ));
+        }
+
+        return self::$passedOn;
     }
 
     /**

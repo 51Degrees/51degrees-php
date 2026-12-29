@@ -26,6 +26,10 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\core\tests;
 
 use Composer\Autoload\ClassLoader;
+use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\EvidenceKeyFilter;
+use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\Utils;
 use fiftyone\pipeline\core\tests\classes\ClientSideApp;
 use fiftyone\pipeline\core\tests\classes\CountingElement;
@@ -608,6 +612,50 @@ class ClientSideResponseTests extends TestCase
                 $response->headers['Content-Length'],
                 $method
             );
+        }
+    }
+
+    /**
+     * Vary names the listed headers for a filter with its own constructor,
+     * and the unlisted ones for a filter that gives them.
+     */
+    public function testVaryFollowsTheFilter(): void
+    {
+        $own = new class () extends BasicListEvidenceKeyFilter {
+            public function __construct() {}
+
+            public function filterEvidenceKey(string $key): bool
+            {
+                return strtolower($key) === 'header.listed';
+            }
+
+            public function getList(): array
+            {
+                return ['header.listed'];
+            }
+        };
+        $unlisted = new BasicListEvidenceKeyFilter(['header.listed'], ['header.unlisted'], ['header.unlisted']);
+        foreach ([[$own, 'Listed'], [$unlisted, 'Listed, Unlisted']] as [$filter, $expected]) {
+            $element = new class ($filter) extends FlowElement {
+                public string $dataKey = 'filtered';
+                private EvidenceKeyFilter $filter;
+
+                public function __construct(EvidenceKeyFilter $filter)
+                {
+                    $this->filter = $filter;
+                }
+
+                public function getEvidenceKeyFilter(): EvidenceKeyFilter
+                {
+                    return $this->filter;
+                }
+            };
+            $pipeline = (new PipelineBuilder(['addJavaScriptBuilder' => false, 'useSetHeaderProperties' => false]))->add($element)->build();
+            $server = ['HTTP_IF_NONE_MATCH' => '*'];
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->setFromWebRequest($server, [], []);
+
+            $this->assertSame($expected, Utils::jsonResponse($flowData, $server)->headers['Vary']);
         }
     }
 }

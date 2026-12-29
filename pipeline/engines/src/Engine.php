@@ -126,7 +126,7 @@ class Engine extends FlowElement
      */
     public function inCache(FlowData $flowData): bool
     {
-        $keys = self::cacheKey($this->filterEvidence($flowData));
+        $keys = self::cacheKey($this->cacheEvidence($flowData));
 
         $cached = $this->cache->get($keys);
 
@@ -162,7 +162,7 @@ class Engine extends FlowElement
         $this->processInternal($flowData);
 
         if ($this->cache) {
-            $keys = self::cacheKey($this->filterEvidence($flowData));
+            $keys = self::cacheKey($this->cacheEvidence($flowData));
 
             $data = $flowData->get($this->dataKey);
 
@@ -338,8 +338,19 @@ class Engine extends FlowElement
     }
 
     /**
-     * The key a result is cached under, being the Evidence the Engine
-     * accepts with each key in lower case and the keys sorted. The same
+     * The Evidence a result is cached by, being what the Engine accepts. An
+     * engine that leaves some of it out of its processing overrides this.
+     *
+     * @return array<string, mixed>
+     */
+    protected function cacheEvidence(FlowData $flowData): array
+    {
+        return $this->filterEvidence($flowData);
+    }
+
+    /**
+     * The key a result is cached under, being the Evidence cacheEvidence
+     * gives with each key in lower case and the keys sorted. The same
      * Evidence then gives the same key whatever order it was set in and
      * whatever letters its keys were given in. Values keep their letters.
      *

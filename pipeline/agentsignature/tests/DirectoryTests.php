@@ -2150,7 +2150,7 @@ class DirectoryTests extends TestCase
     public static function connectionsClosed(): array
     {
         $card = 'https://closed.example/card';
-        $reason = 'the server closed the connection';
+        $reason = DirectoryFetcher::FAILED;
 
         return [
             'a registry' => [self::REGISTRY, [sprintf(Messages::LOG_REGISTRY_FETCH_FAILED, self::REGISTRY, $reason)]],
@@ -2162,8 +2162,7 @@ class DirectoryTests extends TestCase
     }
 
     /**
-     * A card whose request the client throws on as it starts has failed with
-     * the reason the client gave. Where the first of two uses the rest of the
+     * A card whose request the client throws on as it starts has failed. Where the first of two uses the rest of the
      * request's wait budget, the second waits for the next request, 10 s
      * later, and is asked for once.
      */
@@ -2203,8 +2202,8 @@ class DirectoryTests extends TestCase
 
         $this->assertSame(1, self::timesStarted($answering, 'https://second.example/card'));
         $this->assertSame([
-            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://first.example/card', 'the client failed'),
-            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://second.example/card', 'the client failed'),
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://first.example/card', DirectoryFetcher::FAILED),
+            sprintf(Messages::LOG_CARD_FETCH_FAILED, 'https://second.example/card', DirectoryFetcher::FAILED),
             sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 2, 3, self::REGISTRY),
         ], $logger->messages['warning'] ?? []);
     }
@@ -2683,10 +2682,79 @@ class DirectoryTests extends TestCase
         $card = 'https://bad.example/card';
 
         return [
-            'a registry it throws on as it starts' => [self::REGISTRY, 'start', 'the client failed'],
-            'a registry it throws on as it waits' => [self::REGISTRY, 'wait', 'the client failed'],
-            'a card it throws on as it starts' => [$card, 'start', 'the client failed'],
-            'a card it throws on as it waits' => [$card, 'wait', 'the client failed'],
+            'a registry it throws on as it starts' => [self::REGISTRY, 'start', 'the request failed'],
+            'a registry it throws on as it waits' => [self::REGISTRY, 'wait', 'the request failed'],
+            'a card it throws on as it starts' => [$card, 'start', 'the request failed'],
+            'a card it throws on as it waits' => [$card, 'wait', 'the request failed'],
+        ];
+    }
+
+    /**
+     * Each log entry about a registry, or a card it lists, gives the address
+     * without the query and the fragment, and nothing the client wrote. The
+     * whole address is what is counted, so two cards that differ only in the
+     * query are each warned of.
+     */
+    public function testLinesOfARegistryGiveAddressesWithoutTheQuery(): void
+    {
+        $registry = 'https://registry.example/list?list=one';
+        $card = static fn (string $name): string => 'https://' . $name . '.example/card?version=';
+        $listed = [$card('bad') . '1', $card('bad') . '2', $card('fails') . '1', $card('first') . '1', $card('second') . '2'];
+        $client = Harness::answering();
+        $client->add($registry, new HttpResponse(200, ['content-type' => ['text/plain']], implode("\n", $listed), $registry));
+        $client->add($listed[2], HttpResponse::failed($listed[2], 'no answer from ' . $listed[2]));
+        foreach ([$listed[3], $listed[4]] as $url) {
+            $client->addDirectory($url, (string) json_encode(['client_id' => $url, 'jwks_uri' => 'https://keys.example/keys']), 'application/json');
+        }
+        $unread = 'https://unread.example/list?list=two';
+        $client->add($unread, HttpResponse::failed($unread, 'no answer from ' . $unread));
+        $element = $this->element($client, ['Registry' => [$registry, $unread, 'https://name:word@ignored.example/list?list=three'], 'WaitBudget' => 5000]);
+        $logger = self::keepingLogger();
+
+        self::readRegistries($element, Harness::pipeline([SourceEngine::desktopChrome(), $element], $logger));
+
+        $failed = static fn (string $message, string $url, string $reason): string => sprintf($message, $url, $reason);
+        $status = 'the response status was 404';
+        $this->assertSame([
+            sprintf(Messages::LOG_REGISTRY_IGNORED, 'https://ignored.example/list'),
+            $failed(Messages::LOG_CARD_FETCH_FAILED, 'https://bad.example/card', $status),
+            $failed(Messages::LOG_CARD_FETCH_FAILED, 'https://bad.example/card', $status),
+            $failed(Messages::LOG_CARD_FETCH_FAILED, 'https://fails.example/card', DirectoryFetcher::FAILED),
+            sprintf(Messages::LOG_REGISTRY_CARDS_NOT_READ, 3, 5, 'https://registry.example/list'),
+            $failed(Messages::LOG_REGISTRY_FETCH_FAILED, 'https://unread.example/list', DirectoryFetcher::FAILED),
+        ], $logger->messages['warning'] ?? []);
+        $this->assertContains(sprintf(Messages::LOG_CARD_IGNORED, 'https://second.example/card', 'https://first.example/card'), $logger->messages['debug'] ?? []);
+    }
+
+    /**
+     * @dataProvider shownAddresses
+     */
+    #[DataProvider('shownAddresses')]
+    public function testAShownAddressHasNoUserInformationQueryOrFragment(string $address, string $shown): void
+    {
+        $this->assertSame($shown, AddressCheck::shown($address));
+    }
+
+    /**
+     * @return array<array{string, string}>
+     */
+    public static function shownAddresses(): array
+    {
+        return [
+            ['https://name:word@registry.test:8443/a%20b?k=v#p', 'https://registry.test:8443/a%20b'],
+            ['https://registry.test/@list?mail=a@b', 'https://registry.test/@list'],
+            ['http://[::1]:81/list?k=v', 'http://[::1]:81/list'],
+            ['https://a@corp.test:wo?rd@registry.test/list', 'https://...'],
+            ['https://name:wo/rd?s@registry.test/list', 'https://...'],
+            ['https://name:wo#rd@registry.test/list', 'https://...'],
+            ['https://name/wo^rd@registry.test/list', 'https://...'],
+            ['name:word@registry.test/list', '...'],
+            ['a@b://registry.test/list', '...'],
+            ['a:b@c://registry.test/list', '...'],
+            ['registry.test/list?k=v&back=https://a@b.test', '...'],
+            ['ftp://name:12/3@registry.test/list', 'ftp://...'],
+            ['//name:word@registry.test/list', '...'],
+            ['registry.test/list?k=v', 'registry.test/list'],
         ];
     }
 

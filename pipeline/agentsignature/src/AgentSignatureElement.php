@@ -362,7 +362,7 @@ class AgentSignatureElement extends FlowElement
     public function onRegistration(Pipeline $pipeline): void
     {
         foreach ($this->ignoredRegistries as $registry) {
-            self::write($pipeline, 'warning', sprintf(Messages::LOG_REGISTRY_IGNORED, $registry));
+            self::write($pipeline, 'warning', sprintf(Messages::LOG_REGISTRY_IGNORED, Messages::loggable(AddressCheck::shown($registry))));
         }
         $at = null;
         foreach (array_values($pipeline->flowElements) as $index => $element) {

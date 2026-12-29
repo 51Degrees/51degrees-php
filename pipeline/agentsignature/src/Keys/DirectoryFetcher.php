@@ -59,6 +59,17 @@ final class DirectoryFetcher
     /** A reason logged where a later request finishes a failed fetch */
     public const FAILED = 'the request failed';
 
+    /**
+     * Given in place of the request that started a fetch where an operator
+     * gave the address, as with a registry and the cards it lists. The log
+     * entries hold none of the client's own text then.
+     */
+    public const CONFIGURED = -1;
+
+    /** The other fixed texts of this package, where the time is a number */
+    private const FIXED = '/^(the fetch took longer than \d+ms|the request was closed|the curl extension is not loaded|'
+        . CurlHttpClient::LOOKUP_TOO_LONG . ')$/D';
+
     /** @var callable(): float */
     private $clock;
 
@@ -177,20 +188,20 @@ final class DirectoryFetcher
     }
 
     /**
-     * Fetches an agent card, giving null where it cannot be read.
+     * Fetches an agent card that a registry lists, giving null where it
+     * cannot be read.
      *
      * @return \Generator<int, FetchRequest, HttpResponse, ?AgentCard>
      */
     public function fetchCard(string $url): \Generator
     {
         $failure = '';
-        $started = $this->texts->request();
-        $logged = $this->texts->text($url);
+        $logged = $this->texts->text(AddressCheck::shown($url));
         try {
-            $card = yield from $this->readCard($url, $failure, $started, $logged);
+            $card = yield from $this->readCard($url, $failure, self::CONFIGURED, $logged);
         } catch (\Throwable $e) {
             $card = null;
-            $failure = Messages::loggable($e->getMessage());
+            $failure = self::FAILED;
         }
         if ($card === null) {
             $this->logFailure(Messages::LOG_CARD_FETCH_FAILED, $url, Constants::AGENT_TYPE_CIMD, $failure, $failure !== CurlHttpClient::REFUSED_ADDRESS, $logged);
@@ -289,12 +300,13 @@ final class DirectoryFetcher
     /**
      * Why a response cannot be used, or null where it can.
      *
-     * @param int $started the request that started the fetch
+     * @param int $started the request that started the fetch, or CONFIGURED
      */
     public function responseFailure(HttpResponse $response, string $url, string $what, int $started, bool $checkRedirect = true): ?string
     {
         if ($response->error !== null) {
             return self::isFixedError($response->error)
+                || ($started === self::CONFIGURED && preg_match(self::FIXED, $response->error) === 1)
                 ? Messages::loggable($response->error)
                 : $this->answered($response->error, $started, self::FAILED);
         }

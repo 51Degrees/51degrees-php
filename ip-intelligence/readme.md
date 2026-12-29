@@ -99,9 +99,10 @@ That engine always holds the whole data file in memory, as
 [Running under a process manager](OnPremise.md#running-under-a-process-manager)
 explains.
 
-`getWeighted` gives any property of the on-premise engine as a list of `value`
-and `rawweighting`. A property with one value has a list of one. The cloud
-engine's data doesn't have this method.
+`getWeighted` gives any property as a list of `value` and `rawweighting`, and one
+with a single value has a list of one. The on-premise engine takes the weighting
+of that value from the data file. From the cloud it's always 65535, which is all
+of it.
 
 ```php
 $flowData->ip->getWeighted('registeredname')->value[0]['rawweighting'];

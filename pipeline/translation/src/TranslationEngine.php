@@ -28,7 +28,9 @@ namespace fiftyone\pipeline\translation;
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
+use fiftyone\pipeline\engines\DataKeyedCache;
 use fiftyone\pipeline\engines\Engine;
 
 /**
@@ -42,6 +44,9 @@ use fiftyone\pipeline\engines\Engine;
  * query.translation, query.accept-language, header.accept-language, unless a
  * fixed language is configured. See Languages::tryResolveLocale for the
  * resolution rules, including the English short-circuit.
+ *
+ * The engine has no cache of its own. A cache goes on the engine whose
+ * values it translates.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/translation-engine.md
  */
@@ -78,6 +83,25 @@ class TranslationEngine extends Engine
     protected array $availableLocales = [];
 
     protected Translator $emptyTranslator;
+
+    /**
+     * Logged once when the engine is given a cache, which it ignores. The
+     * placeholder is the engine's class.
+     */
+    private const MESSAGE_CACHE_IGNORED =
+        "'%s' ignores the cache it was given, because it translates the " .
+        "values of the '%s' element and a cache has no key for them. Give " .
+        'the cache to the engine that provides those values instead.';
+
+    /**
+     * Whether a cache has been given to this engine, which ignores it.
+     */
+    private bool $cacheGiven = false;
+
+    /**
+     * Whether the warning that a given cache is ignored has been logged.
+     */
+    private bool $cacheIgnoredLogged = false;
 
     /**
      * The element data key of an engine built from settings, the key the
@@ -199,6 +223,45 @@ class TranslationEngine extends Engine
         return new BasicListEvidenceKeyFilter($this->fixedLanguage === null ? self::EVIDENCE_KEYS : []);
     }
 
+    /**
+     * Ignored with a warning, because the results depend on the values this
+     * engine translates, and a cache is keyed on Evidence alone. The warning
+     * is logged once for the engine, to the Pipeline it is in, or when it is
+     * added to one.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#generation-of-keys
+     */
+    public function setCache(DataKeyedCache $cache): void
+    {
+        $this->cacheGiven = true;
+        foreach ($this->pipelines as $pipeline) {
+            $this->logCacheIgnored($pipeline);
+        }
+    }
+
+    public function onRegistration(Pipeline $pipeline): void
+    {
+        parent::onRegistration($pipeline);
+        $this->logCacheIgnored($pipeline);
+    }
+
+    /**
+     * Logs that a given cache is ignored, once for the engine.
+     */
+    private function logCacheIgnored(Pipeline $pipeline): void
+    {
+        if (!$this->cacheGiven || $this->cacheIgnoredLogged) {
+            return;
+        }
+
+        $this->cacheIgnoredLogged = true;
+        $pipeline->log('warning', sprintf(
+            self::MESSAGE_CACHE_IGNORED,
+            static::class,
+            $this->sourceElementDataKey
+        ));
+    }
+
     public function processInternal(FlowData $flowData): void
     {
         $resolved = $this->resolveTranslator($flowData);
@@ -206,8 +269,7 @@ class TranslationEngine extends Engine
 
         // Translation Engines with the same Data Key share one Element Data,
         // so the values of one earlier in the Pipeline are kept, and a value
-        // of the same name is replaced. The data is set again rather than
-        // changed, so a result an engine put in its cache stays as it was.
+        // of the same name is replaced.
         $shared = $flowData->tryGet($this->dataKey);
         if ($shared instanceof AspectDataDictionary && $shared->flowElement instanceof self) {
             $result = array_replace($shared->asDictionary(), $result);

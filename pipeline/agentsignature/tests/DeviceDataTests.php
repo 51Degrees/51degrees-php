@@ -84,6 +84,46 @@ class DeviceDataTests extends TestCase
         self::assertDeviceData($flowData);
     }
 
+    /**
+     * An engine with a results cache serves its cached result beside the
+     * element, which gives each request its own answer.
+     */
+    public function testAnEngineWithACacheServesItsResultBesideTheElement(): void
+    {
+        $cache = new class () extends \fiftyone\pipeline\engines\DataKeyedCache {
+            /** @var array<string, mixed> */
+            public array $results = [];
+
+            public int $served = 0;
+
+            public function get($cacheKey)
+            {
+                $key = serialize($cacheKey);
+                $this->served += isset($this->results[$key]) ? 1 : 0;
+
+                return $this->results[$key] ?? null;
+            }
+
+            public function set($cacheKey, $value): void
+            {
+                $this->results[serialize($cacheKey)] = $value;
+            }
+        };
+        $engine = SourceEngine::desktopChrome();
+        $engine->setCache($cache);
+        $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering()), [$engine]);
+
+        foreach (['Verified' => Harness::signed(), 'Absent' => []] as $status => $headers) {
+            $flowData = Harness::process($pipeline, $headers);
+
+            $this->assertSame([], $flowData->errors);
+            $this->assertSame($status, Harness::status($flowData));
+            self::assertDeviceData($flowData);
+        }
+        $this->assertSame(1, $cache->served);
+        $this->assertCount(1, $cache->results);
+    }
+
     public function testARequestWithNoSignatureIsLeftAsDeviceDetectionGaveIt(): void
     {
         $pipeline = Harness::withHumanConfidence(Harness::element(Harness::answering()));

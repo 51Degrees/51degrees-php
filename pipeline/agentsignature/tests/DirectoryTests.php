@@ -676,7 +676,6 @@ class DirectoryTests extends TestCase
         $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
 
         $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
-        $this->assertTrue(Harness::isCrawler($flowData));
     }
 
     public function testADirectoryLongerThanTheLimitIsUnavailable(): void
@@ -3000,9 +2999,8 @@ class DirectoryTests extends TestCase
 
         $this->assertNull($thrown);
         $this->assertSame('Verified', $status);
-        $this->assertCount(2, $logger->given);
+        $this->assertCount(1, $logger->given);
         $this->assertStringContainsString('is ignored', $logger->given[0]);
-        $this->assertSame(Messages::LOG_IS_CRAWLER_POSITION, $logger->given[1]);
     }
 
     /**

@@ -44,7 +44,6 @@ final class Messages
     public const NO_VALUE_PURPOSE_NOT_STATED = 'The agent does not say what its keys are for';
     public const NO_VALUE_NO_CARD = 'No agent card available';
 
-    public const LOG_IS_CRAWLER_POSITION = 'The agent signature element sets IsCrawler in the device detection data, so it has to come after device detection. In this Pipeline device detection comes after it, so a signed request keeps the IsCrawler value device detection gives it.';
     public const LOG_DIRECTORY_FETCH_FAILED = "The key directory at '%s' could not be read because %s. The request reports the Unverified status, which is not evidence against the agent.";
     public const LOG_DIRECTORY_PENDING = "The key directory at '%s' had not been fetched after %dms, so this request reports the Timeout status. The next request from this agent that uses this element carries the fetch on, and starts it again once its time limit has passed.";
     public const LOG_FETCH_LIMIT = "The key directory at '%s' was not fetched, because this element already holds %d fetches unfinished, so this request reports the Timeout status.";

@@ -412,19 +412,6 @@ class ElementTests extends TestCase
         $this->assertCount(1, array_filter($logger->messages, fn (string $m) => strpos($m, 'shared secret') !== false));
     }
 
-    public function testDeviceDetectionAfterTheElementWritesOneWarning(): void
-    {
-        $after = self::keepingLogger();
-        $before = self::keepingLogger();
-
-        Harness::pipeline([Harness::element(Harness::answering()), SourceEngine::desktopChrome()], $after);
-        Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())], $before);
-
-        $this->assertCount(1, $after->messages);
-        $this->assertStringContainsString('after device detection', $after->messages[0]);
-        $this->assertSame([], $before->messages);
-    }
-
     public function testTheElementAcceptsOnlyItsEvidence(): void
     {
         $plain = new AgentSignatureElement();
@@ -453,7 +440,6 @@ class ElementTests extends TestCase
         $element = new AgentSignatureElement();
 
         $this->assertSame('agent-signature', $element->dataKey);
-        $this->assertSame(['device'], $element->getSharedDataKeys());
         $this->assertCount(12, $element->getProperties());
         $this->assertSame('AgentSignature', $element->getProperties()['agentsignature']['name']);
     }

@@ -9,37 +9,15 @@ publishes, and reports what the signature proves under the element data key
 [agent signature element specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md)
 describes every step.
 
-A request that carries a Web Bot Auth signature says it was sent by an
-automated agent, whether or not the signature checks out. So the element
-also sets `IsCrawler` true in the device detection data, whatever device
-detection read from the User-Agent. Human Confidence, which runs after it,
-then gives Low.
-
-## When a request carries a Web Bot Auth signature
-
-A request carries one when it has both `Signature` and `Signature-Input`,
-and a member of `Signature-Input` has a value that is an Inner List with
-`tag="web-bot-auth"` among its parameters, and the member of `Signature`
-with the same label holds a Byte Sequence. Whether the signature checks out
-does not matter, so every Invalid, Unverified, Timeout and Verified outcome
-with such a signature sets `IsCrawler`. `Signature-Agent` does not matter
-either. A request with neither header, with one of them alone, with a
-header that cannot be read, or whose signatures carry another tag or none,
-leaves `IsCrawler` as device detection set it.
+The element gives its own properties and changes no other data.
 
 ## Using it
-
-Add the element after device detection. Where device detection comes after
-it, the element writes a warning when the Pipeline is built, and a signed
-request keeps the `IsCrawler` that device detection gives.
 
 ```php
 use fiftyone\pipeline\agentsignature\AgentSignatureElement;
 use fiftyone\pipeline\core\PipelineBuilder;
-use fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise;
 
 $pipeline = (new PipelineBuilder())
-    ->add(new DeviceDetectionOnPremise())
     ->add(new AgentSignatureElement())
     ->build();
 
@@ -48,11 +26,7 @@ $flowData->evidence->setFromWebRequest();
 $flowData->process();
 
 echo $flowData->get('agent-signature')->get('AgentSignature')->value;
-echo $flowData->get('device')->get('IsCrawler')->value ? 'crawler' : 'not a crawler';
 ```
-
-Where the Pipeline has no device detection, the element writes nothing
-there, adds no error, and still gives its own properties.
 
 Where the request target is in absolute form, such as
 `http://example.com/page`, a signature covers the target's authority rather
@@ -301,15 +275,6 @@ With `WaitBudget` at 0, nobody waits, so the gaps between requests are counted
 instead, each up to 1/20 of `FetchTimeout`. A dead registry is given up on after
 about 20 requests that wanted a card.
 
-## Human Confidence on a data file without IsCrawler
-
-The element sets `IsCrawler` where device detection gave none, as with the
-free Lite data file. Human Confidence checks when the Pipeline is built that
-device detection supplies every property it reads, and the element does not
-count. So a Pipeline whose device detection has no `IsCrawler` cannot run
-Human Confidence, as with the .NET derived property element. The Lite file
-also lacks the other device properties Human Confidence reads.
-
 ## Requirements
 
 PHP 8.0 or later with the sodium, OpenSSL and JSON extensions, and curl for
@@ -325,6 +290,6 @@ phpunit --testsuite Unit
 
 `tests/ParityTests.php` runs `tests/fixtures/web-bot-auth-corpus.json`, the
 requests the .NET Agent Signature Element was given and what it answered,
-and checks this element gives the same status, reason and `IsCrawler`.
+and checks this element gives the same status and reason.
 `device-detection/onpremise/tests/AgentSignatureTests.php` runs the element
 after on-premise device detection from a data file.

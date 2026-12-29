@@ -37,10 +37,11 @@ use PHPUnit\Framework\TestCase;
 /**
  * Runs the shared parity corpus, the requests the .NET Agent Signature
  * Element was given and what it answered, and checks this element gives
- * the same status, reason and IsCrawler for each. Where the rule this
- * package follows gives another answer, the case names it.
+ * the same status and reason for each, and leaves the device data alone.
+ * Where the rule this package follows gives another answer, the case names
+ * it.
  *
- * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#setting-iscrawler
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md
  */
 class ParityTests extends TestCase
 {
@@ -73,13 +74,12 @@ class ParityTests extends TestCase
         $expected = [
             $case['ruleAgentSignature'] ?? $case['agentSignature'],
             $case['ruleAgentSignatureReason'] ?? $case['agentSignatureReason'],
-            $case['ruleIsCrawler'] ?? $case['isCrawler'],
         ];
         $this->assertSame([], $flowData->errors);
+        $this->assertFalse(Harness::isCrawler($flowData));
         $this->assertSame($expected, [
             Harness::status($flowData),
             Harness::reason($flowData),
-            Harness::isCrawler($flowData),
         ], (string) $case['description']);
     }
 

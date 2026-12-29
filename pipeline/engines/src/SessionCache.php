@@ -46,7 +46,7 @@ class SessionCache extends DataKeyedCache
      */
     public function set($key, $value): void
     {
-        $cacheKey = json_encode($key);
+        $cacheKey = self::sessionKey($key);
 
         if (session_id()) {
             $cacheEntry = [
@@ -64,7 +64,7 @@ class SessionCache extends DataKeyedCache
      */
     public function get($key)
     {
-        $cacheKey = json_encode($key);
+        $cacheKey = self::sessionKey($key);
 
         if (session_id() && isset($_SESSION[$cacheKey])) {
             $cacheEntry = $_SESSION[$cacheKey];
@@ -78,5 +78,26 @@ class SessionCache extends DataKeyedCache
 
             return null;
         }
+    }
+
+    /**
+     * The name a cache key's entry has in the session, being a hash, so it
+     * holds only characters every session handler can save.
+     *
+     * @param array<string, mixed>|string $key
+     */
+    private static function sessionKey($key): string
+    {
+        $text = json_encode($key);
+        if ($text === false) {
+            // JSON has no form for some values, such as text that isn't UTF-8.
+            try {
+                $text = serialize($key);
+            } catch (\Throwable $e) {
+                $text = '';
+            }
+        }
+
+        return '51D_cache_' . hash('sha256', $text);
     }
 }

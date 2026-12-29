@@ -824,6 +824,37 @@ class IpIntelligenceOnPremiseTests extends TestCase
     }
 
     /**
+     * Every property of the data file, and the address, is given as a list
+     * of weighted values, which has the value get() gives.
+     */
+    public function testEveryPropertyIsGivenAsAListOfWeightedValues(): void
+    {
+        $engine = $this->buildEngine();
+        $pipeline = (new PipelineBuilder())->add($engine)->build();
+        $flowData = $pipeline->createFlowData();
+        try {
+            $flowData->evidence->set('query.client-ip', Constants::IPV4_ADDRESS);
+            $flowData->process();
+            $names = array_keys($engine->getProperties());
+            $this->assertContains('registeredname', $names);
+            foreach ($names as $name) {
+                $value = $flowData->ip->get($name);
+                $weighted = $flowData->ip->getWeighted($name);
+                if (!$value->hasValue) {
+                    $this->assertSame($value->noValueMessage, $weighted->noValueMessage, $name);
+                } elseif (is_array($value->value)) {
+                    $this->assertSame($value->value, $weighted->value, $name);
+                } else {
+                    $this->assertSame([['value' => $value->value, 'rawweighting' => 65535]], $weighted->value, $name);
+                }
+            }
+        } finally {
+            $flowData->close();
+            $pipeline->close();
+        }
+    }
+
+    /**
      * Every value is read at the position of its property, and is the value
      * a read by name gives, for an engine created with no names and for one
      * created with every name in reverse order.

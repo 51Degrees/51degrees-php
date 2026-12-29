@@ -53,6 +53,13 @@ class StubSwigResult
     public array $weightedRequests = [];
 
     /**
+     * The weighted list accessors called, in call order.
+     *
+     * @var array<string>
+     */
+    public array $weightedAccessors = [];
+
+    /**
      * Property names read through one of the single value accessors.
      *
      * @var array<string>
@@ -104,6 +111,8 @@ class StubSwigResult
      */
     public function getValuesAsWeightedStringList($key): StubSwigValue
     {
+        $this->weightedAccessors[] = __FUNCTION__;
+
         return $this->weighted($key);
     }
 
@@ -112,6 +121,8 @@ class StubSwigResult
      */
     public function getValuesAsWeightedIntegerList($key): StubSwigValue
     {
+        $this->weightedAccessors[] = __FUNCTION__;
+
         return $this->weighted($key);
     }
 
@@ -120,6 +131,8 @@ class StubSwigResult
      */
     public function getValuesAsWeightedDoubleList($key): StubSwigValue
     {
+        $this->weightedAccessors[] = __FUNCTION__;
+
         return $this->weighted($key);
     }
 
@@ -128,6 +141,8 @@ class StubSwigResult
      */
     public function getValuesAsWeightedBoolList($key): StubSwigValue
     {
+        $this->weightedAccessors[] = __FUNCTION__;
+
         return $this->weighted($key);
     }
 

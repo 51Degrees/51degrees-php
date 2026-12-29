@@ -513,7 +513,8 @@ gets `humanConfidenceNullReason` instead, saying why, and
 `humanConfidence` is then null. A service from before the Value sends
 neither field, and then `humanConfidenceNullReason` is
 `HumanConfidence::NOT_RETURNED` on a successful redeem and on a verify of
-a valid 51Did, so there's always a reason where there's no Value. A
+a valid 51Did, so there's always a reason where there's no Value. The reason
+leaves out the License Key, the sealed result, and the transaction. A
 `humanConfidence` word the package
 doesn't know reads as `Absent`, never as null, and the word as sent stays
 on `rawHumanConfidence`. `toArray()` leaves
@@ -609,8 +610,10 @@ again. A body that is not a JSON object, or holds no `status`, is
 `Unreadable`, and so is a `success` whose `humanConfidence` is not `High`,
 `Medium` or `Low`, or whose `humanConfidenceSource` is not `Passive` or
 `Active`. Any other status code throws, as `DidClient::redeem()` does, and
-no error message holds the License Key, the sealed result or the
-transaction. The specification is
+an error message has `(hidden)` for the License Key, the sealed result, and the
+transaction. An exception your own transport throws is thrown again as the same
+object, with its message and the text in its stack trace written the same way.
+Nothing else in it is changed. The specification is
 [the Human Confidence class library](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library).
 
 ## Non-goals

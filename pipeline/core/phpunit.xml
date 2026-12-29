@@ -47,6 +47,7 @@
       <file>tests/FlowDataTests.php</file>
       <file>tests/ElementDataListTests.php</file>
       <file>tests/FlowDataErrorsTests.php</file>
+      <file>tests/ErrorLogTextTests.php</file>
       <file>tests/DeprecatedDataKeyTests.php</file>
       <file>tests/CloseTests.php</file>
       <file>tests/PropertyDatabaseTests.php</file>

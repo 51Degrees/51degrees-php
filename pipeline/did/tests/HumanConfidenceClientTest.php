@@ -422,6 +422,244 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
         }
     }
 
+    /**
+     * The License Key is hidden whole, and a sealed result that overlaps it is
+     * hidden only where the two are apart.
+     */
+    public function testTheLicenseKeyIsHiddenWithASealedResultThatOverlapsIt(): void
+    {
+        $before = 'Sorry, but this call was refused. The key is ';
+        $after = ' for this account of yours, sorry';
+        foreach ([
+            [substr(self::LICENSE, -1) . $after, $before . '(hidden)' . $after],
+            [$before . substr(self::LICENSE, 0, 1), $before . '(hidden)' . $after],
+            ['KEY-0123', $before . '(hidden)' . $after],
+            [$after, $before . '(hidden)(hidden)'],
+        ] as [$sealed, $shown]) {
+            $text = $this->errorFor($sealed, $before . self::LICENSE . $after);
+            for ($i = 0; $i <= strlen(self::LICENSE) - 4; ++$i) {
+                $this->assertStringNotContainsString(substr(self::LICENSE, $i, 4), $text);
+            }
+            $this->assertSame($shown, $text);
+        }
+        $this->assertSame('is (hidden).', $this->errorFor('abcabc', 'is abcabcabc.'));
+    }
+
+    /** What replaced the key isn't searched for the sealed result. */
+    public function testWhatReplacedTheLicenseKeyIsNotSearchedAgain(): void
+    {
+        foreach (['hidden', '(', 'hid', 'd)'] as $sealed) {
+            $this->assertSame('Refused (hidden).', $this->errorFor($sealed, 'Refused ' . self::LICENSE . '.'));
+            foreach ([404, 500] as $status) {
+                $this->answers[] = ['status' => $status, 'body' => 'Refused ' . self::LICENSE . '.'];
+                try {
+                    $this->client()->redeem($sealed, self::TRANSACTION);
+                    $this->fail("A {$status} gave a result.");
+                } catch (CloudException $e) {
+                    $this->assertSame('Refused (hidden).', $e->getBody());
+                }
+            }
+        }
+    }
+
+    /**
+     * An exception of the caller's own transport keeps its type, its status
+     * and its headers with a sealed result that is one digit or one letter.
+     */
+    public function testAShortSealedResultChangesOnlyTheMessageOfTheTransport(): void
+    {
+        foreach (['60', '4', 'e'] as $sealed) {
+            $sent = new class ('Status 460 for ' . self::LICENSE, 460) extends RuntimeException {
+                public int $status = 460;
+
+                /** @var array<string, string> */
+                public array $headers = ['Retry-After' => '60', 'X-Name' => 'other'];
+            };
+            $client = new HumanConfidenceClient(
+                self::LICENSE,
+                self::ENDPOINT,
+                static function () use ($sent): array {
+                    throw $sent;
+                }
+            );
+            try {
+                $client->redeem($sealed, self::TRANSACTION);
+                $this->fail('A failed transport gave a result.');
+            } catch (RuntimeException $e) {
+                $this->assertSame($sent, $e);
+                $this->assertSame([460, 460], [$e->getCode(), $sent->status]);
+                $this->assertSame(['Retry-After' => '60', 'X-Name' => 'other'], $sent->headers);
+                $this->assertSame(
+                    str_replace($sealed, '(hidden)', 'Status 460 for ') . '(hidden)',
+                    $e->getMessage()
+                );
+            }
+        }
+    }
+
+    public function testASealedResultIsHiddenInTheMessageOfAnError(): void
+    {
+        foreach ([str_repeat('Ab1.', 1000), str_repeat('+', 4000)] as $sealed) {
+            $text = $this->errorFor($sealed, 'Refused ' . strtolower(self::LICENSE) . " and {$sealed} end");
+            $this->assertTrue($text === 'Refused (hidden) and (hidden) end');
+        }
+    }
+
+    /** A sealed result is hidden beside a text that is like it. */
+    public function testASealedResultIsHiddenBesideATextLikeIt(): void
+    {
+        foreach (self::resultsAndTextsLikeThem() as $name => [$sealed, $beside]) {
+            $error = 'Refused ' . self::LICENSE . " and {$sealed} {$beside}";
+            $shown = str_replace($sealed, '', $beside) === '' ? '(hidden)' : $beside;
+            $this->assertSame("Refused (hidden) and (hidden) {$shown}", $this->errorFor($sealed, $error), $name);
+        }
+    }
+
+    /** A sealed result is hidden in an answer that lists errors. */
+    public function testASealedResultIsHiddenInAnAnswerThatListsErrors(): void
+    {
+        $sealed = str_repeat('b', 4000);
+        $errors = array_map(static fn (int $i): string => "entry {$i}", range(1, 500));
+        $this->assertSame(
+            implode(' ', [...$errors, '(hidden)', '(hidden)']),
+            $this->errorFor($sealed, ...$errors, ...[self::LICENSE, $sealed])
+        );
+    }
+
+    /**
+     * Sealed results, each with a text like it to put beside it.
+     *
+     * @return array<string, array{string, string}>
+     */
+    private static function resultsAndTextsLikeThem(): array
+    {
+        $run = str_repeat('a', 400);
+        $text = str_repeat('a', 3200);
+
+        return [
+            'one other letter in the middle' => ["{$run}b{$run}", $text],
+            'one other letter second' => ["ab{$run}{$run}", $text],
+            'one other letter last' => ["{$run}{$run}b", $text],
+            'one letter alone' => [$run, $text],
+            'one that repeats' => [str_repeat('ab', 400) . 'a', str_repeat('ab', 400)],
+        ];
+    }
+
+    /** The message of the error for a refusal that gives the reasons. */
+    private function errorFor(string $sealed, string ...$reasons): string
+    {
+        $client = new HumanConfidenceClient(
+            self::LICENSE,
+            self::ENDPOINT,
+            static fn (): array => ['status' => 400, 'body' => (string) json_encode(['errors' => $reasons])]
+        );
+        try {
+            $client->redeem($sealed, self::TRANSACTION);
+        } catch (InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('A 400 gave a result.');
+    }
+
+    public function testEachLicenseKeyOfSeveralIsHiddenInAnyLetterCase(): void
+    {
+        foreach ([400, 500] as $status) {
+            $client = new HumanConfidenceClient(
+                'FIRSTKEY1|SECONDKEY2',
+                self::ENDPOINT,
+                static fn (): array => ['status' => $status, 'body' => 'Refused secondkey2.']
+            );
+            try {
+                $client->redeem(self::SEALED, self::TRANSACTION);
+                $this->fail("A {$status} gave a result.");
+            } catch (RuntimeException | InvalidArgumentException $e) {
+                $this->assertStringContainsString('Refused (hidden).', $e->getMessage());
+            }
+        }
+    }
+
+    /** The key is hidden in the result of an answer that worked. */
+    public function testTheLicenseKeyIsHiddenInAResult(): void
+    {
+        foreach ([200, 503] as $status) {
+            $client = new HumanConfidenceClient(
+                'SECRET+KEY/1',
+                self::ENDPOINT,
+                static fn (): array => ['status' => $status, 'body' => '{"status": "Redeemed", '
+                    . '"SECRET+KEY/1": 1.50, "context": {"humanConfidence": null, '
+                    . '"humanConfidenceNullReason": "Not with \\u0053ECRET\\u002bKEY\\/1."}}']
+            );
+            $result = $client->redeem(self::SEALED, self::TRANSACTION);
+            $this->assertStringContainsString('"(hidden)": 1.50', $result->raw);
+            $this->assertStringContainsString('Not with (hidden).', $result->raw);
+            $this->assertStringNotContainsString('ECRET', print_r([$result, $client], true));
+        }
+    }
+
+    /**
+     * An exception of the caller's own transport is the one given, with the
+     * key, the sealed result, and the transaction hidden in its message and
+     * its stack trace.
+     */
+    public function testAnExceptionOfTheTransportHasNoSecretInItsMessageOrStackTrace(): void
+    {
+        foreach ([\DomainException::class, RuntimeException::class, \TypeError::class] as $type) {
+            $sent = null;
+            $client = new HumanConfidenceClient(
+                self::LICENSE,
+                self::ENDPOINT,
+                static function (string $method, string $url, array $headers, string $body) use ($type, &$sent): array {
+                    throw $sent = new $type("Not sent: {$body}", 3, new RuntimeException($body));
+                }
+            );
+            try {
+                $client->redeem(self::SEALED, self::TRANSACTION);
+                $this->fail('A failed transport gave a result.');
+            } catch (\Throwable $e) {
+                $this->assertSame($sent, $e);
+                $this->assertSame(3, $e->getCode());
+                $this->assertSame(
+                    'Not sent: sealedResult=(hidden)&transaction=(hidden)&license=(hidden)',
+                    $e->getMessage()
+                );
+                $this->assertStringContainsString(rawurlencode(self::LICENSE), $e->getPrevious()->getMessage());
+                $arguments = array_column($e->getTrace(), 'args');
+                array_walk_recursive($arguments, function ($argument): void {
+                    if (is_string($argument)) {
+                        $this->assertStringNotContainsString(self::LICENSE, $argument);
+                        $this->assertStringNotContainsString(rawurlencode(self::LICENSE), $argument);
+                        $this->assertStringNotContainsString(self::SEALED, $argument);
+                        $this->assertStringNotContainsString(rawurlencode(self::SEALED), $argument);
+                        $this->assertStringNotContainsString(self::TRANSACTION, $argument);
+                    }
+                });
+            }
+        }
+    }
+
+    /** The stack trace of an error has none of what the call was given. */
+    public function testNoStackTraceHasASecret(): void
+    {
+        foreach ([302, 400, 404, 500] as $status) {
+            $this->answers[] = ['status' => $status, 'body' => 'Refused'];
+            try {
+                $this->client()->redeem(self::SEALED, self::TRANSACTION);
+                $this->fail("A {$status} gave a result.");
+            } catch (RuntimeException | InvalidArgumentException $e) {
+                $this->assertNoSecretInTrace($e);
+            }
+        }
+        // Nothing listens on port 1, so the default transport throws.
+        try {
+            (new HumanConfidenceClient(self::LICENSE, 'http://127.0.0.1:1/'))
+                ->redeem(self::SEALED, self::TRANSACTION);
+            $this->fail('No answer gave a result.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('No response from', $e->getMessage());
+            $this->assertNoSecretInTrace($e);
+        }
+    }
+
     public function testTheEndpointIsTheOneGivenThenTheEnvironmentThenTheDefault(): void
     {
         $previous = getenv(HumanConfidenceClient::CLOUD_ENDPOINT_VARIABLE);
@@ -451,6 +689,18 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
     {
         $this->expectException(InvalidArgumentException::class);
         new HumanConfidenceClient(' ');
+    }
+
+    private function assertNoSecretInTrace(\Throwable $failure): void
+    {
+        $arguments = array_column($failure->getTrace(), 'args');
+        $this->assertNotEmpty($arguments);
+        array_walk_recursive($arguments, function ($argument): void {
+            // An object can hold the whole test run.
+            if (is_string($argument)) {
+                $this->assertNoSecretIn($argument);
+            }
+        });
     }
 
     private function assertNoSecretIn(string $text): void

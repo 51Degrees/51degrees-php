@@ -173,6 +173,11 @@ for each process. A cache that fails leaves each element its own limit.
 The warnings of a Timeout and of a shared secret algorithm have the same limit
 for each element, with a supplied cache and without one.
 
+The text of a log entry about a key address, a key id, or a fetch that a request
+needed comes from `errorLogText()` of each Flow Element in the Pipeline. Where a
+later request finishes a fetch, the entry about it gives a short reason of the
+element's own.
+
 The agent cards a registry names follow the same rules with a count of their
 own, so they take no place among the 1,000 that requests name. Each read of a
 registry ends with one warning that gives how many of its cards could not be

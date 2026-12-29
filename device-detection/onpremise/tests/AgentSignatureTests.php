@@ -25,34 +25,45 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\devicedetection\tests;
 
-use fiftyone\pipeline\agentsignature\AgentSignatureElement;
-use fiftyone\pipeline\agentsignature\Http\HttpClient;
-use fiftyone\pipeline\agentsignature\Http\HttpResponse;
-use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
-use fiftyone\pipeline\core\FlowData;
-use fiftyone\pipeline\core\Logger;
-use fiftyone\pipeline\core\Pipeline;
-use fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise;
+use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Device detection from the data file with the agent signature element in the
  * same Pipeline, before it or after it. The device data is what device
- * detection gives without the element, for each outcome of the signature. The
- * signature is made with the RFC 9421 Appendix B.1.4 test key.
+ * detection gives without the element, for each outcome of the signature.
+ * Each case starts its own PHP process, as the engine is built when PHP
+ * starts. It uses the data file this process started with, or the Lite data
+ * file where it started with none.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md
  */
 class AgentSignatureTests extends TestCase
 {
-    private const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' .
-        '(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
-    private const DIRECTORY = 'https://signature-agent.example/.well-known/http-message-signatures-directory';
-    private const KEY_ID = 'poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U';
-    private const SEED = 'n4Ni-HpISpVObnQMW0wOhCKROaIKqKtW_2ZYb2p9KcU';
-    public const PUBLIC_KEY = 'JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs';
-    private const CREATED = 1735689600;
-    private const NOW = 1735689700;
+    private const LITE_DATA_FILE = __DIR__ .
+        '/../../../cxx/data/device-detection/51Degrees-LiteV4.1.hash';
+
+    // Prints the outcome as JSON. The arguments are the autoloader, the
+    // status, and 1 where the agent signature element is first.
+    private const RUN = <<<'PHP'
+        require $argv[1];
+        echo json_encode(
+            fiftyone\pipeline\devicedetection\tests\classes\AgentSignatureRun::outcome($argv[2], (bool) $argv[3]),
+            JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
+        );
+        PHP;
+
+    public static function setUpBeforeClass(): void
+    {
+        ExampleUtils::downloadMissingDataFile(self::LITE_DATA_FILE);
+    }
+
+    protected function setUp(): void
+    {
+        if (!extension_loaded('FiftyOneDegreesHashEngine')) {
+            $this->markTestSkipped('The FiftyOneDegreesHashEngine native extension is not loaded.');
+        }
+    }
 
     /**
      * @return array<string, array{0: string, 1: bool}>
@@ -74,150 +85,45 @@ class AgentSignatureTests extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('outcomes')]
     public function testTheDeviceDataIsAsDeviceDetectionGivesIt(string $status, bool $first): void
     {
-        $evidence = $status === 'Absent'
-            ? []
-            : self::signed($status === 'Invalid' ? self::CREATED + 10 : 4889289600);
-        $element = $this->element(['Unverified' => 'error', 'Timeout' => 'hold'][$status] ?? 'answer');
-        $device = new DeviceDetectionOnPremise();
+        $outcome = $this->outcome($status, $first);
 
-        $without = self::process(self::pipeline([new DeviceDetectionOnPremise()]), $evidence);
-        $with = self::process(self::pipeline($first ? [$element, $device] : [$device, $element]), $evidence);
-
-        $this->assertSame([], $with->errors);
-        $this->assertSame($status, $with->get('agent-signature')->get('AgentSignature')->value);
-        $this->assertSame('Chrome', $with->get('device')->get('BrowserName')->value);
-        $this->assertSame(self::deviceValues($without), self::deviceValues($with));
+        $this->assertSame([], $outcome['errors']);
+        $this->assertSame($status, $outcome['status']);
+        $this->assertSame('Chrome', $outcome['browser']);
+        $this->assertSame($outcome['without'], $outcome['with']);
     }
 
     /**
-     * Each device Property the data file has, with its value or the message
-     * of one without, and what reading IsCrawler gives, which the free data
-     * file does not have.
-     *
      * @return array<string, mixed>
      */
-    private static function deviceValues(FlowData $flowData): array
+    private function outcome(string $status, bool $first): array
     {
-        $values = [];
-        foreach ($flowData->pipeline->getElement('device')->getProperties() as $property) {
-            // What one process of the engine did, and not what it found.
-            if (($property['category'] ?? '') === 'Device Metrics') {
-                continue;
-            }
-            $value = $flowData->get('device')->get($property['name']);
-            $values[$property['name']] = $value->hasValue ? $value->value : $value->noValueMessage;
+        $dataFile = (string) ini_get('FiftyOneDegreesHashEngine.data_file');
+        if (\FiftyOneDegreesHashEngine::engine_get() === null) {
+            $dataFile = realpath(self::LITE_DATA_FILE);
+            $this->assertNotFalse($dataFile, 'The Lite data file is missing.');
         }
-        try {
-            $values['read IsCrawler'] = $flowData->get('device')->get('IsCrawler')->value;
-        } catch (\Exception $e) {
-            $values['read IsCrawler'] = $e->getMessage();
-        }
+        $autoload = dirname(
+            (new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName(),
+            2
+        ) . '/autoload.php';
+        $command = implode(' ', array_map('escapeshellarg', [
+            PHP_BINARY,
+            '-d',
+            "FiftyOneDegreesHashEngine.data_file={$dataFile}",
+            '-r',
+            self::RUN,
+            '--',
+            $autoload,
+            $status,
+            $first ? '1' : '0',
+        ]));
+        exec($command . ' 2>&1', $lines, $exit);
+        $printed = implode("\n", $lines);
+        $this->assertSame(0, $exit, $printed);
+        $outcome = json_decode($printed, true);
+        $this->assertIsArray($outcome, $printed);
 
-        return $values;
-    }
-
-    /**
-     * @param array<\fiftyone\pipeline\core\FlowElement> $elements
-     */
-    private static function pipeline(array $elements): Pipeline
-    {
-        return new Pipeline($elements, ['logger' => new Logger(null), 'suppressProcessExceptions' => true]);
-    }
-
-    /**
-     * @param array<string, string> $evidence
-     */
-    private static function process(Pipeline $pipeline, array $evidence): FlowData
-    {
-        $flowData = $pipeline->createFlowData();
-        $flowData->evidence->set('header.user-agent', self::CHROME);
-        $flowData->evidence->set('header.host', 'site.example');
-        $flowData->evidence->set('header.protocol', 'https');
-        foreach ($evidence as $key => $value) {
-            $flowData->evidence->set($key, $value);
-        }
-        $flowData->process();
-
-        return $flowData;
-    }
-
-    /**
-     * The agent signature element, whose key directory answers, fails or
-     * never answers.
-     */
-    private function element(string $directory): AgentSignatureElement
-    {
-        $client = new class ($directory) implements HttpClient {
-            private string $directory;
-
-            public function __construct(string $directory)
-            {
-                $this->directory = $directory;
-            }
-
-            public function start(string $url, array $headers, int $maxBytes, int $timeoutMs): HttpTransfer
-            {
-                $directory = $this->directory;
-
-                return new class ($url, $directory) implements HttpTransfer {
-                    private string $url;
-                    private string $directory;
-
-                    public function __construct(string $url, string $directory)
-                    {
-                        $this->url = $url;
-                        $this->directory = $directory;
-                    }
-
-                    public function wait(int $milliseconds): ?HttpResponse
-                    {
-                        if ($this->directory === 'hold') {
-                            usleep(min($milliseconds, 1000) * 1000);
-
-                            return null;
-                        }
-                        if ($this->directory === 'error') {
-                            return new HttpResponse(500, [], '', $this->url);
-                        }
-
-                        return new HttpResponse(
-                            200,
-                            ['content-type' => ['application/http-message-signatures-directory+json']],
-                            (string) json_encode(['keys' => [['kty' => 'OKP', 'crv' => 'Ed25519', 'x' => AgentSignatureTests::PUBLIC_KEY]]]),
-                            $this->url
-                        );
-                    }
-                };
-            }
-        };
-
-        return new AgentSignatureElement([
-            'HttpClient' => $client,
-            'Clock' => static fn (): float => (float) self::NOW,
-            'WaitBudget' => 100,
-        ]);
-    }
-
-    /**
-     * The three headers of a request signed with the test key, as Evidence.
-     *
-     * @return array<string, string>
-     */
-    private static function signed(int $expires): array
-    {
-        $agent = '"https://signature-agent.example"';
-        $params = '("@authority" "signature-agent";key="agent1");created=' . self::CREATED .
-            ';expires=' . $expires . ';keyid="' . self::KEY_ID . '";alg="ed25519";tag="web-bot-auth"';
-        $base = '"@authority": site.example' . "\n" .
-            '"signature-agent";key="agent1": ' . $agent . "\n" .
-            '"@signature-params": ' . $params;
-        $seed = (string) base64_decode(strtr(self::SEED, '-_', '+/') . '=', true);
-        $secret = sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed));
-
-        return [
-            'header.signature' => 'sig1=:' . base64_encode(sodium_crypto_sign_detached($base, $secret)) . ':',
-            'header.signature-input' => 'sig1=' . $params,
-            'header.signature-agent' => 'agent1=' . $agent,
-        ];
+        return $outcome;
     }
 }

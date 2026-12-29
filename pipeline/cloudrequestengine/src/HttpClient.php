@@ -296,7 +296,8 @@ class HttpClient
         $warnings = [];
 
         if ($cloudResponse) {
-            $json = json_decode($cloudResponse, true);
+            // A number with many digits is read as text, with each digit.
+            $json = json_decode($cloudResponse, true, 512, JSON_BIGINT_AS_STRING);
             if (is_array($json)) {
                 $errors = self::entries($json, 'errors');
                 $warnings = self::entries($json, 'warnings');

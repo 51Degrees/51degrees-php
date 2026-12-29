@@ -76,6 +76,8 @@ class MissingPropertyService
             }
         }
 
+        $property ??= $flowElement->getExcludedProperty($propertyName);
+
         // A cloud engine has no data file, so only an on-premise engine
         // compares its data tier, and only where the metadata gives the
         // tiers the property is present in.

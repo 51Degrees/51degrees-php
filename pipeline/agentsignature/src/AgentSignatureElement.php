@@ -139,6 +139,8 @@ class AgentSignatureElement extends FlowElement
     private int $pendingSince = 0;
     /** @var array<string, null|array<string, Parsing\SfMember>> Headers read as dictionaries for the request in hand */
     private array $dictionaries = [];
+    /** Makes the texts of the log entries about a request */
+    private LogTexts $texts;
     /** @var null|array<string, AspectPropertyValue> */
     private static ?array $absent = null;
 
@@ -219,7 +221,8 @@ class AgentSignatureElement extends FlowElement
         }
 
         $log = fn (string $level, string $message) => $this->log($level, $message);
-        $this->fetcher = new DirectoryFetcher($this->clock, $log, $shared);
+        $this->texts = new LogTexts();
+        $this->fetcher = new DirectoryFetcher($this->clock, $log, $shared, texts: $this->texts);
         $this->registryFetcher = new DirectoryFetcher($this->clock, $log, $shared, DirectoryFetcher::WARNED_REGISTRY_CARDS);
         $this->cache = new DirectoryCache(
             $this->fetcher,
@@ -356,7 +359,12 @@ class AgentSignatureElement extends FlowElement
         }
 
         $webBotAuth = false;
-        $outcome = $this->evaluate($flowData, $prefix, $signature, $input, $webBotAuth);
+        $this->texts->begin($flowData);
+        try {
+            $outcome = $this->evaluate($flowData, $prefix, $signature, $input, $webBotAuth);
+        } finally {
+            $this->texts->end();
+        }
         $flowData->setElementData(new AgentSignatureData($this, self::values($outcome)));
 
         // A request that carries a Web Bot Auth signature says it comes from
@@ -488,7 +496,7 @@ class AgentSignatureElement extends FlowElement
         $entry = $this->cache->lookup($agent, $this->waitEnd);
         if ($entry === null) {
             if ($this->cache->lastLookupRefused()) {
-                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, Messages::loggable((string) $agent->keyUrl), Constants::MAX_UNFINISHED_FETCHES));
+                $this->log('debug', sprintf(Messages::LOG_FETCH_LIMIT, $this->texts->text((string) $agent->keyUrl)->loggable(), Constants::MAX_UNFINISHED_FETCHES));
             } else {
                 $this->logPending((string) $agent->keyUrl);
             }
@@ -764,12 +772,12 @@ class AgentSignatureElement extends FlowElement
             return;
         }
         $first = $this->rememberOnce($this->sharedSecretKeysLogged, $this->sharedSecretKeysSince, (string) $keyId);
-        $this->log($first ? 'warning' : 'debug', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, Messages::loggable((string) $keyId)));
+        $this->log($first ? 'warning' : 'debug', sprintf(Messages::LOG_SHARED_SECRET, $algorithm, $this->texts->text((string) $keyId)->loggable()));
     }
 
     private function logPending(string $keyUrl): void
     {
-        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, Messages::loggable($keyUrl), $this->waitBudgetMs);
+        $message = sprintf(Messages::LOG_DIRECTORY_PENDING, $this->texts->text($keyUrl)->loggable(), $this->waitBudgetMs);
         $first = $this->rememberOnce($this->pendingLogged, $this->pendingSince, $keyUrl);
         $this->log($first ? 'warning' : 'debug', $message);
     }

@@ -25,6 +25,8 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\agentsignature\Keys;
 
+use fiftyone\pipeline\agentsignature\LogText;
+
 /**
  * A request a fetch asks to be made.
  *
@@ -38,10 +40,14 @@ final class FetchRequest
     /** The type the address is fetched as, or null for a registry. */
     public ?string $type;
 
-    public function __construct(string $url, string $accept, ?string $type = null)
+    /** The address as a log entry writes it, or null for a registry. */
+    public ?LogText $logged;
+
+    public function __construct(string $url, string $accept, ?string $type = null, ?LogText $logged = null)
     {
         $this->url = $url;
         $this->accept = $accept;
         $this->type = $type;
+        $this->logged = $logged;
     }
 }

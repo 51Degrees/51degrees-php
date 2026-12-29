@@ -38,6 +38,7 @@ use fiftyone\pipeline\ipintelligence\tests\classes\Constants;
 use fiftyone\pipeline\ipintelligence\tests\classes\RecordingResults;
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\TestCase;
 
@@ -847,6 +848,43 @@ class IpIntelligenceOnPremiseTests extends TestCase
                 } else {
                     $this->assertSame([['value' => $value->value, 'rawweighting' => 65535]], $weighted->value, $name);
                 }
+            }
+        } finally {
+            $flowData->close();
+            $pipeline->close();
+        }
+    }
+
+    /**
+     * A property of the data file that the engine was not created with is
+     * excluded from its configuration. The list still has only what can be
+     * read.
+     */
+    public function testAPropertyThatIsNotInTheNamesIsExcluded(): void
+    {
+        $none = $this->buildEngine();
+        try {
+            $names = array_column(array_diff_key($none->getProperties(), ['ip' => 0, 'ipv6' => 0]), 'name');
+        } finally {
+            $none->close();
+        }
+        $this->assertGreaterThan(1, count($names));
+
+        $named = $this->buildEngineWith([$names[0]]);
+        $pipeline = (new PipelineBuilder())->add($named)->build();
+        $flowData = $pipeline->createFlowData();
+        try {
+            $flowData->evidence->set('query.client-ip', Constants::IPV4_ADDRESS);
+            $flowData->process();
+            $this->assertSame([strtolower($names[0]), 'ip', 'ipv6'], array_keys($named->getProperties()));
+            foreach (array_slice($names, 1) as $name) {
+                $message = '';
+                try {
+                    $flowData->ip->get($name);
+                } catch (\Exception $e) {
+                    $message = $e->getMessage();
+                }
+                $this->assertStringContainsString(MissingPropertyMessages::PROPERTY_EXCLUDED, $message);
             }
         } finally {
             $flowData->close();

@@ -41,19 +41,6 @@ use fiftyone\pipeline\engines\Engine;
  */
 class CloudRequestEngine extends Engine
 {
-    // Joins license keys in one license key setting.
-    private const LICENSE_KEY_SEPARATOR = '|';
-
-    // Written in place of a value no message may hold.
-    private const WITHHELD = '[withheld]';
-
-    // Written in place of the License Key, or any part of it.
-    private const HIDDEN = '(hidden)';
-
-    // The fewest characters in a row from a withheld or hidden value that
-    // are taken as part of it in a message.
-    private const PART_LENGTH = 12;
-
     public string $dataKey = Constants::DATA_KEY;
 
     /**
@@ -117,13 +104,30 @@ class CloudRequestEngine extends Engine
     private HttpClient $httpClient;
     private HumanConfidenceTransactions $humanConfidenceTransactions;
     /**
-     * The values of the request being processed that no message may hold,
-     * being every humanconfidence it carries, under any key, and the
-     * transaction its call holds.
+     * The values of the request being processed that messages withhold,
+     * being every humanconfidence and transaction it carries, under any key,
+     * and the transaction kept for its page.
      *
      * @var array<string>
      */
     private array $secretsInFlight = [];
+
+    /**
+     * The transactions kept for the page of each Flow Data still in use,
+     * sent or not, by the Flow Data's object id. Static, as every engine uses
+     * the same ones.
+     *
+     * @var array<int, array{0: \WeakReference<FlowData>, 1: array<string>}>
+     */
+    private static array $transactionsKept = [];
+
+    /**
+     * The last text the values were left out of, with what they were left
+     * out with.
+     *
+     * @var null|array{0: HiddenText, 1: string}
+     */
+    private static ?array $lastSearched = null;
 
     /** The object id of the Flow Data whose JSON call was last made. */
     private ?int $requestMadeFor = null;
@@ -368,16 +372,10 @@ class CloudRequestEngine extends Engine
         // and the list are set after the evidence, so evidence cannot
         // replace them.
         $sealedResult = SealedHumanConfidence::in($flowData);
-        // Every humanconfidence, under any key, is withheld from messages,
-        // and set now, so the warning about conflicting Evidence withholds
-        // it too.
-        $humanConfidences = SealedHumanConfidence::valuesIn($flowData);
-        $this->secretsInFlight = $humanConfidences;
-        try {
-            $fields = $this->getContent($flowData);
-        } finally {
-            $this->secretsInFlight = [];
-        }
+        // Every humanconfidence and transaction, under any key, is withheld
+        // from messages.
+        $withheldValues = $this->withheldValues($flowData);
+        $fields = $this->getContent($flowData);
         $requested = $this->requestedProperties;
         $transaction = null;
         $sealedResultNotSent = null;
@@ -400,9 +398,11 @@ class CloudRequestEngine extends Engine
 
         $content = http_build_query($fields);
 
-        $this->secretsInFlight = $transaction === null
-            ? $humanConfidences
-            : array_merge($humanConfidences, [$transaction]);
+        if ($transaction !== null) {
+            self::hold($flowData, $transaction);
+            $withheldValues[] = $transaction;
+        }
+        $this->secretsInFlight = $withheldValues;
         $this->requestMadeFor = spl_object_id($flowData);
         $this->sealedResultNotSentFor = [spl_object_id($flowData), $sealedResultNotSent];
         try {
@@ -430,10 +430,9 @@ class CloudRequestEngine extends Engine
      * request that goes to the cloud service whatever the cache holds,
      * which is neither served from the cache nor stored in it. That is a
      * request that {@see CloudRequestEngine::bypassesCache()} says belongs to
-     * one visitor, one that carries a sealed Human Confidence result, which
-     * redeems once, and one that carries a humanconfidence under another
-     * key, which is never sent, so that it's never kept in a cache key
-     * either.
+     * one visitor, and one that carries a sealed Human Confidence result,
+     * which redeems once, a transaction, or a challenge, under any key, or
+     * that has a transaction kept for its page.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#values-created-for-one-request
      *
@@ -441,8 +440,8 @@ class CloudRequestEngine extends Engine
      */
     public function process(FlowData $flowData): void
     {
-        if (SealedHumanConfidence::in($flowData) !== null
-            || SealedHumanConfidence::elsewhereIn($flowData)
+        $this->holdTransaction($flowData);
+        if (implode('', $this->withheldValues($flowData)) !== ''
             || (isset($flowData->evidence) && self::bypassesCache($flowData->evidence))
         ) {
             $this->processInternal($flowData);
@@ -530,7 +529,7 @@ class CloudRequestEngine extends Engine
             }
         }
         if ($this->licenseKey !== '' && $sealedResultInFields) {
-            $transaction = $this->takeTransaction(SealedHumanConfidence::pageIn($flowData));
+            $transaction = $this->fromTransactions('take', SealedHumanConfidence::pageIn($flowData));
         }
         foreach (array_keys($fields) as $name) {
             $name = (string) $name;
@@ -567,22 +566,100 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * The transaction kept for the page id, taken from the store so it
-     * redeems once, or null where none is kept. The store's take() is
-     * private, so a consumer has no accessor for a transaction, and the
-     * engine calls it in the store's own scope.
+     * The transaction kept for the page id, or null where none is kept. The
+     * store's take() gives it once, so it redeems once, and its peek()
+     * leaves it kept. Both are private, and the engine calls them in the
+     * store's own scope.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
      */
-    private function takeTransaction(?string $pageId): ?string
+    private function fromTransactions(string $method, ?string $pageId): ?string
     {
-        $take = \Closure::bind(
-            static fn (HumanConfidenceTransactions $store, ?string $id): ?string => $store->take($id),
+        $call = \Closure::bind(
+            static fn (HumanConfidenceTransactions $store, ?string $id): ?string => $store->{$method}($id),
             null,
             HumanConfidenceTransactions::class
         );
 
-        return $take($this->humanConfidenceTransactions, $pageId);
+        return $call($this->humanConfidenceTransactions, $pageId);
+    }
+
+    /**
+     * Holds the transaction kept for the page of the Flow Data for as long as
+     * the Flow Data is in use, as the store lets it go once it is taken.
+     */
+    private function holdTransaction(FlowData $flowData): void
+    {
+        self::$transactionsKept = array_filter(
+            self::$transactionsKept,
+            static fn (array $kept): bool => $kept[0]->get() !== null
+        );
+        $transaction = $this->fromTransactions('peek', SealedHumanConfidence::pageIn($flowData));
+        if ($transaction !== null) {
+            self::hold($flowData, $transaction);
+        }
+    }
+
+    /** Holds a transaction with the others of the Flow Data. */
+    private static function hold(FlowData $flowData, string $transaction): void
+    {
+        $id = spl_object_id($flowData);
+        $held = self::$transactionsKept[$id][1] ?? [];
+        if (!in_array($transaction, $held, true)) {
+            self::$transactionsKept[$id] = [\WeakReference::create($flowData), array_merge($held, [$transaction])];
+        }
+    }
+
+    /**
+     * What messages withhold besides the License Key, whether or not it is
+     * sent, being every humanconfidence and transaction in the Evidence,
+     * under any key, and each transaction kept for the page by a Cloud
+     * Request Engine in the Pipeline, with or without a sealed result.
+     *
+     * @return array<string>
+     */
+    private function withheldValues(FlowData $flowData): array
+    {
+        $kept = self::$transactionsKept[spl_object_id($flowData)] ?? null;
+
+        $values = array_merge(
+            SealedHumanConfidence::valuesIn($flowData),
+            $kept !== null && $kept[0]->get() === $flowData ? $kept[1] : []
+        );
+        $page = SealedHumanConfidence::pageIn($flowData);
+        $elements = isset($flowData->pipeline) ? $flowData->pipeline->flowElements : [];
+        foreach (array_merge([$this], $elements) as $element) {
+            if ($element instanceof self) {
+                $values[] = (string) $element->fromTransactions('peek', $page);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * The text of a log entry about an error of any element, with the
+     * License Key, and every humanconfidence and transaction of the request,
+     * sent or not, left out. A fixed text takes its place where they can't
+     * be read.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+     */
+    public function errorLogText(string $text, ?FlowData $flowData): string
+    {
+        try {
+            if ($flowData === null) {
+                return $this->hiddenText([])->hide($text);
+            }
+            $hidden = $this->hiddenText($this->withheldValues($flowData));
+            if (self::$lastSearched !== [$hidden, $text]) {
+                self::$lastSearched = [$hidden, $hidden->hide($text)];
+            }
+
+            return self::$lastSearched[1];
+        } catch (\Throwable $e) {
+            return SealedHumanConfidence::MESSAGE_NOT_LOGGED;
+        }
     }
 
     /**
@@ -610,18 +687,18 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Leaves a humanconfidence that is empty or only white space out of a
-     * call. It carries no sealed result, so the call is otherwise made as
+     * Leaves a humanconfidence that is empty, only white space, or a list out
+     * of a call. It carries no sealed result, so the call is otherwise made as
      * for a request without one, and no kept transaction is taken.
      *
-     * @param array<string, int|string> $fields The call's fields so far
+     * @param array<string, mixed> $fields The call's fields so far
      */
     private static function leaveOutBlank(array &$fields): void
     {
         foreach ($fields as $name => $value) {
             if (
                 strcasecmp((string) $name, SealedHumanConfidence::FIELD) === 0 &&
-                SealedHumanConfidence::isBlank((string) $value)
+                (!is_scalar($value) || SealedHumanConfidence::isBlank((string) $value))
             ) {
                 unset($fields[$name]);
             }
@@ -895,15 +972,22 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        // Add the other evidence lowest precedence first.
-        $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_OTHER));
-        // Add cookie evidence.
-        $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_COOKIE_PREFIX));
-        // Add header evidence.
-        $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_HTTPHEADER_PREFIX));
+        // The warning about conflicting Evidence withholds these.
+        $before = $this->secretsInFlight;
+        $this->secretsInFlight = $this->withheldValues($flowData);
+        try {
+            // Add the other evidence lowest precedence first.
+            $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_OTHER));
+            // Add cookie evidence.
+            $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_COOKIE_PREFIX));
+            // Add header evidence.
+            $queryData = $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_HTTPHEADER_PREFIX));
 
-        // Add query evidence.
-        return $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_QUERY_PREFIX));
+            // Add query evidence.
+            return $this->addQueryData($queryData, $evidence, $this->getSelectedEvidence($evidence, Constants::EVIDENCE_QUERY_PREFIX));
+        } finally {
+            $this->secretsInFlight = $before;
+        }
     }
 
     /**
@@ -1051,9 +1135,13 @@ class CloudRequestEngine extends Engine
                         $conflictStr .= sprintf('%s=>%s', $key, $value);
                     }
                     if (!empty($conflictStr)) {
-                        // An Evidence value can hold the License Key.
+                        // The License Key is hidden, and the value of each name
+                        // that loggable() withholds is withheld.
                         trigger_error(
-                            $this->maskLicenseKeys($warningMessage . $conflictStr),
+                            $this->hiddenText(array_merge(
+                                $this->secretsInFlight,
+                                SealedHumanConfidence::valuesUnder($allEvidence)
+                            ))->hide($warningMessage . $conflictStr),
                             E_USER_WARNING
                         );
                     }
@@ -1086,7 +1174,7 @@ class CloudRequestEngine extends Engine
 
         return strcasecmp($name, SealedHumanConfidence::FIELD) === 0 ||
             SealedHumanConfidence::isTransactionField($name)
-            ? self::WITHHELD
+            ? SealedHumanConfidence::WITHHELD
             : $value;
     }
 
@@ -1358,7 +1446,7 @@ class CloudRequestEngine extends Engine
             return [];
         }
 
-        $json = json_decode($body, true);
+        $json = json_decode($body, true, 512, JSON_BIGINT_AS_STRING);
         if (!is_array($json) || !isset($json['warnings']) || !is_array($json['warnings'])) {
             return [];
         }
@@ -1406,191 +1494,113 @@ class CloudRequestEngine extends Engine
     private function request(string $type, string $url, ?string $content = null): string
     {
         try {
-            $body = $this->httpClient->makeCloudRequest(
-                $type,
-                $url,
-                $content,
-                $this->cloudRequestOrigin
-            );
-        } catch (CloudRequestException $e) {
-            $this->logCloudWarnings($e->warnings);
-            $mask = fn (string $text): string => $this->maskLicenseKeys($text);
-            $message = $mask($e->getMessage());
-            $errors = array_map($mask, $e->errors);
-            $warnings = array_map($mask, $e->warnings);
-            if (
-                $message === $e->getMessage() &&
-                $errors === $e->errors &&
-                $warnings === $e->warnings
-            ) {
+            try {
+                $body = $this->httpClient->makeCloudRequest(
+                    $type,
+                    $url,
+                    $content,
+                    $this->cloudRequestOrigin
+                );
+            } catch (CloudRequestException $e) {
+                $this->logCloudWarnings($e->warnings);
+
                 throw $e;
             }
+            $this->logCloudWarnings(self::warningsIn($body));
 
-            // No previous exception, as its message holds the key.
-            throw new CloudRequestException(
-                $message,
-                $e->httpStatusCode,
-                $e->responseHeaders,
-                $errors,
-                $warnings
-            );
-        } catch (\Exception $e) {
-            $message = $this->maskLicenseKeys($e->getMessage());
-            if ($message === $e->getMessage()) {
-                throw $e;
+            // The key is hidden in the whole answer, and the values that the
+            // log entries of the request withhold are withheld in the reasons.
+            if (implode('', $this->secretsInFlight) !== '') {
+                $body = SealedHumanConfidence::hideInNullReasons($body, $this->hiddenText($this->secretsInFlight));
             }
 
-            // No previous exception, as its message holds the key.
-            throw new \Exception($message, (int) $e->getCode());
+            return $this->hideLicenseKeysInAnswer($body);
+        } catch (\Throwable $e) {
+            $hidden = $this->hiddenText($this->secretsInFlight);
+            if ($e instanceof CloudRequestException) {
+                $e->errors = $hidden->hideInArray($e->errors);
+                $e->warnings = $hidden->hideInArray($e->warnings);
+                $e->responseHeaders = $hidden->keysOnly()->hideInArray($e->responseHeaders);
+                $hidden->cleanTrace($e);
+            }
+
+            // An exception of the site's own client or logger is thrown again
+            // with its message and its stack trace hidden, and with everything
+            // else in it as it was.
+            $finished = false;
+            $hidden->clean($e, $finished);
+            if ($finished) {
+                self::$lastSearched = [$hidden, $e->getMessage()];
+            }
+
+            throw $e;
         }
-
-        $this->logCloudWarnings(self::warningsIn($body));
-
-        return $body;
     }
 
     /**
-     * The text with this engine's License Key hidden whole, and each part
-     * of the key between vertical bars, so that text naming one of several
-     * joined keys is hidden too. Every humanconfidence the request carries,
-     * under any key, and the transaction of the call being made are
-     * withheld.
+     * The text with this engine's License Key hidden, and each of several
+     * keys joined in it. Every humanconfidence and transaction of the request
+     * being processed, under any key, is withheld.
      *
-     * None of these is ever written in whole or in part, so each is
-     * replaced outright rather than masked to its last characters, as it
-     * is and as it would be sent in a form body or address, or written in
-     * JSON. A key the HTTP client already masked to its last characters, as
-     * it masks a license= value, is hidden the same way. The longest value
-     * is replaced first, and nothing replaced is looked at again, so a
-     * sealed result that is part of the key can't stop the key being
-     * hidden. Then any run of PART_LENGTH or more characters taken from one
-     * of them, such as a cut short copy in a cloud service message, is
-     * replaced too.
+     * Each is replaced whole, however the text writes it, and so is a key the
+     * HTTP client masked to its last characters. A run of 12 or more
+     * characters taken from one of them is replaced too, in any letter case,
+     * as {@see HiddenText} finds it.
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
      */
     private function maskLicenseKeys(string $text): string
     {
-        $hidden = [];
-        foreach ($this->secretsInFlight as $secret) {
-            foreach (self::writtenForms($secret) as $form) {
-                $hidden[$form] = self::WITHHELD;
-            }
-        }
-        if ($this->licenseKey !== '') {
-            $keys = array_merge(
-                [$this->licenseKey],
-                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
-            );
-            foreach ($keys as $key) {
-                foreach (self::writtenForms($key) as $form) {
-                    $hidden[$form] = self::HIDDEN;
-                }
-            }
-        }
-        if (count($hidden) === 0) {
-            return $text;
-        }
-        // The masked form is mostly asterisks, so it's hidden only whole.
-        $whole = $hidden;
-        if ($this->licenseKey !== '') {
-            $keys = array_merge(
-                [$this->licenseKey],
-                explode(self::LICENSE_KEY_SEPARATOR, $this->licenseKey)
-            );
-            foreach ($keys as $key) {
-                if ($key !== '') {
-                    $whole[LicenseKey::mask($key)] = self::HIDDEN;
-                }
-            }
-        }
-
-        // strtr tries the longest value first at each place in the text, and
-        // never looks again at what it has written.
-        return self::hideParts(strtr($text, $whole), $hidden);
+        return $this->hiddenText($this->secretsInFlight)->hide($text);
     }
 
     /**
-     * A value as it is, and as it is written in a form body or an address,
-     * and inside a JSON string, so that a message that echoes it in any of
-     * these forms is caught. Empty for an empty value.
+     * Leaves the License Key, and the values of the request being made, out
+     * of what var_dump() and print_r() show.
      *
-     * @return array<string>
+     * @return array<string, mixed>
      */
-    private static function writtenForms(string $value): array
+    public function __debugInfo(): array
     {
-        if ($value === '') {
-            return [];
-        }
-        $forms = [$value, rawurlencode($value), urlencode($value)];
-        foreach ([0, JSON_UNESCAPED_SLASHES, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE] as $flags) {
-            $json = json_encode($value, $flags);
-            if (is_string($json)) {
-                $forms[] = substr($json, 1, -1);
-            }
-        }
+        $shown = get_object_vars($this);
+        $shown['licenseKey'] = $this->licenseKey === '' ? '' : '(hidden)';
+        unset($shown['secretsInFlight']);
 
-        return array_values(array_unique($forms));
+        return $shown;
     }
 
     /**
-     * The text with each run of characters that holds PART_LENGTH or more
-     * characters in a row from one of the values replaced by that value's
-     * token, so a part of a value is hidden as the whole is. A value
-     * shorter than PART_LENGTH is hidden only whole.
+     * What leaves the License Key of each Cloud Request Engine in the
+     * Pipeline, and the other values given, out of a text. Each engine's
+     * License Key is found before the values.
      *
-     * @param array<string, string> $tokens Each value and its token, the
-     *   License Key's (hidden) taking precedence
+     * @param array<string> $values
      */
-    private static function hideParts(string $text, array $tokens): string
+    private function hiddenText(array $values): HiddenText
     {
-        $windows = [];
-        foreach ([self::WITHHELD, self::HIDDEN] as $token) {
-            foreach ($tokens as $value => $valueToken) {
-                $value = (string) $value;
-                if ($valueToken !== $token || strlen($value) < self::PART_LENGTH) {
-                    continue;
-                }
-                for ($i = 0; $i + self::PART_LENGTH <= strlen($value); ++$i) {
-                    $windows[substr($value, $i, self::PART_LENGTH)] = $token;
+        $licenseKeys = HiddenText::licenseKeys($this->licenseKey);
+        foreach ($this->pipelines as $pipeline) {
+            foreach ($pipeline->flowElements as $element) {
+                if ($element instanceof self && $element !== $this) {
+                    $licenseKeys = array_merge($licenseKeys, HiddenText::licenseKeys($element->licenseKey));
                 }
             }
         }
-        $length = strlen($text);
-        if (count($windows) === 0 || $length < self::PART_LENGTH) {
-            return $text;
-        }
 
-        // The token covering each character, where one does.
-        $covered = [];
-        for ($i = 0; $i + self::PART_LENGTH <= $length; ++$i) {
-            $token = $windows[substr($text, $i, self::PART_LENGTH)] ?? null;
-            if ($token === null) {
-                continue;
-            }
-            for ($j = $i; $j < $i + self::PART_LENGTH; ++$j) {
-                if (!isset($covered[$j]) || $token === self::HIDDEN) {
-                    $covered[$j] = $token;
-                }
-            }
-        }
-        if (count($covered) === 0) {
-            return $text;
-        }
+        return SealedHumanConfidence::hiddenText($values, $licenseKeys);
+    }
 
-        $result = '';
-        $last = null;
-        for ($i = 0; $i < $length; ++$i) {
-            $token = $covered[$i] ?? null;
-            if ($token === null) {
-                $result .= $text[$i];
-            } elseif ($token !== $last) {
-                $result .= $token;
-            }
-            $last = $token;
-        }
-
-        return $result;
+    /**
+     * The JSON answer with the License Key, and each key of several, left
+     * out of every string in it, member names included, at any depth and in
+     * any letter case. A string or a number with nothing left out stays as the
+     * cloud service sent it.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+     */
+    private function hideLicenseKeysInAnswer(string $json): string
+    {
+        return (new HiddenText(HiddenText::licenseKeys($this->licenseKey)))->hideInJson($json);
     }
 
     /**

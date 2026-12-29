@@ -96,6 +96,16 @@ final class HumanConfidenceClient
         );
     }
 
+    /**
+     * Leaves the License Key out of what var_dump() and print_r() show.
+     *
+     * @return array<string, string>
+     */
+    public function __debugInfo(): array
+    {
+        return ['endpoint' => $this->endpoint];
+    }
+
     /** The API base, ending in one slash. */
     public function getEndpoint(): string
     {

@@ -63,6 +63,21 @@ class Engine extends FlowElement
     }
 
     /**
+     * The metadata of a property the data source has and this engine was not
+     * configured with, or null for any other name. An engine whose
+     * getProperties() leaves such a property out overrides this, so that the
+     * missing property service can give the reason. It is in the form
+     * getProperties() uses, with 'available' false.
+     *
+     * @return null|array<string, mixed>
+     * @throws \Exception the engine reads the metadata, and is closed
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        return null;
+    }
+
+    /**
      * Add a cache to an engine.
      *
      * The cache gives each FlowData its own copy of a result. Where a

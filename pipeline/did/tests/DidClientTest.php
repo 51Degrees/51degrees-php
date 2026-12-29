@@ -2267,6 +2267,54 @@ class DidClientTest extends TestCase
         }
     }
 
+    /** The License Key is hidden in each result, key, and error. */
+    public function testTheLicenseKeyIsHiddenInEachResultKeyAndError(): void
+    {
+        $license = 'SECRET+KEY/1';
+        foreach (['SECRET\\u002BKEY\\/1', '\\u0053ecret%2BKEY%2f1', 'SECRET\\\\u002bKEY\\\\/1'] as $written) {
+            foreach ([200, 400, 401, 404, 500, 503] as $status) {
+                foreach ([
+                    '{"valid": false, "error": "No KEY", "KEY": "KEY"}',
+                    '{"status": "Redeemed", "context": {"creatorNullReason": "No KEY"}, "KEY": "KEY"}',
+                    '{"errors": ["No KEY"]}',
+                    '[{"startsAt": "KEY", "publicKey": "KEY"}]',
+                    'No KEY',
+                ] as $answer) {
+                    foreach ($this->everyCall() as $name => [, $call]) {
+                        $this->queue($status, str_replace('KEY', $written, $answer));
+                        $client = $this->client($license);
+                        try {
+                            $held = [$call($client), $client];
+                        } catch (\Throwable $exception) {
+                            $held = [
+                                (string) $exception,
+                                $exception instanceof CloudException ? $exception->getBody() : '',
+                                self::textInTrace($exception),
+                            ];
+                        }
+                        $this->assertStringNotContainsStringIgnoringCase('ecret', print_r($held, true), $name);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The text in the arguments of a failure's stack trace, at any depth of
+     * an array. An object is left out, as it can hold the whole test run.
+     */
+    private static function textInTrace(\Throwable $failure): string
+    {
+        $text = [];
+        $arguments = array_column($failure->getTrace(), 'args');
+        array_walk_recursive($arguments, static function ($argument, $name) use (&$text): void {
+            $text[] = $name;
+            $text[] = is_scalar($argument) ? (string) $argument : '';
+        });
+
+        return implode("\n", $text);
+    }
+
     public function testTransportFailurePropagatesAsRuntimeException(): void
     {
         $client = new DidClient(
@@ -2432,9 +2480,9 @@ class DidClientTest extends TestCase
     {
         foreach (self::redeemAnswers() as $name => [$code, $today, $now]) {
             $this->queue($code, $today);
-            $before = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $before = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
             $this->queue($code, $now);
-            $after = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $after = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
             $this->assertSame(
                 self::todaysMembers($before),
                 self::todaysMembers($after),
@@ -2619,7 +2667,7 @@ class DidClientTest extends TestCase
         ];
         foreach ($bodies as $name => $body) {
             $this->queue(503, $body);
-            $result = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+            $result = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
             $this->assertSame(RedeemStatus::Unconfirmed, $result->status, $name);
             $this->assertSame(
                 ContextOutcome::Unconfirmed,
@@ -2699,16 +2747,16 @@ class DidClientTest extends TestCase
     {
         $answers = self::redeemAnswers();
         $this->queue(200, $answers['success with a Value'][2]);
-        $high = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $high = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertSame(HumanConfidence::High, $high->humanConfidence);
         $this->assertNull($high->humanConfidenceNullReason);
 
         $this->queue(200, $answers['success with Absent and obsolete names'][2]);
-        $absent = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $absent = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertSame(HumanConfidence::Absent, $absent->humanConfidence);
 
         $this->queue(200, $answers['success with factors and a null reason'][2]);
-        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertNull($withheld->humanConfidence);
         $this->assertSame(
             self::NULL_REASON,
@@ -2716,7 +2764,7 @@ class DidClientTest extends TestCase
         );
 
         $this->queue(200, $answers['expired'][2]);
-        $expired = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $expired = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertNull($expired->humanConfidence);
         $this->assertNull($expired->humanConfidenceNullReason);
     }
@@ -2792,7 +2840,7 @@ class DidClientTest extends TestCase
             'humanConfidenceNullReason' => self::NULL_REASON,
             'status' => 'success',
         ]);
-        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $withheld = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertNull($withheld->humanConfidence);
         $this->assertNull($withheld->rawHumanConfidence);
         $this->assertSame(
@@ -2805,13 +2853,35 @@ class DidClientTest extends TestCase
             '{"signature":"verified","context":"verified",'
                 . '"humanConfidence":null,"status":"success"}'
         );
-        $null = $this->client()->redeem($this->someId(), 'SEALED', 'C');
+        $null = $this->client()->redeem($this->someId(), 'SEALED', 'a-transaction');
         $this->assertNull($null->humanConfidence);
         $this->assertNull($null->rawHumanConfidence);
         $this->assertSame(
             self::NOT_RETURNED,
             $null->humanConfidenceNullReason
         );
+    }
+
+    /**
+     * The reason leaves out what the call sent and the License Key, and
+     * everything else in the answer stays as it came.
+     */
+    public function testTheHumanConfidenceNullReasonLeavesOutWhatWasSent(): void
+    {
+        $sealed = 'made-up/sealed+result';
+        $transaction = 'made-up-transaction';
+        $body = static fn (string $reason): string => '{ "status":"success", "context":"verified",'
+            . ' "other":"' . $transaction . ' made-up\/sealed+result", "humanConfidence":null,'
+            . ' "humanConfidenceNullReason" : "' . $reason . '"}';
+        $came = $body('No made-up\/sealed+result, ' . $transaction . ', or ' . self::LICENCE . '.');
+        $shown = $body('No (hidden), (hidden), or (hidden).');
+        $this->queue(200, $came);
+        $result = $this->client()->redeem($this->someId(), $sealed, $transaction);
+        $this->assertSame('No (hidden), (hidden), or (hidden).', $result->humanConfidenceNullReason);
+        $this->assertSame($shown, $result->raw);
+
+        $this->queue(503, $came);
+        $this->assertSame($shown, $this->client()->redeem($this->someId(), $sealed, $transaction)->raw);
     }
 
     public function testRedeemKeepsTheHumanConfidenceWordAsSent(): void
@@ -3386,6 +3456,35 @@ class DidClientTest extends TestCase
                 self::HIDDEN,
                 $exception->getMessage()
             );
+        }
+    }
+
+    /**
+     * The key as written, in lower case, and escaped for a URL and by JSON,
+     * and each key of two joined in the setting.
+     */
+    public function testErrorMessagesHaveNoFormOfTheLicenseKey(): void
+    {
+        $client = $this->client('SECRET+KEY1,OTHER+KEY2');
+        foreach ([400, 500] as $status) {
+            foreach (['SECRET+KEY1', 'other+key2', 'SECRET%2BKEY1', 'other%2bkey2', 'SECRET\u002BKEY1'] as $form) {
+                foreach (['{"errors":["Refused ' . $form . '."]}', 'Refused ' . $form . '.'] as $body) {
+                    foreach ([
+                        fn () => $client->redeem($this->someId(), 'SEALED', ''),
+                        fn () => $client->verifyDetailed($this->someId()),
+                    ] as $call) {
+                        $this->queue($status, $body);
+                        try {
+                            $call();
+                            $this->fail("A {$status} gave a result.");
+                        } catch (InvalidArgumentException | CloudException $e) {
+                            $text = $e->getMessage() . ($e instanceof CloudException ? $e->getBody() : '');
+                            $this->assertStringContainsString('Refused (hidden).', $text);
+                            $this->assertDoesNotMatchRegularExpression('/key[12]/i', $text);
+                        }
+                    }
+                }
+            }
         }
     }
 

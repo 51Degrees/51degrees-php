@@ -113,6 +113,16 @@ host without its port, which suits a site on the default port only.
 
 A Flow Data holds the Evidence and the results of one request. PHP runs each request on one thread, so nothing else can reach a Flow Data while a request uses it, and this package offers no parallel processing. A Flow Data must not be used by two threads at once, so create one for each request, process it once, and never keep it for another request or hand it to another thread. A Flow Data takes no lock, so code that shares one between threads is responsible for any locking. The web examples create a Flow Data for each request, as `$pipeline->createFlowData()` in each one shows.
 
+## Log entries about errors
+
+Where a Flow Element fails, the Pipeline logs the message of the error. Each Flow Element of the
+Pipeline is given that text first, through `errorLogText()`, and returns it as it is to be logged.
+By default it is unchanged, and an element that throws leaves it as it was. The message of an
+`AggregateException`, which holds several errors of one element, is made the same way. The Cloud
+Request Engine leaves the License Key, a sealed Human Confidence result, and its transaction out of
+it. Each error in the Flow Data is kept as it is. A generated callback URL that isn't valid goes
+through `errorLogText()` too, before the entry about it is written.
+
 ## Tests
 To run the tests in this repository, make sure PHPUnit 9.6 is installed then, in the root of this repo, call:
 ```

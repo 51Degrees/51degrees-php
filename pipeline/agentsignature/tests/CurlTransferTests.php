@@ -372,7 +372,7 @@ class CurlTransferTests extends TestCase
                 $lookups[] = $host;
 
                 return ['127.0.0.1', '10.0.0.1', '::1', 'fd00::1', '0.1.2.3', '198.18.0.1',
-                    '224.0.0.1', 'ff02::1', '::ffff:127.0.0.1', '::a00:1', '64:ff9b::7f00:1',
+                    '224.0.0.1', 'ff02::1', 'fec0::1', 'feff::1', '::ffff:127.0.0.1', '::a00:1', '64:ff9b::7f00:1',
                     '64:ff9b:1:7f00:0:100::', '2002:7f00:1::1', '192.0.2.1'];
             },
             static function (string $address) use (&$connects): string {

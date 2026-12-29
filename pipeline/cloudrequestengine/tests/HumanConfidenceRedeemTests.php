@@ -29,11 +29,13 @@ use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
 use fiftyone\pipeline\cloudrequestengine\Constants;
 use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
+use fiftyone\pipeline\cloudrequestengine\HiddenText;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidencePage;
 use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
 use fiftyone\pipeline\cloudrequestengine\SealedHumanConfidence;
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
+use fiftyone\pipeline\core\Evidence;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\LicenseKey;
@@ -160,6 +162,8 @@ class HumanConfidenceRedeemTests extends TestCase
         ?DataKeyedCache $cache = null,
         ?callable $evidenceKeys = null,
         bool $suppress = true,
+        ?FlowElement $before = null,
+        ?FlowElement $after = null,
         bool $acceptsSealedResult = true
     ): Pipeline {
         $this->calls = [];
@@ -222,11 +226,20 @@ class HumanConfidenceRedeemTests extends TestCase
             }
         };
 
-        return (new PipelineBuilder([
+        $builder = (new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
             'suppressProcessExceptions' => $suppress,
-        ]))->addLogger($logger)->add($engine)->add(new DerivedCloudEngine())->build();
+        ]))->addLogger($logger);
+        if ($before !== null) {
+            $builder->add($before);
+        }
+        $builder->add($engine)->add(new DerivedCloudEngine());
+        if ($after !== null) {
+            $builder->add($after);
+        }
+
+        return $builder->build();
     }
 
     /**
@@ -1332,8 +1345,7 @@ PHP
             [],
             null,
             static fn (): string => '["header.user-agent"]',
-            true,
-            false
+            acceptsSealedResult: false
         );
         $page = $this->newPage();
         $flowData = $this->process($pipeline, [], $page->pageId());
@@ -1368,8 +1380,47 @@ PHP
     }
 
     /**
+     * A list has values of its own too, so a request with one isn't cached,
+     * and a list of blank values is as no value.
+     */
+    public function testARequestWithAListOfValuesIsNotCached(): void
+    {
+        foreach (['humanconfidence', 'transaction', 'challenge'] as $field) {
+            foreach ([[['a', 'b'], 2], [['', 'b'], 2], [['', ' '], 1]] as [$list, $calls]) {
+                $this->calls = [];
+                $cache = new class extends DataKeyedCache {
+                    /** @var array<string, mixed> */
+                    public array $entries = [];
+
+                    public function get($cacheKey)
+                    {
+                        return $this->entries[json_encode($cacheKey)] ?? null;
+                    }
+
+                    public function set($cacheKey, $value): void
+                    {
+                        $this->entries[json_encode($cacheKey)] = $value;
+                    }
+                };
+                $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']), [], $cache);
+                $evidence = ['query.humanconfidence' => null];
+                $evidence['query.' . $field] = $list;
+                $this->process($pipeline, $evidence, 'no-such-page');
+                $this->process($pipeline, $evidence, 'no-such-page');
+                $case = $field . ' ' . json_encode($list);
+                $this->assertCount($calls, $this->calls, $case);
+                $this->assertSame($calls === 1, $cache->entries !== [], $case);
+                foreach ($this->calls as $call) {
+                    $this->assertArrayNotHasKey($field, $call, $case);
+                }
+            }
+        }
+    }
+
+    /**
      * A blank humanconfidence makes no request bypass the cache, as for a
-     * request without a sealed result.
+     * request without a sealed result, where no transaction is kept for its
+     * page.
      */
     public function testARequestWithABlankHumanConfidenceUsesTheCache(): void
     {
@@ -1389,9 +1440,8 @@ PHP
                 }
             };
             $pipeline = $this->pipeline(self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']), [], $cache);
-            $page = $this->newPage();
-            $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
-            $this->process($pipeline, ['query.humanconfidence' => $blank], $page->pageId());
+            $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
+            $this->process($pipeline, ['query.humanconfidence' => $blank], 'no-such-page');
             $this->assertCount(1, $this->calls, $case);
             $this->assertNotSame([], $cache->entries, $case);
         }
@@ -1523,10 +1573,10 @@ PHP
     }
 
     /**
-     * A sealed result that is part of the License Key doesn't stop the key
-     * being hidden, as the longest value is hidden first.
+     * The License Key is hidden whole with a sealed result that is part of
+     * it, as each is looked for in the message as it came.
      */
-    public function testASealedResultThatIsPartOfTheLicenseKeyDoesNotUncoverIt(): void
+    public function testTheLicenseKeyIsHiddenWithASealedResultThatIsPartOfIt(): void
     {
         $pipeline = $this->pipeline(static function (array $fields): string {
             throw new CloudRequestException('Refused ' . $fields['license'], 400);
@@ -1539,6 +1589,939 @@ PHP
             $this->assertStringNotContainsString('456789ABCDEF', $text);
             $this->assertStringNotContainsString(substr(self::LICENSE, -4), $text);
         }
+    }
+
+    /**
+     * The License Key is hidden whole, and a sealed result that overlaps it is
+     * withheld only where the two are apart.
+     */
+    public function testTheLicenseKeyIsHiddenWithASealedResultThatOverlapsIt(): void
+    {
+        $before = 'Sorry, but this call was refused. The key is ';
+        $after = ' for this account of yours, sorry';
+        foreach ([
+            [substr(self::LICENSE, -1) . $after, $before . '(hidden)[withheld]'],
+            [$before . substr(self::LICENSE, 0, 1), '[withheld](hidden)' . $after],
+            [$after, $before . '(hidden)[withheld]'],
+        ] as [$sealed, $shown]) {
+            $pipeline = $this->pipeline(static function (array $fields) use ($before, $after): string {
+                throw new CloudRequestException($before . $fields['license'] . $after, 400);
+            });
+            $texts = $this->messages($this->process($pipeline, ['query.humanconfidence' => $sealed]));
+            foreach ($texts as $text) {
+                for ($i = 0; $i <= strlen(self::LICENSE) - 4; ++$i) {
+                    $this->assertStringNotContainsString(substr(self::LICENSE, $i, 4), $text);
+                }
+            }
+            $this->assertStringContainsString($shown, implode("\n", $texts));
+        }
+    }
+
+    /** What is logged about an error of the site's own client is text with no value in it. */
+    public function testTheLogEntryAboutTheClientsOwnErrorHasNoValue(): void
+    {
+        $own = null;
+        $sent = [];
+        $pipeline = $this->pipeline(static function (array $fields) use (&$own, &$sent): string {
+            $sent = [$fields['license'], $fields['humanconfidence'], $fields['transaction']];
+            $own = new \RuntimeException('Refused ' . implode(' ', $sent), 5, new \LogicException(implode(' ', $sent)));
+            throw $own;
+        });
+        $flowData = $this->process($pipeline);
+        $this->assertSame($own, array_values($flowData->errors)[0]);
+        $arguments = array_column($own->getTrace(), 'args');
+        $held = [$own->getMessage()];
+        array_walk_recursive($arguments, static function ($argument) use (&$held): void {
+            // An object can hold the whole test run.
+            $held[] = is_string($argument) ? $argument : '';
+        });
+        foreach ($sent as $value) {
+            $this->assertStringNotContainsString($value, implode("\n", $held));
+        }
+        $this->assertStringContainsString('[withheld]', implode("\n", array_slice($held, 1)));
+        $this->assertSame([5, implode(' ', $sent)], [$own->getCode(), $own->getPrevious()->getMessage()]);
+        $entries = array_filter(
+            array_column($this->logged, 'message'),
+            static fn ($entry) => strpos((string) $entry, 'Refused') !== false
+        );
+        $this->assertCount(1, $entries);
+        foreach ($entries as $entry) {
+            $this->assertIsString($entry);
+            foreach ($sent as $value) {
+                $this->assertStringNotContainsString($value, $entry);
+            }
+        }
+    }
+
+    /** An element that fails with the error given. */
+    private static function failing(\Throwable $error): FlowElement
+    {
+        $element = new class extends FlowElement {
+            public string $dataKey = 'other';
+
+            public \Throwable $error;
+
+            public function processInternal(FlowData $flowData): void
+            {
+                throw $this->error;
+            }
+        };
+        $element->error = $error;
+
+        return $element;
+    }
+
+    /**
+     * The entry the Pipeline logs for an error of another element has no
+     * License Key, sealed result, or transaction, whether the element runs
+     * before the engine or after it, whether the request succeeded, and
+     * where the error is added once processing has finished. The error in the
+     * Flow Data is the element's own, and the page's transaction stays kept.
+     */
+    public function testALogEntryAboutAnyElementsErrorHasNoValue(): void
+    {
+        $succeeds = self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']);
+        $fails = static function (array $fields): string {
+            throw new CloudRequestException('No route', 0);
+        };
+        foreach ([\RuntimeException::class, \TypeError::class] as $type) {
+            foreach (['before', 'after', 'late'] as $when) {
+                foreach ([$succeeds, $fails] as $answer) {
+                    $page = $this->newPage();
+                    $kept = self::transactionOf($page);
+                    $sealed = 'Se+Al/Ed=Re+Su/Lt=01+23/45=67+89';
+                    $quoted = 'Mine ' . implode(', ', [
+                        self::LICENSE, $sealed, rawurlencode($sealed), $kept, substr($kept, 3, 20),
+                    ]) . '.';
+                    $error = new $type($quoted, 5, new \LogicException($quoted));
+                    $pipeline = $this->pipeline(
+                        $answer,
+                        [],
+                        null,
+                        null,
+                        true,
+                        $when === 'before' ? self::failing($error) : null,
+                        $when === 'after' ? self::failing($error) : null
+                    );
+                    $flowData = $this->process($pipeline, ['query.humanconfidence' => $sealed], $page->pageId());
+                    if ($when === 'late') {
+                        // Another request comes between the two.
+                        $this->process($pipeline);
+                        $flowData->setError('other', $error);
+                    }
+
+                    $this->assertSame($error, $flowData->errors['other']);
+                    $this->assertSame($quoted, $error->getMessage());
+                    $this->assertSame($kept, $this->calls[0]['transaction']);
+                    $entries = implode("\n", array_column($this->logged, 'message'));
+                    $this->assertStringContainsString(
+                        'Mine (hidden), ' . implode(', ', array_fill(0, 4, '[withheld]')) . '.',
+                        $entries
+                    );
+                    foreach ([substr(self::LICENSE, 2, 14), 'Re+Su', 'Re%2BSu', substr($kept, 3, 20)] as $part) {
+                        $this->assertStringNotContainsString($part, $entries, $when);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The License Key's places are found first in the entry about another
+     * element's error, and a humanconfidence under another key is left out.
+     */
+    public function testTheLicenseKeyIsFoundFirstInAnyElementsLogEntry(): void
+    {
+        $element = self::failing(new \RuntimeException('Mine ' . self::LICENSE . ' and more, x-other-sealed.'));
+        $pipeline = $this->pipeline(self::answer([]), [], null, null, true, null, $element);
+        // The first overlaps the License Key, so it is hidden only apart from it.
+        $this->process($pipeline, [
+            'query.humanconfidence' => substr(self::LICENSE, -4) . ' and more',
+            'header.humanconfidence' => 'x-other-sealed',
+        ]);
+        $this->assertStringContainsString(
+            'Mine (hidden) and more, [withheld].',
+            implode("\n", array_column($this->logged, 'message'))
+        );
+    }
+
+    /**
+     * A transaction that isn't sent is left out of the entry too, being the
+     * one kept for the page where the engine has no License Key or its
+     * discovery fails, also once it has been taken, and one the request itself
+     * came with.
+     */
+    public function testALogEntryAboutAnyElementsErrorHasNoTransactionThatIsNotSent(): void
+    {
+        $answer = self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']);
+        $failsDiscovery = static function (): string {
+            throw new \RuntimeException('No route');
+        };
+        foreach ([[['licenseKey' => ''], null], [[], $failsDiscovery]] as [$settings, $evidenceKeys]) {
+            $page = $this->newPage();
+            $kept = self::transactionOf($page);
+            $error = new \RuntimeException("Mine {$kept}.");
+            $pipeline = $this->pipeline($answer, $settings, null, $evidenceKeys, true, null, self::failing($error));
+            $flowData = $this->process($pipeline, [], $page->pageId());
+            $this->assertSame($error, $flowData->errors['other']);
+            $this->assertStringContainsString('Mine [withheld].', $this->loggedText());
+            $this->assertStringNotContainsString($kept, $this->loggedText());
+
+            // Another request for the same page takes it, and then the error is added.
+            $this->process($this->pipeline($answer), [], $page->pageId());
+            $this->assertSame($kept, $this->calls[0]['transaction']);
+            $text = $flowData->pipeline->getElement(Constants::DATA_KEY)->errorLogText("Late {$kept}.", $flowData);
+            $this->assertSame('Late [withheld].', $text);
+        }
+
+        foreach (['query.transaction', 'header.Transaction', 'CHALLENGE', 'cookie.challenge', 'other.TRANSACTION'] as $key) {
+            foreach ([self::SEALED, null] as $sealed) {
+                $error = new \RuntimeException('Mine the-requests-own-0123456789.');
+                $pipeline = $this->pipeline($answer, [], null, null, true, null, self::failing($error));
+                $this->process($pipeline, [
+                    'query.humanconfidence' => $sealed,
+                    $key => 'the-requests-own-0123456789',
+                ]);
+                $this->assertStringContainsString('Mine [withheld].', $this->loggedText(), $key);
+            }
+        }
+    }
+
+    /** An error of the site's own client has the transaction that isn't sent left out too. */
+    public function testAnErrorOfTheClientHasNoTransactionThatIsNotSent(): void
+    {
+        $page = $this->newPage();
+        $kept = self::transactionOf($page);
+        $pipeline = $this->pipeline(static function (array $fields) use ($kept): string {
+            throw new \RuntimeException("Refused {$kept}.");
+        }, ['licenseKey' => '']);
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $this->assertSame('Refused [withheld].', array_values($flowData->errors)[0]->getMessage());
+        $this->assertStringContainsString('Refused [withheld].', $this->loggedText());
+    }
+
+    /**
+     * The message of the exception made from several errors under one key
+     * has none of the values, and each error in it is as it was.
+     */
+    public function testTheMessageOfSeveralErrorsHasNoValue(): void
+    {
+        $page = $this->newPage();
+        $quoted = 'Mine ' . self::LICENSE . ', ' . self::SEALED . ', ' . self::transactionOf($page);
+        $error = new \RuntimeException($quoted);
+        $pipeline = $this->pipeline(self::answer([]), [], null, null, true, null, self::failing($error));
+        $flowData = $this->process($pipeline, [], $page->pageId());
+        $flowData->setError('other', $error);
+        $both = $flowData->errors['other'];
+        $this->assertSame([$error, $error], $both->errors);
+        $this->assertSame($quoted, $error->getMessage());
+        $shown = 'Mine (hidden), [withheld], [withheld]';
+        $this->assertSame("{$shown}\n{$shown}", $both->getMessage());
+    }
+
+    /**
+     * In a Pipeline of the derived cloud engine with no Cloud Request Engine,
+     * the entry about any element's error has no sealed result,
+     * transaction, or challenge of the Evidence either, whichever element
+     * runs first and where the error is added late.
+     */
+    public function testALogEntryHasNoValueWithNoCloudRequestEngine(): void
+    {
+        $logFile = $this->folder . '.log';
+        foreach (['query.humanconfidence', 'header.HumanConfidence', 'query.transaction', 'cookie.CHALLENGE'] as $key) {
+            foreach (['before', 'after', 'late'] as $when) {
+                $error = new \RuntimeException('Mine ' . self::SEALED . '.');
+                $elements = $when === 'late' ? [new DerivedCloudEngine()]
+                    : [self::failing($error), new DerivedCloudEngine()];
+                $pipeline = new Pipeline($when === 'after' ? array_reverse($elements) : $elements, [
+                    'logger' => new Logger('trace', [Logger::FILE_SETTING => $logFile]),
+                    'suppressProcessExceptions' => true,
+                ]);
+                $flowData = $pipeline->createFlowData();
+                $flowData->evidence->set($key, self::SEALED);
+                $flowData->process();
+                if ($when === 'late') {
+                    $flowData->setError('other', $error);
+                }
+                $log = (string) file_get_contents($logFile);
+                unlink($logFile);
+
+                $this->assertSame($error, $flowData->errors['other']);
+                $this->assertStringContainsString('Mine [withheld].', $log, "{$key} {$when}");
+                $this->assertStringNotContainsString(substr(self::SEALED, 5, 20), $log, "{$key} {$when}");
+            }
+        }
+        $this->assertSame('Mine.', (new DerivedCloudEngine())->errorLogText('Mine.', null));
+    }
+
+    private function loggedText(): string
+    {
+        return implode("\n", array_column($this->logged, 'message'));
+    }
+
+    /**
+     * With two Cloud Request Engines, each License Key is found before the
+     * request's values, whichever engine runs first, in another element's
+     * error and in an error of an engine's own client.
+     */
+    public function testEachLicenseKeyOfTwoEnginesIsFoundFirst(): void
+    {
+        $keys = ['FIRST-KEY-Q0123456', 'SECOND-KEY-Z9876543'];
+        $refuses = static function (array $fields) use ($keys): string {
+            throw new \RuntimeException('Refused ' . implode(' and ', $keys) . '.');
+        };
+        foreach ([$keys, array_reverse($keys)] as $order) {
+            foreach (['Q', 'Z', 'e'] as $transaction) {
+                $engines = [];
+                foreach ($order as $key) {
+                    $engines[] = $this->pipeline($refuses, ['licenseKey' => $key])->getElement(Constants::DATA_KEY);
+                }
+                $logger = $engines[1]->pipelines[0]->logger;
+                $error = new \RuntimeException('Mine ' . implode(' and ', $keys) . '.');
+                foreach ([[self::failing($error), ...$engines], [...$engines, self::failing($error)]] as $elements) {
+                    $this->logged = [];
+                    $flowData = (new Pipeline($elements, [
+                        'logger' => $logger,
+                        'suppressProcessExceptions' => true,
+                    ]))->createFlowData();
+                    $flowData->evidence->set('query.transaction', $transaction);
+                    $flowData->process();
+                    $flowData->setError('other', $error);
+
+                    $mine = str_replace($transaction, '[withheld]', 'Mine ') . '(hidden) and (hidden).';
+                    $refused = str_replace($transaction, '[withheld]', 'Refused ') . '(hidden) and (hidden).';
+                    $this->assertSame("{$mine}\n{$mine}", $flowData->errors['other']->getMessage());
+                    $this->assertSame(
+                        [$refused, $refused],
+                        array_map(
+                            static fn (\Throwable $each): string => $each->getMessage(),
+                            $flowData->errors[Constants::DATA_KEY]->errors
+                        )
+                    );
+                    $this->assertSame("{$refused}\n{$refused}", $flowData->errors[Constants::DATA_KEY]->getMessage());
+                    $entries = array_filter($this->logged, static fn (array $entry): bool => $entry['level'] === 'error');
+                    $this->assertCount(4, $entries);
+                    foreach ($entries as $entry) {
+                        $this->assertMatchesRegularExpression(
+                            '/ (' . preg_quote($mine, '/') . '|' . preg_quote($refused, '/') . ')$/D',
+                            str_replace("\n", ' ', $entry['message'])
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * With two Cloud Request Engines that each keep their own transactions,
+     * each finds the transaction the other keeps and withholds it whole,
+     * whichever runs first.
+     */
+    public function testEachTransactionOfTwoEnginesIsFoundWhole(): void
+    {
+        $stores = [$this->transactions, new HumanConfidenceTransactions($this->folder . DIRECTORY_SEPARATOR . 'second')];
+        try {
+            foreach ([$stores, array_reverse($stores)] as $order) {
+                foreach ($stores as $issuer) {
+                    $page = $issuer->newPage();
+                    $kept = self::transactionOf($page);
+                    $refuses = static function (array $fields) use ($kept): string {
+                        throw new \RuntimeException("4: {$kept}.");
+                    };
+                    $engines = [];
+                    foreach ($order as $store) {
+                        $engines[] = $this->pipeline($refuses, ['humanConfidenceTransactions' => $store])
+                            ->getElement(Constants::DATA_KEY);
+                    }
+                    $logger = $engines[1]->pipelines[0]->logger;
+                    $error = new \RuntimeException("5: {$kept}.");
+                    foreach ([[self::failing($error), ...$engines], [...$engines, self::failing($error)]] as $elements) {
+                        $this->logged = [];
+                        $flowData = (new Pipeline($elements, [
+                            'logger' => $logger,
+                            'suppressProcessExceptions' => true,
+                        ]))->createFlowData();
+                        $flowData->evidence->set('query.humanconfidencepage', $page->pageId());
+                        $flowData->evidence->set('query.transaction', substr($kept, 20, 2));
+                        $flowData->evidence->set('cookie.challenge', substr($kept, 7, 2));
+                        $flowData->process();
+                        $flowData->setError('other', $error);
+
+                        $this->assertSame("5: [withheld].\n5: [withheld].", $flowData->errors['other']->getMessage());
+                        $own = $flowData->errors[Constants::DATA_KEY];
+                        $this->assertSame("4: [withheld].\n4: [withheld].", $own->getMessage());
+                        foreach ($own->errors as $each) {
+                            $this->assertSame('4: [withheld].', $each->getMessage());
+                        }
+                        $entries = array_filter($this->logged, static fn (array $entry): bool => $entry['level'] === 'error');
+                        $this->assertCount(4, $entries);
+                        foreach ($entries as $entry) {
+                            $this->assertMatchesRegularExpression('/\n[45]: \[withheld\]\.$/D', $entry['message']);
+                        }
+                    }
+                }
+            }
+        } finally {
+            foreach (glob($this->folder . DIRECTORY_SEPARATOR . 'second' . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                unlink($file);
+            }
+            if (is_dir($this->folder . DIRECTORY_SEPARATOR . 'second')) {
+                rmdir($this->folder . DIRECTORY_SEPARATOR . 'second');
+            }
+        }
+    }
+
+    /**
+     * The transaction kept for the page is left out also where the request
+     * has no sealed result, and it stays kept.
+     */
+    public function testATransactionIsHiddenWithNoSealedResultAndStaysKept(): void
+    {
+        $answer = self::answer(['humanconfidence' => 'Low', 'humanconfidencesource' => 'Active']);
+        foreach ([true, false] as $first) {
+            $page = $this->newPage();
+            $kept = self::transactionOf($page);
+            $element = self::failing(new \RuntimeException("Mine {$kept}."));
+            $pipeline = $this->pipeline($answer, [], null, null, true, $first ? $element : null, $first ? null : $element);
+            $this->process($pipeline, ['query.humanconfidence' => null], $page->pageId());
+            $this->assertArrayNotHasKey('transaction', $this->calls[0]);
+            $this->assertStringContainsString('Mine [withheld].', $this->loggedText());
+
+            // The page's sealed result redeems with it afterwards.
+            $this->process($this->pipeline($answer), [], $page->pageId());
+            $this->assertSame($kept, $this->calls[0]['transaction']);
+        }
+    }
+
+    /** A fixed text is logged for an error whose message can't be searched. */
+    public function testAFixedTextIsLoggedWhereAMessageCannotBeSearched(): void
+    {
+        $pipeline = null;
+        $flowData = null;
+        $pipeline = $this->pipeline(static function (array $fields) use (&$pipeline, &$flowData): string {
+            // Makes what the engine searches with, and then breaks it.
+            $pipeline->getElement(Constants::DATA_KEY)->errorLogText('any', $flowData);
+            $last = new \ReflectionProperty(SealedHumanConfidence::class, 'lastHiddenText');
+            $others = new \ReflectionProperty(HiddenText::class, 'others');
+            if (PHP_VERSION_ID < 80100) {
+                $last->setAccessible(true);
+                $others->setAccessible(true);
+            }
+            $others->setValue($last->getValue()[1], [new \stdClass()]);
+            throw new \RuntimeException('Refused ' . self::SEALED . '.');
+        });
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->set('query.humanconfidence', self::SEALED);
+        try {
+            $flowData->process();
+        } finally {
+            $last = new \ReflectionProperty(SealedHumanConfidence::class, 'lastHiddenText');
+            if (PHP_VERSION_ID < 80100) {
+                $last->setAccessible(true);
+            }
+            $last->setValue(null, null);
+        }
+        $this->assertStringContainsString(SealedHumanConfidence::MESSAGE_NOT_LOGGED, $this->loggedText());
+        $this->assertStringNotContainsString(self::SEALED, $this->loggedText());
+    }
+
+    /** The warning about conflicting Evidence withholds each value in a text. */
+    public function testTheEvidenceConflictWarningWithholdsEachValue(): void
+    {
+        $engine = $this->pipeline(self::answer([]))->getElement(Constants::DATA_KEY);
+        $copy = str_repeat('a.', 2000) . '\\\\%61';
+        $evidence = [
+            'query.humanconfidence' => 'a',
+            'query.transaction' => 'b',
+            'query.challenge' => 'c',
+            'server.x-copy' => 'from the server',
+            'header.x-copy' => $copy,
+        ];
+        $texts = [];
+        set_error_handler(static function (int $level, string $message) use (&$texts): bool {
+            $texts[] = $message;
+
+            return true;
+        });
+        try {
+            $engine->addQueryData(['x-copy' => 'from the server'], $evidence, ['header.x-copy' => $copy]);
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertCount(1, $texts);
+        $this->assertStringContainsString(str_repeat('[withheld].', 2000), $texts[0]);
+        $this->assertStringNotContainsString('a.', $texts[0]);
+    }
+
+    /** The same value under nine names of the request is withheld. */
+    public function testAValueSentUnderNineNamesIsWithheld(): void
+    {
+        $flowData = $this->pipeline(self::answer([]))->createFlowData();
+        foreach (['query', 'header', 'cookie'] as $prefix) {
+            foreach (['humanconfidence', 'transaction', 'challenge'] as $name) {
+                $flowData->evidence->set($prefix . '.' . $name, 'a');
+            }
+        }
+        $hidden = SealedHumanConfidence::hiddenText(SealedHumanConfidence::valuesIn($flowData));
+
+        $run = str_repeat('a', 1000);
+        $this->assertSame(
+            '[withheld]\\[withheld]%[withheld]+[withheld]',
+            $hidden->hide($run . '\\' . $run . '%' . $run . '+' . $run)
+        );
+    }
+
+    /** A sealed result is withheld in the entry about a generated URL that isn't valid. */
+    public function testTheEntryAboutAUrlThatIsNotValidHasNoSealedResult(): void
+    {
+        $engine = $this->pipeline(self::answer([]))->getElement(Constants::DATA_KEY);
+        $pipeline = (new PipelineBuilder([
+            'javascriptBuilderSettings' => ['endpoint' => '/json'],
+            'suppressProcessExceptions' => true,
+        ]))->addLogger($engine->pipelines[0]->logger)->add($engine)->add(new DerivedCloudEngine())->build();
+        $sealed = str_replace('-', '+', self::SEALED) . '/Zm9v+YmFy==';
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->set('header.host', $sealed);
+        $flowData->evidence->set('query.humanconfidence', $sealed);
+        $flowData->process();
+        $this->assertStringContainsString('The generated URL "https://[withheld]/json" is not valid', $this->loggedText());
+        $this->assertStringNotContainsString('abcdefghijkl', $this->loggedText());
+    }
+
+    /**
+     * The warning about conflicting Evidence withholds a humanconfidence, a
+     * transaction, and a challenge, also where the content is asked for
+     * outside a request.
+     */
+    public function testTheEvidenceConflictWarningHasNoValueOutsideARequest(): void
+    {
+        $pipeline = $this->pipeline(self::answer([]));
+        $engine = $pipeline->getElement(Constants::DATA_KEY);
+        $texts = [];
+        set_error_handler(static function (int $level, string $message) use (&$texts): bool {
+            $texts[] = $message;
+
+            return true;
+        });
+        try {
+            foreach (['query.humanconfidence', 'header.Transaction', 'cookie.challenge'] as $key) {
+                $flowData = $pipeline->createFlowData();
+                $flowData->evidence->set($key, self::SEALED);
+                $flowData->evidence->set('server.x-copy', 'from the server');
+                $flowData->evidence->set('header.x-copy', 'a copy ' . self::SEALED);
+                $engine->getContent($flowData);
+                $evidence = $flowData->evidence->getAllIncludingUnaccepted();
+                $engine->addQueryData(['x-copy' => 'from the server'], $evidence, ['header.x-copy' => 'a copy ' . self::SEALED]);
+            }
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertCount(6, $texts);
+        foreach ($texts as $text) {
+            $this->assertStringContainsString('a copy [withheld]', $text);
+            $this->assertStringNotContainsString(substr(self::SEALED, 5, 20), $text);
+        }
+    }
+
+    /**
+     * The text of an error is searched for the values of the Flow Data given,
+     * and for the License Key of the engine asked.
+     */
+    public function testAnErrorIsSearchedForTheValuesOfTheFlowDataGiven(): void
+    {
+        $pipeline = $this->pipeline(static function (array $fields): string {
+            throw new \RuntimeException('Refused THE-OTHER-REQUESTS-VALUE.');
+        });
+        $engine = $pipeline->getElement(Constants::DATA_KEY);
+        $flowData = $this->process($pipeline);
+        $text = array_values($flowData->errors)[0]->getMessage();
+        $this->assertSame($text, $engine->errorLogText($text, $flowData));
+        $second = $this->pipeline(self::answer([]), ['licenseKey' => 'THE-OTHER-REQUESTS-VALUE']);
+        $this->assertSame(
+            'Refused (hidden).',
+            $second->getElement(Constants::DATA_KEY)->errorLogText($text, $flowData)
+        );
+        $id = spl_object_id($flowData);
+        unset($flowData);
+        gc_collect_cycles();
+
+        // PHP gives the place let go of last to the next object.
+        $fillers = [];
+        do {
+            $filler = new \stdClass();
+            $fillers[] = $filler;
+        } while (spl_object_id($filler) !== $id && count($fillers) < 5000);
+        array_pop($fillers);
+        unset($filler);
+        $other = $pipeline->createFlowData();
+        $this->assertSame($id, spl_object_id($other));
+        $other->evidence->set('query.humanconfidence', 'THE-OTHER-REQUESTS-VALUE');
+        $this->assertSame('Refused [withheld].', $engine->errorLogText($text, $other));
+    }
+
+    /**
+     * The transaction the call sends is left out also where it could be read
+     * only when it was taken.
+     */
+    public function testTheTransactionSentIsHiddenWhereItIsReadOnlyWhenItIsTaken(): void
+    {
+        $page = $this->newPage();
+        $kept = self::transactionOf($page);
+        $file = (glob($this->folder . DIRECTORY_SEPARATOR . '*.transaction') ?: [])[0];
+        rename($file, $file . '.away');
+        $pipeline = $this->pipeline(static function (array $fields): string {
+            throw new \RuntimeException("Refused {$fields['transaction']}.");
+        });
+        // The conflicting Evidence raises a warning after the first reads and
+        // before the transaction is taken.
+        set_error_handler(static function () use ($file): bool {
+            if (is_file($file . '.away')) {
+                rename($file . '.away', $file);
+            }
+
+            return true;
+        });
+        try {
+            $flowData = $this->process($pipeline, [
+                'header.user-agent' => 'one',
+                'server.user-agent' => 'two',
+            ], $page->pageId());
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame($kept, $this->calls[0]['transaction']);
+        $this->assertSame('Refused [withheld].', array_values($flowData->errors)[0]->getMessage());
+        $flowData->setError('other', new \RuntimeException("Mine {$kept}."));
+        $this->assertStringContainsString('Mine [withheld].', $this->loggedText());
+        $this->assertStringNotContainsString($kept, $this->loggedText());
+    }
+
+    /** Where an engine can't read the values, a fixed text is logged. */
+    public function testAFixedTextIsLoggedWhereTheValuesCannotBeRead(): void
+    {
+        $pipeline = $this->pipeline(self::answer([]));
+        foreach ([$pipeline, self::pipelineWithoutCloudRequestEngine(new DerivedCloudEngine())] as $each) {
+            $flowData = $each->createFlowData();
+            $flowData->evidence = new class ($flowData) extends Evidence {
+                public function getAllIncludingUnaccepted(): array
+                {
+                    throw new \LogicException('No Evidence.');
+                }
+            };
+            foreach ($each->flowElements as $element) {
+                if ($element instanceof CloudRequestEngine || $each !== $pipeline) {
+                    $this->assertSame(
+                        "The message of this error isn't logged, as it could not be read.",
+                        $element->errorLogText('Mine ' . self::SEALED, $flowData)
+                    );
+                }
+            }
+        }
+    }
+
+    /** A value that is part of a character leaves the answer JSON. */
+    public function testANullReasonStaysJsonWhereAValueIsPartOfACharacter(): void
+    {
+        $json = '{"xnullreason":"Caf\u00e9 \u00a9","x":null}';
+        $shown = json_decode(SealedHumanConfidence::hideInNullReasons(
+            $json,
+            SealedHumanConfidence::hiddenText(["\xA9"], [])
+        ), true);
+        $this->assertIsArray($shown);
+        $this->assertStringContainsString('[withheld]', $shown['xnullreason']);
+        $this->assertStringStartsWith('Caf', $shown['xnullreason']);
+    }
+
+    /**
+     * The reasons in the answer have the sealed result and the transaction
+     * left out, at any depth, and what is outside the reasons stays as it came.
+     */
+    public function testNoNullReasonHasTheSealedResultOrTheTransaction(): void
+    {
+        $sealed = self::SEALED . '/+"x';
+        $page = $this->newPage();
+        $kept = self::transactionOf($page);
+        $quote = static fn (string $text): string => (string) json_encode($text);
+        $body = '{ "derived" : {"humanconfidence":"Low",  "humanconfidencesource":null, %s "other": %s},' .
+            ' "list":[1.50, {"deep":{"X\u004eullReason" :%s}}], "warm\/th": "\u00e9 nullreason"}';
+        $answer = sprintf(
+            $body,
+            '"humanconfidencesourcenullreason": ' . $quote("No {$sealed}, {$kept} or " . self::LICENSE . '.') . ',',
+            $quote($sealed),
+            $quote('Not ' . substr($kept, 4, 20))
+        );
+        $shown = sprintf(
+            $body,
+            '"humanconfidencesourcenullreason": "No [withheld], [withheld] or (hidden).",',
+            $quote($sealed),
+            '"Not [withheld]"'
+        );
+        $pipeline = $this->pipeline(static fn (array $fields): string => $answer);
+        $flowData = $this->process($pipeline, ['query.humanconfidence' => $sealed], $page->pageId());
+        $this->assertSame([], $flowData->errors);
+        $this->assertSame($shown, $flowData->get(Constants::DATA_KEY)->get(Constants::JSON_RESPONSE_PROPERTY));
+        $this->assertSame('No [withheld], [withheld] or (hidden).', self::read($flowData)[1]);
+
+        // An answer with none of them is as it came.
+        $plain = sprintf($body, '"a\u006eullreason" : "No \u0076alue\/",', '"b"', '"\ud83d\ude00"');
+        $flowData = $this->process($this->pipeline(static fn (array $fields): string => $plain));
+        $this->assertSame($plain, $flowData->get(Constants::DATA_KEY)->get(Constants::JSON_RESPONSE_PROPERTY));
+    }
+
+    /**
+     * The reasons leave out a transaction the request has, or that is kept
+     * for its page, where it has no sealed result, so nothing was redeemed.
+     */
+    public function testNoNullReasonHasATransactionThatWasNotRedeemed(): void
+    {
+        $page = $this->newPage();
+        $kept = self::transactionOf($page);
+        $given = 'made-up-transaction-0123456789';
+        $cases = [
+            'a transaction' => [['query.transaction' => $given], $given],
+            'a challenge' => [['query.challenge' => $given], $given],
+            'one that is kept' => [['query.humanconfidencepage' => $page->pageId()], $kept],
+        ];
+        foreach ($cases as $name => [$evidence, $transaction]) {
+            foreach ([null, self::listingTheTransaction()] as $listed) {
+                $pipeline = $this->pipeline(self::answer([
+                    'humanconfidence' => 'Low',
+                    'humanconfidencesource' => null,
+                    'humanconfidencesourcenullreason' => "No {$transaction}, other-text-of-its-own.",
+                    'other' => $transaction,
+                ]), [], null, $listed);
+                $flowData = $this->process($pipeline, $evidence + ['query.humanconfidence' => null]);
+                $this->assertSame([], $flowData->errors, $name);
+                $this->assertSame(['Low', 'No [withheld], other-text-of-its-own.'], self::read($flowData), $name);
+                // What is outside a reason stays as it came.
+                $this->assertSame($transaction, $flowData->derived->other->value, $name);
+            }
+        }
+    }
+
+    /**
+     * A request that has a sealed result, a transaction, or a challenge, or a
+     * transaction kept for its page, is neither served from the cache nor
+     * stored in it.
+     */
+    public function testARequestWithAValueOfItsOwnDoesNotUseTheCache(): void
+    {
+        $page = $this->newPage();
+        $kept = self::transactionOf($page);
+        $given = 'made-up-value-0123456789';
+        $cases = [
+            'a sealed result' => [['query.humanconfidence' => $given], $given],
+            'one in a cookie' => [['cookie.humanconfidence' => $given], $given],
+            'a transaction' => [['query.transaction' => $given], $given],
+            'a transaction in a header' => [['header.Transaction' => $given], $given],
+            'a challenge' => [['cookie.challenge' => $given], $given],
+            'a kept transaction' => [['query.humanconfidencepage' => $page->pageId()], $kept],
+        ];
+        $none = ['query.humanconfidence' => null, 'query.humanconfidencepage' => null];
+        foreach ($cases as $name => [$evidence, $value]) {
+            $orders = ['with it first' => [true, false, false, true], 'without it first' => [false, true, false]];
+            foreach ($orders as $order => $requests) {
+                $cache = new class extends DataKeyedCache {
+                    /** @var array<string, mixed> */
+                    public array $entries = [];
+
+                    public function get($cacheKey)
+                    {
+                        return $this->entries[json_encode($cacheKey)] ?? null;
+                    }
+
+                    public function set($cacheKey, $value): void
+                    {
+                        $this->entries[json_encode($cacheKey)] = $value;
+                    }
+                };
+                $pipeline = $this->pipeline(self::answer(['othernullreason' => "No {$value}.", 'other' => null]), [], $cache);
+                foreach ($requests as $has) {
+                    $flowData = $this->process($pipeline, ($has ? $evidence : []) + $none);
+                    $this->assertSame(
+                        $has ? 'No [withheld].' : "No {$value}.",
+                        $flowData->derived->other->noValueMessage,
+                        "{$name}, {$order}"
+                    );
+                }
+                // The requests without it share one call, and one entry.
+                $this->assertCount(count(array_filter($requests)) + 1, $this->calls, "{$name}, {$order}");
+                $this->assertCount(1, $cache->entries, "{$name}, {$order}");
+            }
+        }
+    }
+
+    /** A failure to close an element of a Pipeline that isn't built is logged without the License Key. */
+    public function testTheEntryAboutAnElementThatDoesNotCloseHasNoLicenseKey(): void
+    {
+        $element = new class extends FlowElement {
+            public string $text = '';
+
+            public function close(): void
+            {
+                throw new \RuntimeException($this->text);
+            }
+        };
+        $element->text = 'Mine ' . self::LICENSE . '.';
+        $pipeline = $this->pipeline(self::answer([]));
+        $builder = new PipelineBuilder(['logger' => $pipeline->logger]);
+        $close = new \ReflectionMethod(PipelineBuilder::class, 'closeBuilt');
+        if (PHP_VERSION_ID < 80100) {
+            $close->setAccessible(true);
+        }
+        $close->invoke($builder, [$element, $pipeline->getElement(Constants::DATA_KEY)]);
+        $this->assertCount(1, $this->logged);
+        $this->assertStringStartsWith('Could not close ', $this->logged[0]['message']);
+        $this->assertStringEndsWith(': Mine (hidden).', $this->logged[0]['message']);
+    }
+
+    /** The transactions kept go with their Flow Data, and aren't among the engine's own values. */
+    public function testTheEngineShowsNoTransactionItSent(): void
+    {
+        $kept = [];
+        $pipeline = $this->pipeline(self::answer([]));
+        $sent = new \ReflectionProperty(CloudRequestEngine::class, 'transactionsKept');
+        if (PHP_VERSION_ID < 80100) {
+            $sent->setAccessible(true);
+        }
+        // What the tests before this one left is not counted.
+        $sent->setValue(null, []);
+        for ($i = 0; $i < 3; ++$i) {
+            $page = $this->newPage();
+            $kept[] = self::transactionOf($page);
+            $this->process($pipeline, [], $page->pageId());
+        }
+        gc_collect_cycles();
+        $flowData = $this->process($pipeline);
+        $this->assertSame([[$this->calls[3]['transaction']]], array_column($sent->getValue(), 1));
+        $engine = $pipeline->getElement(Constants::DATA_KEY);
+        // Its own values only, as the client and the Pipeline hold the test.
+        $own = array_filter((array) $engine, static fn ($value) => !is_object($value));
+        unset($own['pipelines']);
+        $shown = (string) json_encode($own);
+        foreach ($kept as $transaction) {
+            $this->assertStringNotContainsString($transaction, $shown);
+        }
+        $this->assertStringNotContainsString($this->calls[3]['transaction'], $shown);
+        $this->assertNotNull($flowData);
+    }
+
+    /** What replaced the key isn't searched for the sealed result. */
+    public function testWhatReplacedTheLicenseKeyIsNotSearchedAgain(): void
+    {
+        foreach (['hidden', 'withheld', '(', 'hid', 'd)'] as $sealed) {
+            $pipeline = $this->pipeline(static function (array $fields): string {
+                $text = 'Is ' . $fields['license'] . '.';
+                throw new CloudRequestException($text, 400, [], [$text], [$text]);
+            });
+            $flowData = $this->process($pipeline, ['query.humanconfidence' => $sealed]);
+            $error = array_values($flowData->errors)[0];
+            $this->assertInstanceOf(CloudRequestException::class, $error);
+            $this->assertSame(
+                ['Is (hidden).', ['Is (hidden).'], ['Is (hidden).']],
+                [$error->getMessage(), $error->errors, $error->warnings]
+            );
+            $entries = array_filter($this->logged, static fn (array $entry): bool => $entry['level'] === 'error');
+            $this->assertNotEmpty($entries);
+            foreach (array_column($entries, 'message') as $entry) {
+                $this->assertStringEndsWith('Is (hidden).', $entry);
+            }
+        }
+    }
+
+    /** The License Key is hidden in the headers of an error. */
+    public function testTheLicenseKeyIsHiddenInTheHeadersOfAnError(): void
+    {
+        $pipeline = $this->pipeline(static function (array $fields): string {
+            throw new CloudRequestException('Wait 60', 429, [
+                'Retry-After' => '60',
+                'X-60' => ['60', $fields['license']],
+                'X-' . $fields['license'] => 'name',
+            ]);
+        });
+        $flowData = $this->process($pipeline, ['query.humanconfidence' => '60']);
+        $error = array_values($flowData->errors)[0];
+        $this->assertInstanceOf(CloudRequestException::class, $error);
+        $this->assertSame(429, $error->httpStatusCode);
+        $this->assertSame('Wait [withheld]', $error->getMessage());
+        $this->assertSame(
+            ['Retry-After' => '60', 'X-60' => ['60', '(hidden)'], 'X-(hidden)' => 'name'],
+            $error->responseHeaders
+        );
+    }
+
+    public function testASealedResultIsHiddenInTheMessageOfAnError(): void
+    {
+        foreach ([str_repeat('Ab1.', 1000), str_repeat('+', 4000)] as $sealed) {
+            $pipeline = $this->pipeline(static function (array $fields) use ($sealed): string {
+                throw new CloudRequestException(
+                    'Refused ' . strtolower($fields['license']) . " and {$sealed} end",
+                    400
+                );
+            });
+            $error = array_values($this->process($pipeline, ['query.humanconfidence' => $sealed])->errors)[0];
+            $this->assertTrue($error->getMessage() === 'Refused (hidden) and [withheld] end');
+        }
+    }
+
+    /** A sealed result is withheld beside a text that is like it. */
+    public function testASealedResultIsHiddenBesideATextLikeIt(): void
+    {
+        foreach (self::resultsAndTextsLikeThem() as $name => [$sealed, $beside]) {
+            $error = 'Refused ' . self::LICENSE . " and {$sealed} {$beside}";
+            $shown = $this->refusalFor($sealed, [$error])->getMessage();
+            // A part of the sealed result is withheld too, so all of it is.
+            $this->assertSame('Refused (hidden) and [withheld] [withheld]', $shown, $name);
+        }
+    }
+
+    /** A sealed result is withheld in an answer that lists errors. */
+    public function testASealedResultIsHiddenInAnAnswerThatListsErrors(): void
+    {
+        $errors = array_map(static fn (int $i): string => "entry {$i}", range(1, 500));
+        foreach ([
+            str_repeat('b', 4000),
+            substr(str_repeat(strrev(implode('', array_map('md5', range(1, 100)))), 2), 0, 4000),
+        ] as $sealed) {
+            $error = $this->refusalFor($sealed, array_merge($errors, [self::LICENSE, $sealed]));
+            $this->assertSame(array_merge($errors, ['(hidden)', '[withheld]']), $error->errors);
+        }
+    }
+
+    /**
+     * Sealed results, each with a text like it to put beside it.
+     *
+     * @return array<string, array{string, string}>
+     */
+    private static function resultsAndTextsLikeThem(): array
+    {
+        $run = str_repeat('a', 400);
+        $text = str_repeat('a', 3200);
+
+        return [
+            'one other letter in the middle' => ["{$run}b{$run}", $text],
+            'one other letter second' => ["ab{$run}{$run}", $text],
+            'one other letter last' => ["{$run}{$run}b", $text],
+            'one letter alone' => [$run, $text],
+            'one that repeats' => [str_repeat('ab', 400) . 'a', str_repeat('ab', 400)],
+        ];
+    }
+
+    /**
+     * The error for a cloud service that refuses the sealed result with the
+     * errors given.
+     *
+     * @param array<string> $errors
+     */
+    private function refusalFor(string $sealed, array $errors): CloudRequestException
+    {
+        $pipeline = $this->pipeline(static function (array $fields) use ($errors): string {
+            throw new CloudRequestException(implode(',', $errors), 400, [], $errors);
+        });
+        $error = array_values($this->process($pipeline, ['query.humanconfidence' => $sealed])->errors)[0];
+        $this->assertInstanceOf(CloudRequestException::class, $error);
+
+        return $error;
     }
 
     /**

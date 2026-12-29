@@ -117,9 +117,24 @@ class StubNamedNativeEngine
         return $result;
     }
 
+    public function getProduct(): string
+    {
+        return 'Enterprise';
+    }
+
     /**
-     * The metadata, of which only the lookup of one property by name is
-     * given.
+     * The name of each property of the data set in use, in its order.
+     *
+     * @return array<string>
+     */
+    public function names(): array
+    {
+        return array_keys($this->types);
+    }
+
+    /**
+     * The metadata, of which the properties are given, each in one
+     * component.
      */
     public function getMetaData(): object
     {
@@ -131,6 +146,16 @@ class StubNamedNativeEngine
                 $this->engine = $engine;
             }
 
+            public function getComponentForProperty(object $property): object
+            {
+                return new class {
+                    public function getName(): string
+                    {
+                        return 'Network';
+                    }
+                };
+            }
+
             public function getProperties(): object
             {
                 return new class ($this->engine) {
@@ -139,6 +164,16 @@ class StubNamedNativeEngine
                     public function __construct(StubNamedNativeEngine $engine)
                     {
                         $this->engine = $engine;
+                    }
+
+                    public function getSize(): int
+                    {
+                        return count($this->engine->names());
+                    }
+
+                    public function getByIndex(int $index): ?object
+                    {
+                        return $this->engine->property($this->engine->names()[$index]);
                     }
 
                     public function getByKey(string $name): ?object
@@ -188,6 +223,16 @@ class StubNamedNativeEngine
             public function getType(): string
             {
                 return $this->type;
+            }
+
+            public function getDescription(): string
+            {
+                return $this->name . ' of the network';
+            }
+
+            public function getDataFilesWherePresent(): StubSwigList
+            {
+                return new StubSwigList(['Enterprise']);
             }
 
             public function getCategory(): string

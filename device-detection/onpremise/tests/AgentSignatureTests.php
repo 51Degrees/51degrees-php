@@ -36,15 +36,12 @@ use fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Device detection from the data file, then the agent signature element:
- * a desktop Chrome User-Agent, which device detection does not read as a
- * crawler's, gives IsCrawler true where the request carries a Web Bot Auth
- * signature, for each outcome, and on a data file without IsCrawler too.
- * The signature is made with the RFC 9421 Appendix B.1.4 test key. Human
- * Confidence also needs IP intelligence, so the agent signature package's
- * own tests show it gives Low.
+ * Device detection from the data file with the agent signature element in the
+ * same Pipeline, before it or after it. The device data is what device
+ * detection gives without the element, for each outcome of the signature. The
+ * signature is made with the RFC 9421 Appendix B.1.4 test key.
  *
- * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#setting-iscrawler
+ * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md
  */
 class AgentSignatureTests extends TestCase
 {
@@ -58,69 +55,73 @@ class AgentSignatureTests extends TestCase
     private const NOW = 1735689700;
 
     /**
-     * @return array<string, array{0: string}>
+     * @return array<string, array{0: string, 1: bool}>
      */
     public static function outcomes(): array
     {
-        return [
-            'Invalid' => ['Invalid'],
-            'Unverified' => ['Unverified'],
-            'Timeout' => ['Timeout'],
-            'Verified' => ['Verified'],
-        ];
+        $cases = [];
+        foreach (['Absent', 'Invalid', 'Unverified', 'Timeout', 'Verified'] as $status) {
+            $cases[$status . ', after device detection'] = [$status, false];
+            $cases[$status . ', before device detection'] = [$status, true];
+        }
+
+        return $cases;
     }
 
     /**
      * @dataProvider outcomes
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('outcomes')]
-    public function testASignedDesktopChromeRequestIsACrawler(string $status): void
+    public function testTheDeviceDataIsAsDeviceDetectionGivesIt(string $status, bool $first): void
     {
-        $unsigned = $this->processed([], 'answer');
-        $signed = $this->processed(
-            self::signed($status === 'Invalid' ? self::CREATED + 10 : 4889289600),
-            ['Unverified' => 'error', 'Timeout' => 'hold'][$status] ?? 'answer'
-        );
+        $evidence = $status === 'Absent'
+            ? []
+            : self::signed($status === 'Invalid' ? self::CREATED + 10 : 4889289600);
+        $element = $this->element(['Unverified' => 'error', 'Timeout' => 'hold'][$status] ?? 'answer');
+        $device = new DeviceDetectionOnPremise();
 
-        $this->assertSame([], $signed->errors);
-        $this->assertSame($status, $signed->get('agent-signature')->get('AgentSignature')->value);
-        $this->assertTrue($signed->get('device')->get('IsCrawler')->value);
-        $this->assertSame('Chrome', $signed->get('device')->get('BrowserName')->value);
-        if ($this->dataFileHasIsCrawler()) {
-            $this->assertFalse($unsigned->get('device')->get('IsCrawler')->value);
-            $this->assertSame('True', $signed->get('device')->getValueAsString('IsCrawler')->value);
-        }
-    }
+        $without = self::process(self::pipeline([new DeviceDetectionOnPremise()]), $evidence);
+        $with = self::process(self::pipeline($first ? [$element, $device] : [$device, $element]), $evidence);
 
-    public function testARequestWithNoSignatureIsLeftAsDeviceDetectionGaveIt(): void
-    {
-        $flowData = $this->processed([], 'answer');
-
-        $this->assertSame('Absent', $flowData->get('agent-signature')->get('AgentSignature')->value);
-        if ($this->dataFileHasIsCrawler()) {
-            $this->assertFalse($flowData->get('device')->get('IsCrawler')->value);
-        } else {
-            $this->expectException(\Exception::class);
-            $flowData->get('device')->get('IsCrawler');
-        }
-    }
-
-    private function dataFileHasIsCrawler(): bool
-    {
-        return (new DeviceDetectionOnPremise())->findProperty('IsCrawler') !== null;
+        $this->assertSame([], $with->errors);
+        $this->assertSame($status, $with->get('agent-signature')->get('AgentSignature')->value);
+        $this->assertSame('Chrome', $with->get('device')->get('BrowserName')->value);
+        $this->assertSame(self::deviceValues($without), self::deviceValues($with));
     }
 
     /**
-     * @param array<string, string> $evidence
+     * Each device Property the data file has, with its value or the message
+     * of one without, and what reading IsCrawler gives, which the free data
+     * file does not have.
+     *
+     * @return array<string, mixed>
      */
-    private function processed(array $evidence, string $directory): FlowData
+    private static function deviceValues(FlowData $flowData): array
     {
-        $pipeline = new Pipeline(
-            [new DeviceDetectionOnPremise(), $this->element($directory)],
-            ['logger' => new Logger(null), 'suppressProcessExceptions' => true]
-        );
+        $values = [];
+        foreach ($flowData->pipeline->getElement('device')->getProperties() as $property) {
+            // What one process of the engine did, and not what it found.
+            if (($property['category'] ?? '') === 'Device Metrics') {
+                continue;
+            }
+            $value = $flowData->get('device')->get($property['name']);
+            $values[$property['name']] = $value->hasValue ? $value->value : $value->noValueMessage;
+        }
+        try {
+            $values['read IsCrawler'] = $flowData->get('device')->get('IsCrawler')->value;
+        } catch (\Exception $e) {
+            $values['read IsCrawler'] = $e->getMessage();
+        }
 
-        return self::process($pipeline, $evidence);
+        return $values;
+    }
+
+    /**
+     * @param array<\fiftyone\pipeline\core\FlowElement> $elements
+     */
+    private static function pipeline(array $elements): Pipeline
+    {
+        return new Pipeline($elements, ['logger' => new Logger(null), 'suppressProcessExceptions' => true]);
     }
 
     /**

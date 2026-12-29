@@ -78,29 +78,6 @@ final class SignatureCandidate
     }
 
     /**
-     * Whether the headers carry a Web Bot Auth signature: a Signature-Input
-     * member whose value is an Inner List with tag="web-bot-auth" as a
-     * String, whose label is also a Signature member whose value is a Byte
-     * Sequence. Whether it checks out does not matter.
-     *
-     * @param array<string, SfMember> $input
-     * @param array<string, SfMember> $signature
-     */
-    public static function carriesWebBotAuth(array $input, array $signature): bool
-    {
-        foreach ($input as $label => $member) {
-            if ($member->isInnerList &&
-                ($member->parameters['tag'] ?? null) === Constants::TAG_WEB_BOT_AUTH &&
-                isset($signature[$label]) &&
-                $signature[$label]->bytes() !== null) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Pairs one Signature-Input member with the Signature member of the same
      * label, or gives null where the input is not an Inner List or the
      * signature is missing or not a Byte Sequence.

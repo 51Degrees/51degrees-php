@@ -21,7 +21,7 @@
   <testsuites>
     <testsuite name="Unit">
       <file>tests/ReadOnlyTests.php</file>
-      <file>tests/IsCrawlerTests.php</file>
+      <file>tests/DeviceDataTests.php</file>
       <file>tests/ParityTests.php</file>
       <file>tests/SignatureBaseLimitTests.php</file>
       <file>tests/VerificationTests.php</file>

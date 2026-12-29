@@ -55,17 +55,6 @@ class ReadOnlyTests extends TestCase
         $this->assertCount(2, $logger->warnings);
     }
 
-    public function testTheElementCannotSetAValueOnceProcessed(): void
-    {
-        $flowData = Harness::process(
-            Harness::pipeline([SourceEngine::desktopChrome(), Harness::element(Harness::answering())]),
-            Harness::signed()
-        );
-
-        $this->expectException(\Exception::class);
-        $flowData->setValue('device', 'IsCrawler', new AspectPropertyValue(null, false));
-    }
-
     private static function keepingLogger(): Logger
     {
         return new class ('warning') extends Logger {

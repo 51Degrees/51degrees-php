@@ -59,13 +59,11 @@ final class SourceEngine extends Engine
     /**
      * The data device detection gives a desktop Chrome browser, released
      * recently and in view, which Human Confidence reads as High.
-     *
-     * @param bool $withIsCrawler false for a data file without IsCrawler,
-     *   such as the Lite file
      */
-    public static function desktopChrome(bool $withIsCrawler = true): self
+    public static function desktopChrome(): self
     {
-        $values = [
+        return new self('device', [
+            'IsCrawler' => false,
             'HasWebDriver' => false,
             'IsHeadless' => false,
             'IsVisible' => true,
@@ -74,12 +72,7 @@ final class SourceEngine extends Engine
             'BrowserPreviewYear' => 0,
             'BrowserPreviewAge' => 0,
             'BrowserName' => 'Chrome',
-        ];
-        if ($withIsCrawler) {
-            $values = ['IsCrawler' => false] + $values;
-        }
-
-        return new self('device', $values);
+        ]);
     }
 
     /**

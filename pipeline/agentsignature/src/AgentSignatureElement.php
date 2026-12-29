@@ -53,10 +53,7 @@ use fiftyone\pipeline\core\Pipeline;
  * signature against a key the agent publishes, and reports what it proves
  * in the agent-signature data.
  *
- * A request that carries a Web Bot Auth signature says it was sent by an
- * automated agent, whether or not the signature checks out, so the element
- * also sets IsCrawler true in the device data that device detection added.
- * It must therefore come after device detection in the Pipeline.
+ * The element writes only its own data.
  *
  * Settings, by name in any letter case, where periods are whole
  * milliseconds: CacheSize, CacheLifetime, NegativeCacheLifetime,
@@ -322,16 +319,6 @@ class AgentSignatureElement extends FlowElement
     }
 
     /**
-     * The device data, whose IsCrawler the element sets.
-     *
-     * @return array<string>
-     */
-    public function getSharedDataKeys(): array
-    {
-        return [Constants::DEVICE_DATA_KEY];
-    }
-
-    /**
      * How many key directory fetches the element has started.
      */
     public function fetchCount(): int
@@ -364,16 +351,6 @@ class AgentSignatureElement extends FlowElement
         foreach ($this->ignoredRegistries as $registry) {
             self::write($pipeline, 'warning', sprintf(Messages::LOG_REGISTRY_IGNORED, Messages::loggable(AddressCheck::shown($registry))));
         }
-        $at = null;
-        foreach (array_values($pipeline->flowElements) as $index => $element) {
-            if ($element === $this) {
-                $at = $index;
-            } elseif ($at !== null && strcasecmp($element->dataKey, Constants::DEVICE_DATA_KEY) === 0) {
-                self::write($pipeline, 'warning', Messages::LOG_IS_CRAWLER_POSITION);
-
-                return;
-            }
-        }
     }
 
     public function processInternal(FlowData $flowData): void
@@ -402,10 +379,9 @@ class AgentSignatureElement extends FlowElement
             return;
         }
 
-        $webBotAuth = false;
         $this->texts->begin($flowData);
         try {
-            $outcome = $this->evaluate($flowData, $prefix, $signature, $input, $webBotAuth);
+            $outcome = $this->evaluate($flowData, $prefix, $signature, $input);
         } finally {
             $this->texts->end();
             $this->dictionaries = [];
@@ -413,23 +389,11 @@ class AgentSignatureElement extends FlowElement
             $this->authority = false;
         }
         $flowData->setElementData(new AgentSignatureData($this, self::values($outcome)));
-
-        // A request that carries a Web Bot Auth signature says it comes from
-        // an agent, whether or not the signature checks out and whatever its
-        // User-Agent says, so every element after this one sees that.
-        if ($webBotAuth) {
-            $flowData->setValue(
-                Constants::DEVICE_DATA_KEY,
-                Constants::PROPERTY_IS_CRAWLER,
-                new AspectPropertyValue(null, true)
-            );
-        }
     }
 
-    private function evaluate(FlowData $flowData, string $prefix, ?string $signatureHeader, ?string $inputHeader, bool &$webBotAuth): AgentSignatureOutcome
+    private function evaluate(FlowData $flowData, string $prefix, ?string $signatureHeader, ?string $inputHeader): AgentSignatureOutcome
     {
         $outcome = new AgentSignatureOutcome();
-        $webBotAuth = false;
         $input = $inputHeader === null ? null : $this->dictionary($inputHeader);
         $signature = $signatureHeader === null || $input === null
             ? null
@@ -437,7 +401,6 @@ class AgentSignatureElement extends FlowElement
         if ($input === null || $signature === null) {
             return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);
         }
-        $webBotAuth = SignatureCandidate::carriesWebBotAuth($input, $signature);
         $candidates = SignatureCandidate::build($input, $signature);
         if ($candidates === null) {
             return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_MALFORMED, Messages::NO_VALUE_MALFORMED);

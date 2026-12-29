@@ -69,7 +69,6 @@ class SharedCacheTests extends TestCase
         $this->assertSame(1, $first->fetchCount());
         $this->assertSame(0, $second->fetchCount());
         $this->assertSame([], $secondClient->started);
-        $this->assertTrue(Harness::isCrawler($two));
     }
 
     public function testWithNoCacheSuppliedEachElementKeepsItsOwnDirectories(): void

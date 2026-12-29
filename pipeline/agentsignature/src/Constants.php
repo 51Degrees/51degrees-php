@@ -90,8 +90,6 @@ final class Constants
     // Protocol values.
     public const TAG_WEB_BOT_AUTH = 'web-bot-auth';
     public const TAG_DIRECTORY = 'http-message-signatures-directory';
-    public const DEVICE_DATA_KEY = 'device';
-    public const PROPERTY_IS_CRAWLER = 'IsCrawler';
     public const DIRECTORY_PATH = '/.well-known/http-message-signatures-directory';
     public const DIRECTORY_MEDIA_TYPE = 'application/http-message-signatures-directory+json';
     public const JSON_MEDIA_TYPE = 'application/json';

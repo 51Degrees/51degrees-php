@@ -88,6 +88,21 @@ class TranslationEvidenceCaseTests extends TestCase
     }
 
     /**
+     * An Element accepts only the Evidence that can change its results.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/advertize-accepted-evidence.md
+     */
+    public function testNoEvidenceIsAcceptedWithAFixedLanguage(): void
+    {
+        foreach ([[], ['FixedLanguage' => 'fr_FR']] as $fixed) {
+            $filter = (new TranslationEngine(['SourceElementDataKey' => 'ip'] + $fixed))->getEvidenceKeyFilter();
+            foreach (['query.translation', 'query.accept-language', 'header.accept-language'] as $key) {
+                $this->assertSame($fixed === [], $filter->filterEvidenceKey($key), $key);
+            }
+        }
+    }
+
+    /**
      * A key the engine does not read is still not read, whatever letters it
      * carries, so matching without regard to case has not widened the set of
      * keys the locale can come from.

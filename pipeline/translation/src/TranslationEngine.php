@@ -190,9 +190,13 @@ class TranslationEngine extends Engine
         return $value;
     }
 
+    /**
+     * The keys the language is chosen from, and none with a fixed language,
+     * as an Element accepts only the Evidence that can change its results.
+     */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter(self::EVIDENCE_KEYS);
+        return new BasicListEvidenceKeyFilter($this->fixedLanguage === null ? self::EVIDENCE_KEYS : []);
     }
 
     public function processInternal(FlowData $flowData): void

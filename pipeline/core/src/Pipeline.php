@@ -430,6 +430,28 @@ class Pipeline
     }
 
     /**
+     * Whether the Flow Data keeps the Evidence key for an element to read
+     * where no element accepts it. With a JavaScript Builder in the Pipeline
+     * every query key is kept. A key that is only kept is not in this
+     * Pipeline's Evidence key filter.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+     */
+    public function keepsEvidenceKey(string $key): bool
+    {
+        if (stripos($key, 'query.') !== 0) {
+            return false;
+        }
+        foreach ($this->flowElements as $element) {
+            if ($element instanceof JavascriptBuilderElement) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether an element in the Pipeline accepts any of the request line
      * keys, being Evidence::REQUEST_METHOD_KEY, REQUEST_PATH_KEY and
      * REQUEST_QUERY_KEY. Evidence::setFromWebRequest adds the three only

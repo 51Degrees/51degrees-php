@@ -28,6 +28,7 @@ use fiftyone\pipeline\core\EvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\JavascriptBuilderElement;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\Utils;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -78,6 +79,83 @@ class JavaScriptBuilderAcceptedEvidenceTests extends TestCase
         ]);
 
         $this->assertSame('{"accepted":"kept"}', $this->parameters($script));
+    }
+
+    /**
+     * An element can read a query value it does not accept, by its key or
+     * among all the evidence, and the script does not carry it.
+     */
+    public function testAnElementReadsAQueryValueItDoesNotAccept()
+    {
+        $element = self::reader();
+        $flowData = (new PipelineBuilder([
+            'javascriptBuilderSettings' => ['endpoint' => '/json', 'minify' => false],
+        ]))->add($element)->build()->createFlowData();
+        $flowData->evidence->set('header.host', 'example.com');
+        $flowData->evidence->set('query.campaign', 'winter');
+        $flowData->evidence->set('cookie.campaign', 'summer');
+        $flowData->process();
+
+        $this->assertSame(['winter', 'winter', null], $element->read);
+        $this->assertSame('winter', $element->all['query.campaign'] ?? null);
+        $this->assertArrayNotHasKey('cookie.campaign', $element->all);
+        $this->assertArrayNotHasKey('query.campaign', $flowData->evidence->getAllAccepted());
+        $this->assertFalse($flowData->pipeline->getEvidenceKeyFilter()->filterEvidenceKey('query.campaign'));
+        $script = $flowData->javascriptbuilder->javascript;
+        $this->assertStringContainsString('example.com/json', $script);
+        $this->assertStringNotContainsString('winter', $script);
+    }
+
+    public function testWithNoBuilderAQueryValueNoElementAcceptsIsNotRead()
+    {
+        $element = self::reader();
+        $flowData = (new PipelineBuilder(['addJavaScriptBuilder' => false]))
+            ->add($element)->build()->createFlowData();
+        $flowData->evidence->set('query.campaign', 'winter');
+        $flowData->process();
+
+        $this->assertSame([null, null, null], $element->read);
+        $this->assertSame([], $element->all);
+    }
+
+    /**
+     * The ETag of a client side response goes by the accepted evidence.
+     */
+    public function testAQueryValueNoElementAcceptsLeavesTheETag()
+    {
+        $etags = [];
+        foreach ([[], ['query.campaign' => 'winter'], ['query.fod-js-object-name' => 'other']] as $evidence) {
+            $flowData = (new PipelineBuilder())->add(self::reader())->build()->createFlowData();
+            $flowData->evidence->setArray($evidence);
+            $etags[] = Utils::javascriptResponse($flowData, ['REQUEST_METHOD' => 'GET'])->headers['ETag'];
+        }
+
+        $this->assertSame($etags[0], $etags[1]);
+        $this->assertNotSame($etags[0], $etags[2]);
+    }
+
+    /**
+     * An element that accepts no evidence and records what it can read.
+     */
+    private static function reader(): FlowElement
+    {
+        return new class () extends FlowElement {
+            public string $dataKey = 'reading';
+
+            /** @var array<mixed> */
+            public array $read = [];
+
+            /** @var array<string, mixed> */
+            public array $all = [];
+
+            public function processInternal($flowData): void
+            {
+                foreach (['query.campaign', 'Query.Campaign', 'cookie.campaign'] as $key) {
+                    $this->read[] = $flowData->evidence->get($key);
+                }
+                $this->all = $flowData->evidence->getAll();
+            }
+        };
     }
 
     /**

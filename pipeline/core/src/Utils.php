@@ -356,7 +356,7 @@ class Utils
             throw new \LogicException(Messages::CLIENT_SIDE_PROCESSED);
         }
 
-        $opaqueTag = self::opaqueTag($flowData->evidence->getAll());
+        $opaqueTag = self::opaqueTag($flowData->evidence->getAllAccepted());
         $etag = 'W/"' . $opaqueTag . '"';
         $cacheControl = 'max-age=' . $maxAgeSeconds . ', private';
         $vary = self::vary($flowData, $server);
@@ -407,9 +407,9 @@ class Utils
     }
 
     /**
-     * A SHA-256 hash of the Evidence, which is the same in every process,
-     * so a browser revalidating against another process, after a restart
-     * or behind a load balancer, still matches.
+     * A SHA-256 hash of the accepted Evidence, which is the same in every
+     * process, so a browser revalidating against another process, after a
+     * restart or behind a load balancer, still matches.
      *
      * @param array<string, mixed> $evidence
      */

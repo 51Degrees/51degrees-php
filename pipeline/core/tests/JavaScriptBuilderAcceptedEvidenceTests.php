@@ -119,6 +119,38 @@ class JavaScriptBuilderAcceptedEvidenceTests extends TestCase
     }
 
     /**
+     * A kept value set again in other letters is replaced under the letters
+     * it was first set with, and is among all the values set.
+     */
+    public function testAKeptQueryValueSetAgainIsReplaced()
+    {
+        $flowData = (new PipelineBuilder())->add(self::reader())->build()->createFlowData();
+        $flowData->evidence->set('query.Campaign', 'winter');
+        $flowData->evidence->set('QUERY.campaign', 'summer');
+
+        $this->assertSame(['query.Campaign' => 'summer'], $flowData->evidence->getAll());
+        $this->assertSame(['query.Campaign' => 'summer'], $flowData->evidence->getAllIncludingUnaccepted());
+        $this->assertSame([], $flowData->evidence->getAllAccepted());
+    }
+
+    /**
+     * The query values of a web request are kept too.
+     */
+    public function testTheQueryValuesOfAWebRequestAreKept()
+    {
+        $element = self::reader();
+        $flowData = (new PipelineBuilder())->add($element)->build()->createFlowData();
+        $flowData->evidence->setFromWebRequest(
+            ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'example.com'],
+            ['campaign' => 'summer'],
+            ['campaign' => 'winter']
+        );
+        $flowData->process();
+
+        $this->assertSame(['winter', 'winter', null], $element->read);
+    }
+
+    /**
      * The ETag of a client side response goes by the accepted evidence.
      */
     public function testAQueryValueNoElementAcceptsLeavesTheETag()

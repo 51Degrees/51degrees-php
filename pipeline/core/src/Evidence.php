@@ -631,7 +631,8 @@ class Evidence
     }
 
     /**
-     * Get all evidence, apart from the web request that get() returns under
+     * Get all evidence an element accepts and the query values the Pipeline
+     * keeps, apart from the web request that get() returns under
      * server.http-request.
      *
      * @return array<string, int|string>
@@ -650,7 +651,7 @@ class Evidence
      */
     public function getAllAccepted(): array
     {
-        return array_diff_key($this->evidence, $this->kept);
+        return array_diff_key($this->getAll(), $this->kept);
     }
 
     /**

@@ -196,6 +196,13 @@ class Pipeline
     private EvidenceKeyFilter $evidenceKeyFilter;
 
     /**
+     * Whether a JavaScript Builder is in the Pipeline, so that the Flow Data
+     * keeps every query key. The elements do not change once the Pipeline is
+     * built, so the constructor settles it once.
+     */
+    private bool $keepsQueryEvidence = false;
+
+    /**
      * Pipeline constructor.
      *
      * @param array<\fiftyone\pipeline\core\FlowElement> $flowElements List of FlowElements
@@ -228,6 +235,10 @@ class Pipeline
                     $this->flowElementsList[$deprecatedKey] = $flowElement;
                     $this->deprecatedDataKeys[$deprecatedKey] = $flowElement->dataKey;
                 }
+            }
+
+            if ($flowElement instanceof JavascriptBuilderElement) {
+                $this->keepsQueryEvidence = true;
             }
 
             $flowElement->pipelines[] = $this;
@@ -433,22 +444,16 @@ class Pipeline
      * Whether the Flow Data keeps the Evidence key for an element to read
      * where no element accepts it. With a JavaScript Builder in the Pipeline
      * every query key is kept. A key that is only kept is not in this
-     * Pipeline's Evidence key filter.
+     * Pipeline's Evidence key filter. An element still has to accept a key
+     * that can change its results.
+     *
+     * @internal
      *
      * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
      */
     public function keepsEvidenceKey(string $key): bool
     {
-        if (stripos($key, 'query.') !== 0) {
-            return false;
-        }
-        foreach ($this->flowElements as $element) {
-            if ($element instanceof JavascriptBuilderElement) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->keepsQueryEvidence && stripos($key, 'query.') === 0;
     }
 
     /**

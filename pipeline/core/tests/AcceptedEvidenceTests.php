@@ -100,10 +100,10 @@ class AcceptedEvidenceTests extends TestCase
 
     /**
      * A web Pipeline, which adds the Sequence, JSON bundler, JavaScript
-     * builder and Set Header elements, keeps only the Evidence one of its
-     * elements accepts.
+     * builder and Set Header elements, keeps the Evidence one of its
+     * elements accepts, and the query values none does apart from those.
      */
-    public function testAWebPipelineKeepsOnlyEvidenceAnElementAccepts()
+    public function testAWebPipelineKeepsAcceptedEvidenceAndQueryValues()
     {
         $pipeline = (new PipelineBuilder())
             ->add(new ExampleFlowElement1())
@@ -116,13 +116,16 @@ class AcceptedEvidenceTests extends TestCase
         $flowData->evidence->set('header.if-none-match', '"etag"');
         $flowData->evidence->set('header.x-test', 'not used');
         $flowData->evidence->set('cookie.51d_test', 'not used');
+        $flowData->evidence->set('query.x-test', 'kept');
 
+        $accepted = [
+            'header.user-agent' => 'agent',
+            'query.sequence' => '1',
+            'header.host' => 'example.com'
+        ];
+        $this->assertSame($accepted, $flowData->evidence->getAllAccepted());
         $this->assertSame(
-            [
-                'header.user-agent' => 'agent',
-                'query.sequence' => '1',
-                'header.host' => 'example.com'
-            ],
+            $accepted + ['query.x-test' => 'kept'],
             $flowData->evidence->getAll()
         );
     }

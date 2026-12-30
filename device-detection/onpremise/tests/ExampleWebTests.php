@@ -62,6 +62,19 @@ class ExampleWebTests extends TestCase
         }
     }
 
+    /**
+     * The evidence table has each key and value as text, a query value no
+     * element accepts and a repeated one included.
+     */
+    public function testTheEvidenceTableShowsKeysAndValuesAsText()
+    {
+        $page = file_get_contents(self::$url . '?campaign=' . rawurlencode('winter & <spring>') . '&day%5B%5D=1');
+
+        $this->assertStringContainsString('query.campaign</td>', $page);
+        $this->assertStringContainsString('>winter &amp; &lt;spring&gt;</td>', $page);
+        $this->assertStringContainsString('>[&quot;1&quot;]</td>', $page);
+    }
+
     public function testGettingStartedWeb()
     {
         $requestHeaders = Constants::UA_HEADER . Constants::CHROME_UA . '\r\n';

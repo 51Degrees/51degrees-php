@@ -137,6 +137,12 @@ class DeviceDetectionOnPremise extends Engine
     private array $evidenceKeys;
 
     /**
+     * The filter for $evidenceKeys, made when it is first asked for. It is
+     * null again when those keys are read again.
+     */
+    private ?BasicListEvidenceKeyFilter $evidenceKeyFilter = null;
+
+    /**
      * Each name the engine was built with, keyed by the lowercase name, as
      * the engine gives it.
      *
@@ -213,7 +219,7 @@ class DeviceDetectionOnPremise extends Engine
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return $this->evidenceKeyFilter ??= new BasicListEvidenceKeyFilter($this->evidenceKeys);
     }
 
     public function processInternal(FlowData $flowData): void
@@ -299,6 +305,7 @@ class DeviceDetectionOnPremise extends Engine
             $evidenceKeysList[] = $evidence;
         }
         $this->evidenceKeys = $evidenceKeysList;
+        $this->evidenceKeyFilter = null;
     }
 
     /**

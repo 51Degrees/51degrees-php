@@ -99,6 +99,12 @@ class IpIntelligenceOnPremise extends Engine
     private array $evidenceKeys = [];
 
     /**
+     * The filter for $evidenceKeys, made when it is first asked for. It is
+     * null again when those keys are read again.
+     */
+    private ?BasicListEvidenceKeyFilter $evidenceKeyFilter = null;
+
+    /**
      * A position given for a name the engine was not created with, which
      * the native code reads as a property the data set does not have.
      */
@@ -281,7 +287,7 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return $this->evidenceKeyFilter ??= new BasicListEvidenceKeyFilter($this->evidenceKeys);
     }
 
     public function processInternal(FlowData $flowData): void
@@ -564,6 +570,7 @@ class IpIntelligenceOnPremise extends Engine
             $evidenceKeysList[] = strtolower($evidences->get($i));
         }
         $this->evidenceKeys = $evidenceKeysList;
+        $this->evidenceKeyFilter = null;
 
         // PHP constructs this class on every request, so the table of every
         // property is built when it is first read (see __get), and a read

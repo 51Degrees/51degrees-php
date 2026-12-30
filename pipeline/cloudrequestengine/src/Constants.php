@@ -278,8 +278,9 @@ class Constants
         . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
         . '\x{205F}\x{3000}]*\z/u';
 
-    // warning message to be shown for conflicted evidences
-    public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
+    // The warning where pieces of Evidence share one name after the prefix. The
+    // placeholder is the key whose value is used. The other keys follow it.
+    public const WARNING_MESSAGE = "'%s' evidence conflicts with ";
 
     // The suffix that is used to identify a TAC in evidence.
     // https://en.wikipedia.org/wiki/Type_Allocation_Code

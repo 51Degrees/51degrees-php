@@ -2041,15 +2041,15 @@ PHP
         $this->assertStringNotContainsString(self::SEALED, $this->loggedText());
     }
 
-    /** The warning about conflicting Evidence withholds each value in a text. */
-    public function testTheEvidenceConflictWarningWithholdsEachValue(): void
+    /** The warning about conflicting Evidence names the keys. */
+    public function testTheEvidenceConflictWarningNamesTheKeys(): void
     {
         $engine = $this->pipeline(self::answer([]))->getElement(Constants::DATA_KEY);
-        $copy = str_repeat('a.', 2000) . '\\\\%61';
+        $copy = 'a copy of SEALED-1, TRANSACTION-2, and CHALLENGE-3';
         $evidence = [
-            'query.humanconfidence' => 'a',
-            'query.transaction' => 'b',
-            'query.challenge' => 'c',
+            'query.humanconfidence' => 'SEALED-1',
+            'query.transaction' => 'TRANSACTION-2',
+            'query.challenge' => 'CHALLENGE-3',
             'server.x-copy' => 'from the server',
             'header.x-copy' => $copy,
         ];
@@ -2065,8 +2065,7 @@ PHP
             restore_error_handler();
         }
         $this->assertCount(1, $texts);
-        $this->assertStringContainsString(str_repeat('[withheld].', 2000), $texts[0]);
-        $this->assertStringNotContainsString('a.', $texts[0]);
+        $this->assertSame("'header.x-copy' evidence conflicts with 'server.x-copy'", $texts[0]);
     }
 
     /** The same value under nine names of the request is withheld. */
@@ -2105,9 +2104,8 @@ PHP
     }
 
     /**
-     * The warning about conflicting Evidence withholds a humanconfidence, a
-     * transaction, and a challenge, also where the content is asked for
-     * outside a request.
+     * The warning about conflicting Evidence has the keys and no value, also
+     * where the content is asked for outside a request.
      */
     public function testTheEvidenceConflictWarningHasNoValueOutsideARequest(): void
     {
@@ -2134,7 +2132,7 @@ PHP
         }
         $this->assertCount(6, $texts);
         foreach ($texts as $text) {
-            $this->assertStringContainsString('a copy [withheld]', $text);
+            $this->assertSame("'header.x-copy' evidence conflicts with 'server.x-copy'", $text);
             $this->assertStringNotContainsString(substr(self::SEALED, 5, 20), $text);
         }
     }

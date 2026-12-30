@@ -1218,39 +1218,28 @@ class CloudRequestEngine extends Engine
             } else {
                 // The queryParameter exists already.
 
-                // Get the conflicting pieces of evidence and then log a
-                // warning, if the evidence prefix is not query. Otherwise, a
+                // Get the conflicting Evidence keys and then log a warning that
+                // names them, if the evidence prefix is not query. Otherwise, a
                 // warning is not needed as query evidence is expected
                 // to overwrite any existing evidence with the same suffix.
                 if (strcmp($prefix, Constants::EVIDENCE_QUERY_PREFIX) !== 0) {
                     $conflicts = [];
-                    $conflictStr = '';
 
-                    foreach ($allEvidence as $key => $value) {
-                        if (strcasecmp($key, $evidenceKey) !== 0 && stripos($key, $suffix) !== false) {
-                            $conflicts[$key] = self::loggable((string) $key, $value);
+                    foreach (array_keys($allEvidence) as $key) {
+                        if (strcasecmp((string) $key, (string) $evidenceKey) !== 0
+                            && stripos((string) $key, $suffix) !== false) {
+                            $conflicts[] = $key;
                         }
                     }
-                    $warningMessage = sprintf(
-                        Constants::WARNING_MESSAGE,
-                        $evidenceKey,
-                        self::loggable((string) $evidenceKey, $evidenceValue)
-                    );
-
-                    foreach ($conflicts as $key => $value) {
-                        if (!empty($conflictStr)) {
-                            $conflictStr .= ', ';
-                        }
-                        $conflictStr .= sprintf('%s=>%s', $key, $value);
-                    }
-                    if (!empty($conflictStr)) {
-                        // The License Key is hidden, and the value of each name
-                        // that loggable() withholds is withheld.
+                    if (count($conflicts) > 0) {
+                        // The warning has no value of its own. The License Key
+                        // and the values SealedHumanConfidence withholds are
+                        // left out of the keys too.
                         trigger_error(
                             $this->hiddenText(array_merge(
                                 $this->secretsInFlight,
                                 SealedHumanConfidence::valuesUnder($allEvidence)
-                            ))->hide($warningMessage . $conflictStr),
+                            ))->hide(sprintf(Constants::WARNING_MESSAGE, $evidenceKey) . "'" . implode("', '", $conflicts) . "'"),
                             E_USER_WARNING
                         );
                     }
@@ -1264,27 +1253,6 @@ class CloudRequestEngine extends Engine
         }
 
         return $queryData;
-    }
-
-    /**
-     * An Evidence value as a warning may show it. The value of a sealed
-     * Human Confidence result, or of a transaction under either name, is
-     * withheld, as no log entry may hold either.
-     *
-     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
-     *
-     * @param int|string $value
-     * @return int|string
-     */
-    private static function loggable(string $evidenceKey, $value)
-    {
-        $parts = explode(Constants::EVIDENCE_SEPERATOR, $evidenceKey, 2);
-        $name = (string) end($parts);
-
-        return strcasecmp($name, SealedHumanConfidence::FIELD) === 0 ||
-            SealedHumanConfidence::isTransactionField($name)
-            ? SealedHumanConfidence::WITHHELD
-            : $value;
     }
 
     /**

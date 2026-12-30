@@ -39,8 +39,8 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  * The lookup runs in a PHP process of its own, read without waiting on it,
  * so a request waits for it only for the time it can spare, and the process
  * is stopped where the fetch's time limit ends first. Where this PHP can't
- * start a process, or no PHP command-line binary is found, the lookup runs
- * on the request, and it then runs to its end once started.
+ * start a process, or no PHP command-line binary is found, no name is looked
+ * up and the fetch fails, unless the caller gives a lookup of its own.
  * A name under localhost is loopback (RFC 6761 section 6.3), so it is
  * refused with no lookup. Where no address passes, the fetch fails with
  * the reason 'the address may not be fetched', and where the name has no
@@ -74,10 +74,13 @@ final class CurlHttpClient implements HttpClient
     /** The reason a fetch fails where the name lookup used its time limit. */
     public const LOOKUP_TOO_LONG = 'the name lookup took longer than the time limit';
 
+    /** The reason a fetch fails where the name lookup needs a process and has none. */
+    public const LOOKUP_NEEDS_PROCESS = 'the name lookup needs a PHP process, and there is none';
+
     private ?string $caFile;
 
-    /** @var \Closure(string): array<string> */
-    private \Closure $lookup;
+    /** @var null|\Closure(string): array<string> the caller's own lookup */
+    private ?\Closure $lookup;
 
     /**
      * The command that looks a host name up in a process of its own, with
@@ -96,14 +99,15 @@ final class CurlHttpClient implements HttpClient
      * @param null|string $caFile a file of the certificate authorities to
      *   trust in place of the system's, or null for the system's
      * @param null|\Closure(string): array<string> $lookup gives the
-     *   addresses of a host name, or null for the system's resolver
+     *   addresses of a host name, called on the request, or null for the
+     *   system's resolver in a process of its own
      * @param null|\Closure(string): string $connect gives the address curl
      *   connects to for an address that passed, or null for that address.
      *   The tests use it to reach a local server.
      * @param array<string>|false|null $lookupCommand the command that looks
      *   a host name up in a process of its own, as lookupCommand gives it,
-     *   false to look names up on the request, or null for lookupCommand's
-     *   own where no lookup is given
+     *   false for none, or null for lookupCommand's own where no lookup is
+     *   given
      * @param null|bool $canStartProcess whether this PHP can start a
      *   process, or null to find out. The tests use it.
      */
@@ -120,7 +124,7 @@ final class CurlHttpClient implements HttpClient
         }
         $this->lookupCommand = $lookupCommand === false ? null : $lookupCommand;
         $this->canStartProcess = $canStartProcess ?? ChildLookup::canStart();
-        $this->lookup = $lookup ?? \Closure::fromCallable([self::class, 'lookup']);
+        $this->lookup = $lookup;
         $this->connect = $connect ?? static fn (string $address): string => $address;
     }
 
@@ -195,6 +199,9 @@ final class CurlHttpClient implements HttpClient
                 $timeoutMs
             );
         }
+        if ($this->lookup === null) {
+            return new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_NEEDS_PROCESS);
+        }
         $started = hrtime(true);
         $addresses = ($this->lookup)($host);
         // The lookup counts against the fetch's time limit, so curl gets
@@ -232,35 +239,5 @@ final class CurlHttpClient implements HttpClient
             ),
             $timeoutMs
         );
-    }
-
-    /**
-     * The IPv4 and IPv6 addresses of a host name, IPv4 first, each looked
-     * up once. A name that does not resolve gives none.
-     *
-     * @return array<string>
-     */
-    private static function lookup(string $host): array
-    {
-        $addresses = [];
-        set_error_handler(static fn (): bool => true);
-        try {
-            $ipv4 = gethostbynamel($host);
-            if (is_array($ipv4)) {
-                $addresses = $ipv4;
-            }
-            $records = dns_get_record($host, DNS_AAAA);
-            if (is_array($records)) {
-                foreach ($records as $record) {
-                    if (isset($record['ipv6'])) {
-                        $addresses[] = (string) $record['ipv6'];
-                    }
-                }
-            }
-        } finally {
-            restore_error_handler();
-        }
-
-        return $addresses;
     }
 }

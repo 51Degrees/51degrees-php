@@ -48,6 +48,21 @@ class Engine extends FlowElement
     private string $dataSourceTier = 'Unknown';
 
     /**
+     * How many engines are giving a result to a cache now, which may serialize
+     * what the result holds. {@see Engine::isWritingToCache()}
+     */
+    private static int $cacheWrites = 0;
+
+    /**
+     * Whether an engine is giving a result to its cache now. An engine that
+     * has settings of its own leaves them out of what is serialized then.
+     */
+    protected static function isWritingToCache(): bool
+    {
+        return self::$cacheWrites > 0;
+    }
+
+    /**
      * Get the tier to which the current data source belongs. For 51Degrees this
      * will usually be one of: Lite Premium Enterprise.
      */
@@ -106,13 +121,19 @@ class Engine extends FlowElement
 
         $cached = $this->cache->get($keys);
 
-        if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $flowData->setElementData(self::copyOf($cached));
-
-            return true;
+        if (!$cached) {
+            return false;
         }
+        $data = $this->copyWith($cached, $this);
+        // A result that could not be copied is used as it is.
+        if (($data !== $cached && $this->namesAnotherEngine($cached))
+            || $this->holdsValueForOneRequest($data)
+        ) {
+            return false;
+        }
+        $flowData->setElementData($data);
 
-        return false;
+        return true;
     }
 
     /**
@@ -138,9 +159,68 @@ class Engine extends FlowElement
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->cache->set($keys, self::copyOf($data));
+                $copy = $this->copyWith($data, $this->plainEngine());
+                ++self::$cacheWrites;
+                try {
+                    $this->cache->set($keys, $copy);
+                } finally {
+                    --self::$cacheWrites;
+                }
             }
         }
+    }
+
+    /**
+     * A copy of the ElementData as {@see Engine::copyOf()} makes it, with
+     * the engine given in place of this one. A cache keeps the values of a
+     * result and not the engine, so the copy it is given names a plain
+     * Engine that has only the Data Key, and the copy a FlowData gets from
+     * it names the engine that reads the cache. An ElementData the values
+     * hold follows the same rule, and one of another engine keeps its own.
+     */
+    private function copyWith(ElementData $data, Engine $engine): ElementData
+    {
+        $copies = [];
+        $result = self::copyOf($data, $copies);
+        foreach ($copies as $id => $copy) {
+            // An object that is shared, not copied, is left as it is.
+            if ($copy instanceof ElementData && spl_object_id($copy) !== $id
+                && ($copy === $result || (isset($copy->flowElement)
+                    && ($copy->flowElement === $this || self::isPlain($copy->flowElement))))
+            ) {
+                $copy->flowElement = $engine;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The engine a result in a cache names, being an Engine of no subclass
+     * with this one's Data Key. Every version of this package can read it.
+     */
+    private function plainEngine(): Engine
+    {
+        $plain = new Engine();
+        $plain->dataKey = $this->dataKey;
+
+        return $plain;
+    }
+
+    private static function isPlain(FlowElement $element): bool
+    {
+        return get_class($element) === Engine::class;
+    }
+
+    /**
+     * Whether a cached result names an engine other than this one and the
+     * one plainEngine gives. It is then made again.
+     */
+    private function namesAnotherEngine(ElementData $cached): bool
+    {
+        return isset($cached->flowElement)
+            && $cached->flowElement instanceof Engine
+            && $cached->flowElement !== $this && !self::isPlain($cached->flowElement);
     }
 
     /**

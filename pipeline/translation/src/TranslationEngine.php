@@ -337,7 +337,7 @@ class TranslationEngine extends Engine
     {
         foreach (self::EVIDENCE_KEYS as $key) {
             $value = $flowData->evidence->get($key);
-            if ($value !== null && trim((string) $value) !== '') {
+            if (is_scalar($value) && trim((string) $value) !== '') {
                 return (string) $value;
             }
         }

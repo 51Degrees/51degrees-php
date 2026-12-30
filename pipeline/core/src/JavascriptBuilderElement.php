@@ -471,8 +471,8 @@ class JavascriptBuilderElement extends FlowElement
             ? self::DEFAULT_SEQUENCE : self::getSequence($sequence->get('sequence'));
 
         $enableCookies = $flowData->evidence->get(Constants::EVIDENCE_ENABLE_COOKIES);
-        if ($enableCookies !== null) {
-            $vars['_enableCookies'] = strtolower($enableCookies) === 'true';
+        if (is_scalar($enableCookies)) {
+            $vars['_enableCookies'] = strtolower((string) $enableCookies) === 'true';
         }
 
         // The page request can ask for a different object name. A name that

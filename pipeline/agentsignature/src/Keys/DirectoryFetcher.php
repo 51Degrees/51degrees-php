@@ -68,7 +68,7 @@ final class DirectoryFetcher
 
     /** The other fixed texts of this package, where the time is a number */
     private const FIXED = '/^(the fetch took longer than \d+ms|the request was closed|the curl extension is not loaded|'
-        . CurlHttpClient::LOOKUP_TOO_LONG . ')$/D';
+        . CurlHttpClient::LOOKUP_TOO_LONG . '|' . CurlHttpClient::LOOKUP_NEEDS_PROCESS . ')$/D';
 
     /** @var callable(): float */
     private $clock;

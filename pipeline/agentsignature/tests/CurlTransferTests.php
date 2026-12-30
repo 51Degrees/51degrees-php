@@ -53,6 +53,9 @@ class CurlTransferTests extends TestCase
     /** @var null|resource */
     private static $server = null;
 
+    /** @var null|resource the file that stays locked while the tests run */
+    private static $running = null;
+
     /** @var array<int, resource> */
     private static array $pipes = [];
 
@@ -85,8 +88,13 @@ class CurlTransferTests extends TestCase
         file_put_contents(self::$folder . '/ca.pem', $pem);
         file_put_contents(self::$folder . '/server.pem', $pem . $keyPem);
 
+        // The server ends once this isn't locked. The 'e' keeps the lock from
+        // the processes that the tests start. On Windows it does nothing, and
+        // a lock there belongs to one process anyway.
+        self::$running = fopen(self::$folder . '/running', 'we');
+        self::assertTrue(flock(self::$running, LOCK_EX));
         $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/scripts/tls-server.php', self::$folder . '/server.pem'],
+            [PHP_BINARY, __DIR__ . '/scripts/tls-server.php', self::$folder . '/server.pem', self::$folder . '/running'],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             self::$pipes
         );
@@ -104,7 +112,11 @@ class CurlTransferTests extends TestCase
             proc_close(self::$server);
             self::$server = null;
         }
-        foreach (['ca.pem', 'server.pem', 'openssl.cnf'] as $file) {
+        if (self::$running !== null) {
+            fclose(self::$running);
+            self::$running = null;
+        }
+        foreach (['ca.pem', 'server.pem', 'openssl.cnf', 'running'] as $file) {
             if (is_file(self::$folder . '/' . $file)) {
                 unlink(self::$folder . '/' . $file);
             }
@@ -500,6 +512,20 @@ class CurlTransferTests extends TestCase
         $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started);
     }
 
+    public function testAPortThatCurlDoesNotKnowYetIsNoAnswer(): void
+    {
+        // What the versions of curl and the systems give for it.
+        foreach ([0, -1, 4294967295] as $unknown) {
+            $silent = self::silentAddress();
+            $transfer = self::clientFor(['8.8.8.8' => $silent], $started)
+                ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
+            ClientTime::giveForAnUnknownPort($unknown);
+
+            $this->assertSame(200, self::finish($transfer)->status, "for {$unknown}");
+            $this->assertSame(['8.8.8.8' => 0.0, '1.1.1.1' => 30000.0], $started, "for {$unknown}");
+        }
+    }
+
     public function testEachAddressThatNeverAnswersHasAnEqualShare(): void
     {
         $silent = self::silentAddress();
@@ -682,14 +708,19 @@ class CurlTransferTests extends TestCase
 
     public function testAnAddressThatConnectedDuringAPauseKeepsTheTimeLeft(): void
     {
-        // A pause before the first wait, within the share of 30 s and past it.
+        // A pause once it has connected, within the share of 30 s and past it.
         foreach ([10000, 40000] as $pause) {
             // It takes the connection and never answers TLS.
             $listener = stream_socket_server('tcp://127.0.0.1:0');
             $plain = str_replace(':', '|', (string) stream_socket_get_name($listener, false));
             $transfer = self::clientFor(['8.8.8.8' => [$plain]], $started)
                 ->start('https://directory.example:' . self::$port . '/ok', [], 1000, 60000);
-            $connection = stream_socket_accept($listener, 60);
+            // Some versions of curl connect only once they are waited on.
+            for ($waits = 0; !self::hasConnection($listener); $waits++) {
+                $this->assertLessThan(1000, $waits, 'curl did not connect.');
+                $this->assertNull($transfer->wait(0));
+            }
+            $connection = stream_socket_accept($listener);
             $this->assertNotFalse($connection);
             ClientTime::move($pause);
             ClientTime::moveWhileWaiting();
@@ -753,7 +784,7 @@ class CurlTransferTests extends TestCase
         $silent = self::silentAddress();
         $process = proc_open(
             [PHP_BINARY, '-d', 'disable_functions=stream_select,stream_socket_client', __DIR__ . '/scripts/silent-address-first.php',
-                self::$folder . '/ca.pem', (string) self::$port, $silent[0]],
+                self::$folder . '/ca.pem', (string) self::$port, $silent[0], $silent[1] === null ? 'not run' : ''],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes
         );
@@ -856,7 +887,7 @@ class CurlTransferTests extends TestCase
     private static function timeFor(array $local): void
     {
         if (count($local) > 1) {
-            ClientTime::moveWhileWaiting();
+            $local[1] === null ? ClientTime::neverAnswer() : ClientTime::moveWhileWaiting();
         } else {
             ClientTime::waitUntilReady();
         }
@@ -909,17 +940,29 @@ class CurlTransferTests extends TestCase
     }
 
     /**
-     * An address that never answers. On Windows it is one from the range kept
-     * for documentation, as a full queue refuses a connection there. The
-     * tests move the time without waiting, so they end long before the
-     * network could say anything of it.
+     * Whether a connection waits at the listener, or comes within 50 ms.
+     *
+     * @param resource $listener
+     */
+    private static function hasConnection($listener): bool
+    {
+        $read = [$listener];
+        $write = $except = null;
+
+        return stream_select($read, $write, $except, 0, 50000) > 0;
+    }
+
+    /**
+     * An address that never answers. On Linux it is a local one with a full
+     * queue. Another system can refuse a connection there or take it, so on
+     * those curl isn't run for the address, and never connects to it.
      *
      * @return array{string, null|resource, array<int, resource>} the address
      *   and port joined by '|', and the sockets to keep while it is used
      */
     private static function silentAddress(): array
     {
-        return PHP_OS_FAMILY === 'Windows' ? ['192.0.2.1|443', null, []] : self::fullQueue();
+        return PHP_OS_FAMILY === 'Linux' ? self::fullQueue() : ['192.0.2.1|443', null, []];
     }
 
     /**

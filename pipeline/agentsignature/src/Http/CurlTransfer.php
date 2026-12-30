@@ -228,10 +228,15 @@ final class CurlTransfer implements HttpTransfer
      */
     public function hasAnswered(): bool
     {
-        return $this->answered || ($this->handle !== null && (
-            curl_getinfo($this->handle, CURLINFO_CONNECT_TIME) > 0 ||
-            curl_getinfo($this->handle, CURLINFO_PRIMARY_PORT) > 0
-        ));
+        if ($this->answered || $this->handle === null) {
+            return $this->answered;
+        }
+        // For a port it doesn't know yet, curl gives 0 or -1, and PHP on
+        // Windows gives that -1 as 4294967295.
+        $port = curl_getinfo($this->handle, CURLINFO_PRIMARY_PORT);
+
+        return curl_getinfo($this->handle, CURLINFO_CONNECT_TIME) > 0 ||
+            ($port > 0 && $port <= 65535);
     }
 
     /**

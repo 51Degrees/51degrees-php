@@ -28,6 +28,7 @@ namespace fiftyone\pipeline\engines\tests;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\engines\AspectDataDictionary;
+use fiftyone\pipeline\engines\DataKeyedCache;
 use fiftyone\pipeline\engines\Engine;
 use PHPUnit\Framework\TestCase;
 
@@ -53,5 +54,48 @@ class ReadOnlyTests extends TestCase
 
         $flowData->get('engine')->probe = 1;
         $this->assertSame(1, $flowData->get('engine')->probe);
+    }
+
+    /**
+     * The same for the ElementData an Engine reads from a cache, which
+     * names a plain Engine there. The write stays out of the cache.
+     */
+    public function testElementDataFromACacheKeepsAWriteOnceProcessed(): void
+    {
+        $cache = new class () extends DataKeyedCache {
+            /** @var array<string, mixed> */
+            public array $entries = [];
+
+            public function get($key)
+            {
+                return $this->entries[serialize($key)] ?? null;
+            }
+
+            public function set($key, $value): void
+            {
+                $this->entries[serialize($key)] = $value;
+            }
+        };
+        $engine = new class () extends Engine {
+            public string $dataKey = 'engine';
+
+            public function processInternal(FlowData $flowData): void
+            {
+                $flowData->setElementData(new AspectDataDictionary($this, ['one' => 1]));
+            }
+        };
+        $engine->setCache($cache);
+        $pipeline = (new PipelineBuilder(['addJavaScriptBuilder' => false]))->add($engine)->build();
+        $pipeline->createFlowData()->process();
+        $this->assertCount(1, $cache->entries);
+        $kept = reset($cache->entries);
+        $this->assertSame(Engine::class, get_class($kept->flowElement));
+
+        $flowData = $pipeline->createFlowData();
+        $flowData->process();
+        $flowData->get('engine')->probe = 1;
+        $this->assertSame(1, $flowData->get('engine')->probe);
+        $this->assertSame($engine, $flowData->get('engine')->flowElement);
+        $this->assertFalse(isset($kept->probe));
     }
 }

@@ -165,8 +165,8 @@ final class PendingFetch
     /**
      * Runs the fetch for at most the time given. The first wait counts the
      * time starting the fetch took, so a request waits no longer in all
-     * than the time given, apart from a host name lookup that the client
-     * runs on the request, which runs to its end once started.
+     * than the time given, apart from a host name lookup of the caller's own,
+     * which runs to its end once started.
      *
      * @return bool whether it has finished
      */

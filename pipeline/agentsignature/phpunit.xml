@@ -37,6 +37,7 @@
       <file>tests/LogTextTests.php</file>
       <file>tests/CurlTransferTests.php</file>
       <file>tests/ChildLookupTests.php</file>
+      <file>tests/NoLookupProcessTests.php</file>
     </testsuite>
   </testsuites>
 </phpunit>

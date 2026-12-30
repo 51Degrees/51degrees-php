@@ -239,14 +239,11 @@ where PHP runs from the command line, and otherwise `php` in PHP's own bin
 folder, as under FPM the running binary is not the command-line one.
 
 Where `proc_open` is disabled, or no command-line binary is found, as where
-`open_basedir` leaves PHP's bin folder out, the client looks the name up on
-the request, and the request waits for the lookup to end. It reports
-Timeout where the lookup gave an address that passed, and Unverified with
-DirectoryUnavailable where it gave none, gave only addresses that are
-refused, or used up the fetch timeout. Setting `LookupPhpPath` to the
-command-line binary, with `proc_open` allowed, keeps the lookup off the
-request. A `LookupPhpPath` that is not a file PHP can run is refused when
-the element is built.
+`open_basedir` leaves PHP's bin folder out, the client looks no name up. The
+request then reports Unverified with DirectoryUnavailable. On such a site,
+set `LookupPhpPath` to the command-line binary and allow `proc_open`, or
+give the element an `HttpClient` of your own. A `LookupPhpPath` that is not
+a file PHP can run is refused when the element is built.
 
 A lookup process that cannot start, ends with an error, prints more than
 64 KB or no list of addresses, or gives output `stream_select` cannot

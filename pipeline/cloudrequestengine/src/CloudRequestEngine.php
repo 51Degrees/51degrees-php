@@ -70,8 +70,8 @@ class CloudRequestEngine extends Engine
      * @var array<string, array<string, array<string, bool|string>>>
      */
     public array $flowElementProperties = [];
-    public string $resourceKey;
-    public string $licenseKey;
+    public string $resourceKey = '';
+    public string $licenseKey = '';
 
     /**
      * The fully qualified names of the properties each request asks for.
@@ -1680,6 +1680,28 @@ class CloudRequestEngine extends Engine
         unset($shown['secretsInFlight']);
 
         return $shown;
+    }
+
+    /**
+     * The names of the fields to serialize. A cache keeps the values of a
+     * result, so while the set method of an engine's cache runs, the keys this
+     * engine was built with and what belongs to one request are left out. At
+     * any other time every field is kept. The method has no return type, so
+     * that a subclass can declare its own without one.
+     *
+     * @return array<string>
+     */
+    public function __sleep()
+    {
+        $fields = array_keys((array) $this);
+        // An older version of the engines package has no isWritingToCache().
+        if (!method_exists($this, 'isWritingToCache') || !self::isWritingToCache()) {
+            return $fields;
+        }
+        $private = "\0" . self::class . "\0";
+
+        return array_values(array_diff($fields, ['resourceKey', 'licenseKey',
+            $private . 'secretsInFlight', $private . 'evidenceKeysFailure']));
     }
 
     /**

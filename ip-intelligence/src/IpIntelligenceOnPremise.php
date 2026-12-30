@@ -675,7 +675,7 @@ class IpIntelligenceOnPremise extends Engine
             foreach ($keys as $key) {
                 $key = strtolower($key);
                 if (strncmp($key, $prefix, strlen($prefix)) !== 0
-                    || !isset($lowered[$key])
+                    || !is_scalar($lowered[$key] ?? null)
                 ) {
                     continue;
                 }

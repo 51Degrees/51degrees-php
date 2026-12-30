@@ -55,6 +55,9 @@ class HumanConfidenceGateTests extends TestCase
     // How long a server has to start listening.
     private const START_SECONDS = 10;
 
+    // How long a server has to stop once it is told to.
+    private const STOP_SECONDS = 10;
+
     /** @var string The folder holding the servers' output */
     private static $folder = '';
 
@@ -522,14 +525,16 @@ class HumanConfidenceGateTests extends TestCase
             self::waitFor($port, 'localhost');
             $this->assertSame(200, $this->visit('/products/1')['status']);
         } finally {
-            // php starts PHP's built-in server as its child.
-            $pid = proc_get_status($process)['pid'];
-            exec('pkill -TERM -P ' . (int) $pid);
+            // php starts PHP's built-in server as its child, which holds the
+            // log in the folder open until it stops.
+            $pid = (int) proc_get_status($process)['pid'];
+            exec(PHP_OS_FAMILY === 'Windows' ? "taskkill /F /T /PID {$pid} >NUL 2>&1" : "pkill -TERM -P {$pid}");
             proc_terminate($process);
             fclose($pipes[0]);
             fclose($pipes[1]);
             proc_close($process);
         }
+        self::waitUntilStopped($port, 'localhost');
 
         $lines = explode("\n", trim($output));
         $this->assertSame("Open http://localhost:{$port}/products/1", $lines[0]);
@@ -613,6 +618,26 @@ class HumanConfidenceGateTests extends TestCase
             usleep(100000);
         }
         self::fail("Nothing listens on port {$port} of {$host}.");
+    }
+
+    /**
+     * Waits for a server that was told to stop to leave the port of the
+     * host.
+     */
+    private static function waitUntilStopped(int $port, string $host): void
+    {
+        $deadline = microtime(true) + self::STOP_SECONDS;
+        do {
+            $connection = PhpMessage::take(static function () use ($host, $port) {
+                return fsockopen($host, $port, $errno, $errstr, 0.2);
+            });
+            if ($connection === false) {
+                return;
+            }
+            fclose($connection);
+            usleep(100000);
+        } while (microtime(true) < $deadline);
+        self::fail("The server on port {$port} of {$host} did not stop.");
     }
 
     /**

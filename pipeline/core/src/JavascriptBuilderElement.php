@@ -358,7 +358,8 @@ class JavascriptBuilderElement extends FlowElement
      * The JavaScriptBuilder accepts the four Evidence keys its
      * specification names, being the host and protocol headers for the
      * callback URL and the two query values that choose the script's object
-     * name and whether it writes cookies, and no other query key.
+     * name and whether it writes cookies, and no other query key. The Flow
+     * Data keeps the other query keys, see Pipeline::keepsEvidenceKey().
      *
      * The filter gives both headers for the Vary header of a client side
      * response, which names them whether or not the request has them.
@@ -495,7 +496,7 @@ class JavascriptBuilderElement extends FlowElement
         }
 
         $vars['_parameters'] = json_encode(
-            (object) $this->getParameters($flowData->evidence->getAll())
+            (object) $this->getParameters($flowData->evidence->getAllAccepted())
         );
 
         $output = $this->minify
@@ -582,7 +583,7 @@ class JavascriptBuilderElement extends FlowElement
      * first set with, so each key is lowered before it is matched against
      * the names left out, which are held in lower case.
      *
-     * @param array<string, mixed> $evidence All the evidence
+     * @param array<string, mixed> $evidence The accepted evidence
      * @return array<string, string>
      */
     private function getParameters(array $evidence): array

@@ -184,8 +184,8 @@ class FlowDataTests extends TestCase
     /**
      * A key no element accepts, set again in other letters, is the same
      * key, so its value replaces the first under the first key's letters,
-     * as an accepted key's does, and get() still answers only accepted
-     * values.
+     * as an accepted key's does, and get() does not answer a header no
+     * element accepts.
      */
     public function testAKeyNoElementAcceptsInOtherLettersIsTheSameKey()
     {

@@ -66,16 +66,24 @@ class Evidence
     private array $keys = [];
 
     /**
-     * Values no element in the Pipeline accepts, kept apart from the values
-     * above so that only a reader asking for them sees them. A Cloud
-     * Request Engine sends them, because what the cloud service uses
-     * changes over time. Every other reader, being an element's filtered
-     * view, the JavaScript served to the browser and the client side cache
-     * key, reads the accepted values alone.
+     * Values no element in the Pipeline accepts and the Pipeline does not
+     * keep, held apart from the values above so that only a reader asking
+     * for them sees them. A Cloud Request Engine sends them, because what
+     * the cloud service uses changes over time. Every other reader, being an
+     * element's filtered view, the JavaScript served to the browser and the
+     * client side cache key, reads the accepted values alone.
      *
      * @var array<string, int|string>
      */
     protected array $unaccepted = [];
+
+    /**
+     * The keys in $evidence that no element accepts, which the Pipeline
+     * keeps for an element to read, see Pipeline::keepsEvidenceKey().
+     *
+     * @var array<string, bool>
+     */
+    private array $kept = [];
 
     /**
      * The key the web request is held under.
@@ -123,9 +131,10 @@ class Evidence
 
     /**
      * Add the key value pair to the evidence collection where a flow
-     * element can use the key, and to the unaccepted collection where none
-     * can, so that a Cloud Request Engine can still send it. A key is held
-     * in one collection or the other and never in both.
+     * element accepts the key or the Pipeline keeps it, and to the
+     * unaccepted collection otherwise, so that a Cloud Request Engine can
+     * still send it. A key is held in one collection or the other and never
+     * in both.
      *
      * @param int|string $value
      */
@@ -133,7 +142,7 @@ class Evidence
     {
         $this->flowData->checkNotFinished('evidence');
 
-        $keep = $this->flowData->pipeline->getEvidenceKeyFilter()
+        $accepted = $this->flowData->pipeline->getEvidenceKeyFilter()
             ->filterEvidenceKey($key);
 
         $lower = strtolower($key);
@@ -143,7 +152,12 @@ class Evidence
             $this->keys[$lower] = $key;
         }
 
-        if ($keep) {
+        unset($this->kept[$key]);
+        if (!$accepted && $this->flowData->pipeline->keepsEvidenceKey($key)) {
+            $this->kept[$key] = true;
+        }
+
+        if ($accepted || isset($this->kept[$key])) {
             // A key accepted now may have been unaccepted when it was first
             // set, which happens where an element resolves its filter after
             // the Evidence was set, so the earlier copy goes.
@@ -617,7 +631,8 @@ class Evidence
     }
 
     /**
-     * Get all evidence, apart from the web request that get() returns under
+     * Get all evidence an element accepts and the query values the Pipeline
+     * keeps, apart from the web request that get() returns under
      * server.http-request.
      *
      * @return array<string, int|string>
@@ -625,6 +640,18 @@ class Evidence
     public function getAll(): array
     {
         return $this->evidence;
+    }
+
+    /**
+     * The values an element in the Pipeline accepts, without the ones that
+     * are only kept. The JavaScript served to the browser and the client
+     * side cache key are made from these.
+     *
+     * @return array<string, int|string>
+     */
+    public function getAllAccepted(): array
+    {
+        return array_diff_key($this->getAll(), $this->kept);
     }
 
     /**
@@ -637,14 +664,18 @@ class Evidence
      * it, because an unaccepted value is one no element in the Pipeline
      * asked for.
      *
-     * The unaccepted values come first. The request keeps the last value
-     * given for a field, so where an unaccepted value and an accepted one
+     * The values no element accepts come first. The request keeps the last
+     * value given for a field, so where one of them and an accepted value
      * give the same field, the accepted value is sent.
      *
      * @return array<string, int|string>
      */
     public function getAllIncludingUnaccepted(): array
     {
-        return array_merge($this->unaccepted, $this->evidence);
+        return array_merge(
+            $this->unaccepted,
+            array_intersect_key($this->evidence, $this->kept),
+            $this->getAllAccepted()
+        );
     }
 }

@@ -383,6 +383,33 @@ class JavaScriptBuilderParametersTests extends TestCase
         );
     }
 
+    /**
+     * The callback goes to the authority of a request target in absolute
+     * form, and not to the Host header.
+     */
+    public function testCallbackGoesToTheAuthorityOfAnAbsoluteTarget()
+    {
+        $pipeline = (new PipelineBuilder([
+            'javascriptBuilderSettings' => [
+                'endpoint' => '/json',
+                'minify' => false
+            ]
+        ]))->build();
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->setFromWebRequest([
+            'REQUEST_METHOD' => 'GET',
+            'REQUEST_URI' => 'http://target.example:8080/a',
+            'HTTP_HOST' => 'other.example'
+        ], [], []);
+        $flowData->process();
+
+        $urls = $this->requestUrls($flowData->javascriptbuilder->javascript);
+        $this->assertSame(
+            ['http://target.example:8080/json'],
+            array_values(array_unique($urls))
+        );
+    }
+
     public static function provider_loggedHosts(): array
     {
         return [

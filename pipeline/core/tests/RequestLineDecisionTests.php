@@ -213,4 +213,24 @@ class RequestLineDecisionTests extends TestCase
 
         $this->assertSame(0, $element->checksOf(self::KEYS));
     }
+
+    /**
+     * Whether the scheme is asked for is decided once as well, and a request
+     * with no connection asks nothing.
+     */
+    public function testTheSchemeIsDecidedOnce()
+    {
+        foreach ([['server.request-scheme'], []] as $accepted) {
+            $element = new KeyCountingElement($accepted);
+            $pipeline = self::pipeline([$element]);
+            $pipeline->createFlowData()->evidence->setFromWebRequest([], [], []);
+            $this->assertSame(0, $element->checksOf(['server.request-scheme']));
+            $added = $accepted === [] ? 0 : 1;
+            for ($i = 0; $i < self::REQUESTS; ++$i) {
+                self::request($pipeline);
+                // Setting a value asks the element about it again.
+                $this->assertSame(1 + ($i + 1) * $added, $element->checksOf(['server.request-scheme']));
+            }
+        }
+    }
 }

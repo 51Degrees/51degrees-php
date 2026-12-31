@@ -45,15 +45,17 @@ declare(strict_types=1);
  * 3. Redeem. The page hands the encrypted result to this server, which
  *    parses the 51Did, checks its signature offline against the
  *    published keys, then calls redeem through the DidClient with the
- *    51Did, the encrypted result and the account's License Key, and
- *    receives the signature outcome, the true creator context verdict,
- *    when the verification happened (verifiedAt) and how long ago that
- *    was (secondsSinceVerified).
+ *    51Did, the encrypted result, the session's transaction and the
+ *    account's License Key, and receives the signature outcome, the true
+ *    creator context verdict, when the verification happened
+ *    (verifiedAt) and how long ago that was (secondsSinceVerified). The
+ *    server acts on the verdict, then shows it to the page.
  *
- * A fresh challenge is issued per page load and bound through both
- * steps by the cloud. A production server would also remember the
- * value it issued and reject a redemption carrying any other, which
- * this demo keeps out of scope.
+ * A fresh transaction is made per page load and kept in the visitor's
+ * session. The page sends it on the client script's address and with
+ * verify-full, and the server redeems with the value from the session,
+ * never one from the page, and takes it out of the session so it is used
+ * once.
  *
  * What a run costs. Every call to the cloud is one use against the
  * subscription behind the resource key. A browser check makes two,
@@ -87,9 +89,11 @@ declare(strict_types=1);
  */
 
 use fiftyone\pipeline\did\CloudException;
+use fiftyone\pipeline\did\ContextOutcome;
 use fiftyone\pipeline\did\DidClient;
 use fiftyone\pipeline\did\FodId;
 use fiftyone\pipeline\did\NotSupportedException;
+use fiftyone\pipeline\did\SignatureOutcome;
 
 // The package this demo is part of, through the package's own autoloader,
 // so the demo exercises the checked-out code.
@@ -181,6 +185,13 @@ function withoutKeys(string $text, string $resource, ?string $license): string
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
+// The session cookie holds the visitor's transaction, so no script on
+// the page reads it and no other site's request carries it.
+const SESSION_OPTIONS = [
+    'cookie_httponly' => true,
+    'cookie_samesite' => 'Lax',
+];
+
 /**
  * Answers the page with a status and a JSON body.
  *
@@ -211,6 +222,20 @@ if ($path === '/redeem') {
     // answered with the reason rather than raised. The License Key is
     // added by the client here and only here, so the browser never sees
     // it.
+    // The transaction comes from the session and is taken out of it, so
+    // a value the page sends is never used and each one redeems once. A
+    // new redemption also replaces any earlier decision.
+    session_start(SESSION_OPTIONS);
+    $transaction = $_SESSION['transaction'] ?? '';
+    unset($_SESSION['transaction'], $_SESSION['trusted51Did']);
+    session_write_close();
+    if (!is_string($transaction) || $transaction === '') {
+        answerJson(400, ['errors' => [
+            'This session holds no transaction to redeem with, so load '
+            . 'the page again.',
+        ]]);
+        return;
+    }
     $read = FodId::tryFromBase64($_GET['51did'] ?? null);
     if (!$read->ok) {
         answerJson(400, ['errors' => [
@@ -229,8 +254,8 @@ if ($path === '/redeem') {
             : 'invalid';
         $redeemed = $client->redeem(
             $fodId,
-            sealedResult: $_GET['sealedResult'] ?? '',
-            transaction: $_GET['transaction'] ?? ''
+            sealedResult: (string) ($_GET['sealedResult'] ?? ''),
+            transaction: $transaction
         );
     } catch (NotSupportedException $error) {
         // The host answering does not offer the creator context at all,
@@ -257,20 +282,41 @@ if ($path === '/redeem') {
             . withoutKeys($error->getMessage(), $resource, $license)]);
         return;
     }
+    // The server acts on the verdict before the page hears it. Here it
+    // trusts the 51Did for the rest of the session only when the
+    // signature and the creator context both verified, and records the
+    // decision in its log. Every other outcome leaves it untrusted.
+    $trusted = $redeemed->signature === SignatureOutcome::Verified
+        && $redeemed->context === ContextOutcome::Verified;
+    session_start(SESSION_OPTIONS);
+    $_SESSION['trusted51Did'] = $trusted ? $_GET['51did'] : null;
+    session_write_close();
+    error_log('51Did ' . ($trusted ? 'trusted' : 'not trusted')
+        . ', signature ' . $redeemed->signature->value
+        . ', creator context ' . $redeemed->context->value);
     // The cloud's own shape (signature, context, factors when present,
-    // verifiedAt, secondsSinceVerified) plus the offline check, which the
-    // page shows when it knows the field and ignores otherwise.
+    // verifiedAt, secondsSinceVerified) plus the offline check and the
+    // server's decision, which the page shows when it knows the field and
+    // ignores otherwise.
     $answer = $redeemed->toArray();
     $answer['serverSignature'] = $serverSignature;
+    $answer['trusted'] = $trusted;
     answerJson($redeemed->statusCode, $answer);
     return;
 }
 
 if ($path === '/') {
+    // A fresh transaction for this page load, kept in the session for
+    // the redemption. The page tells caches not to store it, so no other
+    // visitor is given this value.
+    session_start(SESSION_OPTIONS);
+    $_SESSION['transaction'] = bin2hex(random_bytes(16));
+    session_write_close();
     header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
     echo strtr(file_get_contents(__DIR__ . '/page.html'), [
         '__RESOURCE__' => $resource,
-        '__CHALLENGE__' => bin2hex(random_bytes(16)),
+        '__CHALLENGE__' => $_SESSION['transaction'],
         '__API__' => $client->getEndpoint(),
     ]);
     return;

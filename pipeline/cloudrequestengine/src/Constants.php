@@ -222,10 +222,31 @@ class Constants
         'id.email', 'id.salt',
     ];
 
+    // Evidence that says how the request reached this Pipeline, sent only
+    // where the cloud service's own list of evidence keys has it. See
+    // CloudRequestEngine::getContent().
+    public const HOW_IT_ARRIVED_KEYS = [
+        'server.request-scheme', 'header.forwarded',
+        'header.x-origin-proto', 'header.x-forwarded-proto',
+    ];
+
     // The header key that usage sharing never shares, matched as the whole
     // key or after a dot. Cookies are shared one at a time, under the
     // cookie prefix, where their names allow.
     public const COOKIE_HEADER_KEY = 'header.cookie';
+
+    // The header key the request never carries, matched as the whole key.
+    // Every value is sent without its prefix, and request-method is always
+    // the method of the request line, from server.request-method.
+    public const REQUEST_METHOD_HEADER_KEY = 'header.request-method';
+
+    // The headers that are for this server only, matched as the whole key or
+    // after a dot. The request never carries them, whatever the cloud service
+    // lists.
+    public const CREDENTIAL_HEADER_KEYS = ['header.authorization', 'header.proxy-authorization'];
+
+    // The header the request carries only up to its first question mark.
+    public const REFERER_HEADER_KEY = 'header.referer';
 
     // Evidence names, under any prefix, that belong to one visitor. A
     // request carrying one goes to the service whatever the cache holds, and
@@ -257,8 +278,9 @@ class Constants
         . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
         . '\x{205F}\x{3000}]*\z/u';
 
-    // warning message to be shown for conflicted evidences
-    public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
+    // The warning where pieces of Evidence share one name after the prefix. The
+    // placeholder is the key whose value is used. The other keys follow it.
+    public const WARNING_MESSAGE = "'%s' evidence conflicts with ";
 
     // The suffix that is used to identify a TAC in evidence.
     // https://en.wikipedia.org/wiki/Type_Allocation_Code

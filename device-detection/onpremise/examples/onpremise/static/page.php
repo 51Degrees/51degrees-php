@@ -98,8 +98,8 @@ use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
                         foreach (headers_list() as $header) {
                             $parts = explode(': ', $header);
                             $output("<tr class='c-eg-table__row c-eg-table__row--present'>");
-                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . $parts[0] . '</td>');
-                            $output('<td class="c-eg-table__cell">' . $parts[1] . '</td>');
+                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . htmlspecialchars($parts[0]) . '</td>');
+                            $output('<td class="c-eg-table__cell">' . htmlspecialchars($parts[1] ?? '') . '</td>');
                             $output('</tr>');
                         }
                     ?>
@@ -141,8 +141,8 @@ use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
                             } else {
                                 $output("<tr class='c-eg-table__row c-eg-table__row--present'>");
                             }
-                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . $key . '</td>');
-                            $output('<td class="c-eg-table__cell">' . $value . '</td>');
+                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . htmlspecialchars((string) $key) . '</td>');
+                            $output('<td class="c-eg-table__cell">' . htmlspecialchars(is_scalar($value) ? (string) $value : (string) json_encode($value)) . '</td>');
                             $output('</tr>');
                         }
                     ?>

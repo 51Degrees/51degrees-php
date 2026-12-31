@@ -26,7 +26,9 @@ declare(strict_types=1);
 namespace fiftyone\pipeline\ipintelligence;
 
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
+use fiftyone\pipeline\cloudrequestengine\CloudRequestFailedData;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\engines\AspectDataDictionary;
 
 /**
  * The IP intelligence cloud engine requires the 51Degrees
@@ -39,7 +41,8 @@ use fiftyone\pipeline\core\FlowData;
  * Weighted properties (for example Mcc, CountryCodesGeographical and
  * CountryCodesPopulation) are returned as a list of
  * ['value' => ..., 'rawweighting' => ...] arrays in an AspectPropertyValue,
- * the same arrays the on-premise engine gives.
+ * the same arrays the on-premise engine gives. The Element Data's getWeighted
+ * gives any property that way.
  */
 class IpIntelligenceCloud extends CloudEngine
 {
@@ -57,5 +60,14 @@ class IpIntelligenceCloud extends CloudEngine
         }
 
         parent::processInternal($flowData);
+
+        $data = $flowData->tryGet($this->dataKey);
+        if ($data instanceof CloudRequestFailedData) {
+            $flowData->setElementData(new IpIntelligenceCloudFailedData($this));
+        } elseif ($data instanceof AspectDataDictionary) {
+            $weighted = new IpIntelligenceCloudData($this, $data->asDictionary());
+            $weighted->missingPropertyService = $data->missingPropertyService;
+            $flowData->setElementData($weighted);
+        }
     }
 }

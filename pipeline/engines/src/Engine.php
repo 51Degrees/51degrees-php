@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\ElementData;
 use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\Pipeline;
 
 /**
  * An engine is an extension of the Pipeline Core flowElement class
@@ -47,12 +48,42 @@ class Engine extends FlowElement
     private string $dataSourceTier = 'Unknown';
 
     /**
+     * How many engines are giving a result to a cache now, which may serialize
+     * what the result holds. {@see Engine::isWritingToCache()}
+     */
+    private static int $cacheWrites = 0;
+
+    /**
+     * Whether an engine is giving a result to its cache now. An engine that
+     * has settings of its own leaves them out of what is serialized then.
+     */
+    protected static function isWritingToCache(): bool
+    {
+        return self::$cacheWrites > 0;
+    }
+
+    /**
      * Get the tier to which the current data source belongs. For 51Degrees this
      * will usually be one of: Lite Premium Enterprise.
      */
     public function getDataSourceTier(): string
     {
         return $this->dataSourceTier;
+    }
+
+    /**
+     * The metadata of a property the data source has and this engine was not
+     * configured with, or null for any other name. An engine whose
+     * getProperties() leaves such a property out overrides this, so that the
+     * missing property service can give the reason. It is in the form
+     * getProperties() uses, with 'available' false.
+     *
+     * @return null|array<string, mixed>
+     * @throws \Exception the engine reads the metadata, and is closed
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        return null;
     }
 
     /**
@@ -86,17 +117,23 @@ class Engine extends FlowElement
      */
     public function inCache(FlowData $flowData): bool
     {
-        $keys = self::cacheKey($this->filterEvidence($flowData));
+        $keys = $this->resultKey($flowData);
 
         $cached = $this->cache->get($keys);
 
-        if ($cached && !$this->holdsValueForOneRequest($cached)) {
-            $flowData->setElementData(self::copyOf($cached));
-
-            return true;
+        if (!$cached) {
+            return false;
         }
+        $data = $this->copyWith($cached, $this);
+        // A result that could not be copied is used as it is.
+        if (($data !== $cached && $this->namesAnotherEngine($cached))
+            || $this->holdsValueForOneRequest($data)
+        ) {
+            return false;
+        }
+        $flowData->setElementData($data);
 
-        return false;
+        return true;
     }
 
     /**
@@ -115,16 +152,75 @@ class Engine extends FlowElement
         $this->processInternal($flowData);
 
         if ($this->cache) {
-            $keys = self::cacheKey($this->filterEvidence($flowData));
+            $keys = $this->resultKey($flowData);
 
             $data = $flowData->get($this->dataKey);
 
             // The cache keeps a copy, so a value code sets on this
             // FlowData's ElementData after processing is not cached.
             if (!$this->holdsValueForOneRequest($data)) {
-                $this->cache->set($keys, self::copyOf($data));
+                $copy = $this->copyWith($data, $this->plainEngine());
+                ++self::$cacheWrites;
+                try {
+                    $this->cache->set($keys, $copy);
+                } finally {
+                    --self::$cacheWrites;
+                }
             }
         }
+    }
+
+    /**
+     * A copy of the ElementData as {@see Engine::copyOf()} makes it, with
+     * the engine given in place of this one. A cache keeps the values of a
+     * result and not the engine, so the copy it is given names a plain
+     * Engine that has only the Data Key, and the copy a FlowData gets from
+     * it names the engine that reads the cache. An ElementData the values
+     * hold follows the same rule, and one of another engine keeps its own.
+     */
+    private function copyWith(ElementData $data, Engine $engine): ElementData
+    {
+        $copies = [];
+        $result = self::copyOf($data, $copies);
+        foreach ($copies as $id => $copy) {
+            // An object that is shared, not copied, is left as it is.
+            if ($copy instanceof ElementData && spl_object_id($copy) !== $id
+                && ($copy === $result || (isset($copy->flowElement)
+                    && ($copy->flowElement === $this || self::isPlain($copy->flowElement))))
+            ) {
+                $copy->flowElement = $engine;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The engine a result in a cache names, being an Engine of no subclass
+     * with this one's Data Key. Every version of this package can read it.
+     */
+    private function plainEngine(): Engine
+    {
+        $plain = new Engine();
+        $plain->dataKey = $this->dataKey;
+
+        return $plain;
+    }
+
+    private static function isPlain(FlowElement $element): bool
+    {
+        return get_class($element) === Engine::class;
+    }
+
+    /**
+     * Whether a cached result names an engine other than this one and the
+     * one plainEngine gives. It is then made again.
+     */
+    private function namesAnotherEngine(ElementData $cached): bool
+    {
+        return isset($cached->flowElement)
+            && $cached->flowElement instanceof Engine
+            && $cached->flowElement !== $this && !self::isPlain($cached->flowElement);
     }
 
     /**
@@ -255,8 +351,101 @@ class Engine extends FlowElement
     }
 
     /**
-     * The key a result is cached under, being the Evidence the Engine
-     * accepts with each key in lower case and the keys sorted. The same
+     * The Evidence a result is cached by, being what the Engine accepts. An
+     * engine that leaves some of it out of its processing overrides this.
+     *
+     * @return array<string, mixed>
+     */
+    protected function cacheEvidence(FlowData $flowData): array
+    {
+        return $this->filterEvidence($flowData);
+    }
+
+    /**
+     * The key of this FlowData's result. Where another FlowElement in the
+     * Pipeline has the Engine's Data Key, the key has the Evidence of every
+     * FlowElement up to that one, not only the Engine's, and names them. The
+     * same Engine in a Pipeline of other FlowElements then has other keys.
+     *
+     * "The cache key MUST include the Evidence keys of all the Flow Elements
+     * whose output is in the cache."
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md
+     *
+     * @return array<string, int|string>
+     */
+    private function resultKey(FlowData $flowData): array
+    {
+        $evidence = $this->cacheEvidence($flowData);
+        $elements = $this->elementsInResult($flowData->pipeline);
+        if ($elements === []) {
+            return self::cacheKey($evidence);
+        }
+
+        foreach ($flowData->evidence->getAll() as $name => $value) {
+            if (self::isAcceptedByAny($elements, (string) $name)) {
+                $evidence[$name] = $value;
+            }
+        }
+        $key = self::cacheKey($evidence);
+        // Text, like the Evidence values, under a name no Evidence has.
+        $key[''] = implode(',', array_map(
+            static fn (FlowElement $element): string => get_class($element) . ':' . strtolower($element->dataKey),
+            $elements
+        ));
+
+        return $key;
+    }
+
+    /**
+     * The other FlowElements with a part in this Engine's result, being all
+     * those up to the last one with its Data Key. A FlowElement doesn't say
+     * which others it works from, so the ones before it are all taken in.
+     *
+     * @return array<FlowElement> empty where no other FlowElement has the key
+     */
+    private function elementsInResult(Pipeline $pipeline): array
+    {
+        $others = [];
+        $count = 0;
+        foreach ($pipeline->flowElements as $element) {
+            if ($element === $this) {
+                continue;
+            }
+            $others[] = $element;
+            if (strcasecmp($element->dataKey, $this->dataKey) === 0) {
+                $count = count($others);
+            }
+        }
+
+        return array_slice($others, 0, $count);
+    }
+
+    /**
+     * Whether any of the FlowElements accepts the Evidence key. One that
+     * can't say, such as a Cloud Request Engine that hasn't reached the cloud
+     * service, may use any key.
+     *
+     * @param array<FlowElement> $elements
+     */
+    private static function isAcceptedByAny(array $elements, string $name): bool
+    {
+        foreach ($elements as $element) {
+            try {
+                if ($element->filterEvidenceKey($name)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The key a result is cached under, being the Evidence cacheEvidence
+     * gives with each key in lower case and the keys sorted. The same
      * Evidence then gives the same key whatever order it was set in and
      * whatever letters its keys were given in. Values keep their letters.
      *

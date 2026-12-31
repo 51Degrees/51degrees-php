@@ -160,7 +160,7 @@ class JsonBundlerElement extends FlowElement
             }
         }
 
-        return (string) json_encode($json);
+        return (string) json_encode($json, JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**

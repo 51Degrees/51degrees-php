@@ -45,4 +45,21 @@ class Constants
      * script may write cookies.
      */
     public const EVIDENCE_ENABLE_COOKIES = 'query.fod-js-enable-cookies';
+
+    /**
+     * Keys that are never passed on, whichever Flow Element accepts them, in
+     * lower case and matched as whole keys. A service that trusts forwarded
+     * Evidence reads these names as what a front server received. The Cloud
+     * Request Engine and the JavaScript Builder leave them out.
+     */
+    public const EVIDENCE_NEVER_PASSED_ON = [
+        'query.signature',
+        'query.signature-input',
+        'query.signature-agent',
+        'query.host',
+        'query.protocol',
+        'query.request-method',
+        'query.request-path',
+        'query.request-query',
+    ];
 }

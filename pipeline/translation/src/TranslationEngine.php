@@ -28,7 +28,9 @@ namespace fiftyone\pipeline\translation;
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\engines\AspectDataDictionary;
+use fiftyone\pipeline\engines\DataKeyedCache;
 use fiftyone\pipeline\engines\Engine;
 
 /**
@@ -42,6 +44,9 @@ use fiftyone\pipeline\engines\Engine;
  * query.translation, query.accept-language, header.accept-language, unless a
  * fixed language is configured. See Languages::tryResolveLocale for the
  * resolution rules, including the English short-circuit.
+ *
+ * The engine has no cache of its own. A cache goes on the engine whose
+ * values it translates.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/translation-engine.md
  */
@@ -80,6 +85,25 @@ class TranslationEngine extends Engine
     protected Translator $emptyTranslator;
 
     /**
+     * Logged once when the engine is given a cache, which it ignores. The
+     * placeholder is the engine's class.
+     */
+    private const MESSAGE_CACHE_IGNORED =
+        "'%s' ignores the cache it was given, because it translates the " .
+        "values of the '%s' element and a cache has no key for them. Give " .
+        'the cache to the engine that provides those values instead.';
+
+    /**
+     * Whether a cache has been given to this engine, which ignores it.
+     */
+    private bool $cacheGiven = false;
+
+    /**
+     * Whether the warning that a given cache is ignored has been logged.
+     */
+    private bool $cacheIgnoredLogged = false;
+
+    /**
      * The element data key of an engine built from settings, the key the
      * .NET Translation Engine uses.
      */
@@ -104,8 +128,11 @@ class TranslationEngine extends Engine
      * @param null|string $sourceElementDataKey upstream element to read from
      * @param array<string, string> $propertyMap source => destination names
      * @param array<string, array<string, string>> $localeMaps locale => map
-     * @param null|string $fixedLanguage a locale to always use, or null to
-     *   resolve from evidence
+     * @param null|string $fixedLanguage a locale to always use, such as
+     *   fr_FR, or a language such as fr, which means the first locale of it in
+     *   alphabetical order that has a source. The evidence is then never
+     *   used, and a language with no source is a missing translation. Null or
+     *   blank to resolve from evidence
      * @param string $missingTranslationBehavior what a value with no
      *   translation gives, one of the MissingTranslationBehavior values
      * @param null|string $behavior deprecated, use $missingTranslationBehavior.
@@ -146,7 +173,7 @@ class TranslationEngine extends Engine
         $this->dataKey = $elementDataKey;
         $this->sourceElementDataKey = $sourceElementDataKey;
         $this->propertyMap = $propertyMap;
-        $this->fixedLanguage = $fixedLanguage;
+        $this->fixedLanguage = $fixedLanguage === null || trim($fixedLanguage) === '' ? null : $fixedLanguage;
         $this->behavior = $behavior;
 
         foreach ($localeMaps as $locale => $map) {
@@ -190,9 +217,52 @@ class TranslationEngine extends Engine
         return $value;
     }
 
+    /**
+     * The keys the language is chosen from, and none with a fixed language,
+     * as an Element accepts only the Evidence that can change its results.
+     */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter(self::EVIDENCE_KEYS);
+        return new BasicListEvidenceKeyFilter($this->fixedLanguage === null ? self::EVIDENCE_KEYS : []);
+    }
+
+    /**
+     * Ignored with a warning, because the results depend on the values this
+     * engine translates, and a cache is keyed on Evidence alone. The warning
+     * is logged once for the engine, to the Pipeline it is in, or when it is
+     * added to one.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/caching.md#generation-of-keys
+     */
+    public function setCache(DataKeyedCache $cache): void
+    {
+        $this->cacheGiven = true;
+        foreach ($this->pipelines as $pipeline) {
+            $this->logCacheIgnored($pipeline);
+        }
+    }
+
+    public function onRegistration(Pipeline $pipeline): void
+    {
+        parent::onRegistration($pipeline);
+        $this->logCacheIgnored($pipeline);
+    }
+
+    /**
+     * Logs that a given cache is ignored, once for the engine.
+     */
+    private function logCacheIgnored(Pipeline $pipeline): void
+    {
+        if (!$this->cacheGiven || $this->cacheIgnoredLogged) {
+            return;
+        }
+
+        $this->cacheIgnoredLogged = true;
+        $pipeline->log('warning', sprintf(
+            self::MESSAGE_CACHE_IGNORED,
+            static::class,
+            $this->sourceElementDataKey
+        ));
     }
 
     public function processInternal(FlowData $flowData): void
@@ -202,8 +272,7 @@ class TranslationEngine extends Engine
 
         // Translation Engines with the same Data Key share one Element Data,
         // so the values of one earlier in the Pipeline are kept, and a value
-        // of the same name is replaced. The data is set again rather than
-        // changed, so a result an engine put in its cache stays as it was.
+        // of the same name is replaced.
         $shared = $flowData->tryGet($this->dataKey);
         if ($shared instanceof AspectDataDictionary && $shared->flowElement instanceof self) {
             $result = array_replace($shared->asDictionary(), $result);
@@ -240,9 +309,12 @@ class TranslationEngine extends Engine
     protected function resolveTranslator(FlowData $flowData): array
     {
         if ($this->fixedLanguage !== null) {
-            $translator = $this->translators[$this->fixedLanguage] ?? $this->emptyTranslator;
+            $locale = Languages::fixedLocale($this->fixedLanguage, $this->availableLocales);
 
-            return ['translator' => $translator, 'locale' => $this->fixedLanguage];
+            return [
+                'translator' => $locale === null ? $this->emptyTranslator : $this->translators[$locale],
+                'locale' => $locale ?? $this->fixedLanguage,
+            ];
         }
 
         $acceptLanguage = $this->getEvidenceValue($flowData);
@@ -265,7 +337,7 @@ class TranslationEngine extends Engine
     {
         foreach (self::EVIDENCE_KEYS as $key) {
             $value = $flowData->evidence->get($key);
-            if ($value !== null && trim((string) $value) !== '') {
+            if (is_scalar($value) && trim((string) $value) !== '') {
                 return (string) $value;
             }
         }

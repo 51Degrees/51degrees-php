@@ -71,6 +71,14 @@ class FlowData
     public array $errors = [];
 
     /**
+     * Each error set under a key with its text as it was logged, so that the
+     * text of an error is made once.
+     *
+     * @var array<string, array<int, array{0: \Throwable, 1: string}>>
+     */
+    private array $errorTexts = [];
+
+    /**
      * Constructor for FlowData.
      *
      * @param \fiftyone\pipeline\core\Pipeline $pipeline Parent Pipeline
@@ -402,25 +410,38 @@ class FlowData
     {
         $this->checkNotFinished('an error');
 
+        $text = $this->errorLogText($error->getMessage());
         $existing = $this->errors[$key] ?? null;
         if ($existing === null) {
             $this->errors[$key] = $error;
+            $this->errorTexts[$key] = [[$error, $text]];
         } else {
-            $this->errors[$key] = new AggregateException(array_merge(
-                $existing instanceof AggregateException
-                    ? $existing->errors
-                    : [$existing],
-                [$error]
-            ));
+            $errors = $existing instanceof AggregateException ? $existing->errors : [$existing];
+            $texts = $this->errorTexts[$key] ?? [];
+            if (array_column($texts, 0) !== $errors) {
+                $texts = array_map(
+                    fn (\Throwable $each): array => [$each, $this->errorLogText($each->getMessage())],
+                    $errors
+                );
+            }
+            $texts[] = [$error, $text];
+            $this->errorTexts[$key] = $texts;
+            $this->errors[$key] = new AggregateException(array_column($texts, 0), array_column($texts, 1));
         }
 
         $logMessage = 'Error occurred during processing';
 
         if (!empty($key)) {
-            $logMessage = $logMessage . ' of ' . $key . ". \n" . $error->getMessage();
+            $logMessage = $logMessage . ' of ' . $key . ". \n" . $text;
         }
 
         $this->pipeline->log('error', $logMessage);
+    }
+
+    /** The text of an error as the FlowElements of the Pipeline give it for the log. */
+    private function errorLogText(string $text): string
+    {
+        return ErrorLogText::from($this->pipeline->flowElements, $text, $this);
     }
 
     /**

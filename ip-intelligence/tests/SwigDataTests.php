@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 use fiftyone\pipeline\ipintelligence\IpIntelligenceOnPremise;
 use fiftyone\pipeline\ipintelligence\Messages;
 use fiftyone\pipeline\ipintelligence\SwigData;
@@ -117,6 +118,85 @@ class SwigDataTests extends TestCase
                 sprintf('normalised weight %.1f', $expectation['normalised'])
             );
         }
+    }
+
+    /**
+     * The data model asks for each property as a weighted value too,
+     * whatever type the data file stores it as.
+     */
+    public function testGetWeightedGivesAPropertyOfEachTypeAsAList(): void
+    {
+        $text = ['getValuesAsWeightedStringList', ['US', 'GB']];
+        $whole = ['getValuesAsWeightedIntegerList', [1, 2]];
+        $real = ['getValuesAsWeightedDoubleList', [1.5, 2.5]];
+        $flag = ['getValuesAsWeightedBoolList', [true, false]];
+        $types = [
+            'string' => $text, 'javascript' => $text, 'ipaddress' => $text,
+            'wkb' => $text, 'wkbr' => $text, 'string[]' => $text, 'other' => $text,
+            'weightedstring' => $text, 'weightedwkb' => $text,
+            'weightedwkbr' => $text, 'weightedipaddress' => $text,
+            'weightedbyte' => $text,
+            'int' => $whole, 'weightedint' => $whole,
+            'single' => $real, 'double' => $real,
+            'weightedsingle' => $real, 'weighteddouble' => $real,
+            'bool' => $flag, 'weightedbool' => $flag,
+        ];
+        foreach ($types as $type => [$accessor, $values]) {
+            $result = new StubSwigResult(['Example' => new StubSwigValue(true, new StubSwigList([
+                new StubWeightedValue($values[0], 52428),
+                new StubWeightedValue($values[1], 13107),
+            ]))]);
+            $engine = new StubSwigEngine(['example' => ['name' => 'Example', 'type' => $type]]);
+
+            $value = (new SwigData($engine, $result))->getWeighted('EXAMPLE');
+
+            $this->assertSame([
+                ['value' => $values[0], 'rawweighting' => 52428],
+                ['value' => $values[1], 'rawweighting' => 13107],
+            ], $value->value, $type);
+            $this->assertSame([$accessor], $result->weightedAccessors, $type);
+            $this->assertSame([], $result->scalarRequests, $type);
+        }
+    }
+
+    public function testGetWeightedRoundsACoordinate(): void
+    {
+        $data = $this->buildData(
+            ['latitude' => ['name' => 'Latitude', 'type' => 'single']],
+            ['Latitude' => new StubSwigValue(true, new StubSwigList([
+                new StubWeightedValue(18.54274117, 65535),
+            ]))]
+        );
+
+        $this->assertSame(
+            [['value' => 18.543, 'rawweighting' => 65535]],
+            $data->getWeighted('Latitude')->value
+        );
+    }
+
+    public function testGetWeightedSaysWhyThereIsNoValue(): void
+    {
+        $data = $this->buildData(
+            ['registeredname' => ['name' => 'RegisteredName', 'type' => 'string']],
+            ['RegisteredName' => new StubSwigValue(false, null, 'No name for this IP.')]
+        );
+
+        $value = $data->getWeighted('registeredname');
+
+        $this->assertFalse($value->hasValue);
+        $this->assertSame('No name for this IP.', $value->noValueMessage);
+
+        $messages = [];
+        foreach (['get', 'getWeighted'] as $read) {
+            try {
+                $data->$read('other');
+            } catch (\Exception $e) {
+                $messages[] = $e->getMessage();
+            }
+        }
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString("'other'", $messages[1]);
+        $this->assertSame($messages[0], $messages[1]);
     }
 
     public function testWeightedListWithNoValueCarriesTheNoValueMessage(): void
@@ -446,6 +526,44 @@ class SwigDataTests extends TestCase
         $this->assertSame(0, $engine->getPosition('RegisteredCountry'));
         $this->assertSame(1, $engine->getPosition('registeredname'));
         $this->assertSame(-1, $engine->getPosition('RegisteredOwner'));
+    }
+
+    /**
+     * A property only a later data file has is excluded from the engine's
+     * configuration, which is the names it was created with.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/ip-intelligence-specification/pipeline-elements/ip-intelligence-on-premise.md
+     */
+    public function testAPropertyOnlyALaterDataSetHasIsExcluded(): void
+    {
+        $engine = self::engineOver(self::namedNative());
+        $pipeline = self::pipeline($engine);
+        $before = self::process($pipeline);
+
+        $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($before, 'RegisteredOwner'));
+
+        $engine->refreshData();
+        $after = self::process($pipeline);
+
+        foreach (['RegisteredOwner', 'registeredowner'] as $name) {
+            $this->assertStringContainsString(MissingPropertyMessages::PROPERTY_EXCLUDED, self::missing($after, $name));
+        }
+        $this->assertFalse($engine->getExcludedProperty('registeredOwner')['available']);
+        $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($after, 'NoSuchName'));
+        // The list has only what can be read, as it had.
+        $this->assertSame(['registeredname', 'ip', 'ipv6'], array_keys($engine->getProperties()));
+        $this->assertNull($engine->getExcludedProperty('RegisteredName'));
+        $this->assertFalse(isset($after->ip->registeredowner));
+    }
+
+    private static function missing(FlowData $flowData, string $name): string
+    {
+        try {
+            $flowData->ip->get($name);
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+        self::fail($name . ' has a value.');
     }
 
     private static function namedNative(): StubNamedNativeEngine

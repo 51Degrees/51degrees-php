@@ -44,9 +44,11 @@ FiftyOneDegreesHashEngine.allow_unmatched = false
 # The pipeline packages come from this checkout rather than Packagist, so the
 # tests run with the pipeline code they are released with. A copy of
 # composer.json gets the path repositories, and the published one is left as
-# it is.
+# it is. The tests also run the agent signature element after this engine,
+# and that package is only in this checkout, so the copy alone requires it.
 $composer = Get-Content -Raw $RepoName/composer.json | ConvertFrom-Json -AsHashtable
-$composer['repositories'] = @(foreach ($name in 'core', 'engines') {
+$composer['require-dev']['51degrees/fiftyone.pipeline.agentsignature'] = '4.*'
+$composer['repositories'] = @(foreach ($name in 'core', 'engines', 'agentsignature') {
     @{ type = 'path'; url = "../../pipeline/$name"; options = @{ symlink = $true;
         versions = @{ "51degrees/fiftyone.pipeline.$name" = '4.x-dev' } } }
 })

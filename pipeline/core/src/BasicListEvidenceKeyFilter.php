@@ -39,28 +39,49 @@ class BasicListEvidenceKeyFilter extends EvidenceKeyFilter
     private array $list;
 
     /**
-     * @param array<string> $list An array of keys to keep
+     * @var array<string>
      */
-    public function __construct(array $list)
+    private array $unlisted = [];
+
+    /**
+     * @var null|array<int|string, true> Every key this filter keeps, in lower
+     *   case, made when the first key is checked
+     */
+    private ?array $accepted = null;
+
+    /**
+     * @param array<string> $list An array of keys to keep
+     * @param array<string> $unlisted More keys to keep, which are part of the
+     *   ETag and are not published in the list
+     * @param array<string> $varyKeys Those of them that the Vary header
+     *   names, for setVaryKeys. A key that is not in $unlisted is left out
+     */
+    public function __construct(array $list, array $unlisted = [], array $varyKeys = [])
     {
         $this->list = $list;
+        $this->unlisted = $unlisted;
+        if (count($varyKeys) > 0) {
+            $accepted = array_map('strtolower', $unlisted);
+            $this->setVaryKeys(array_values(array_filter(
+                $varyKeys,
+                static fn (string $key): bool => in_array(strtolower($key), $accepted, true)
+            )));
+        }
     }
 
     /**
      * @param string $key key to check in the filter
-     * @return bool is this key in the filter's keys list?
+     * @return bool is this key in the filter's keys list, or accepted
+     *   without being in it?
      */
     public function filterEvidenceKey(string $key): bool
     {
-        $key = strtolower($key);
+        $this->accepted ??= array_fill_keys(
+            array_map('strtolower', array_merge(array_values($this->list), array_values($this->unlisted))),
+            true
+        );
 
-        foreach ($this->list as $evidenceKey) {
-            if ($key === strtolower($evidenceKey)) {
-                return true;
-            }
-        }
-
-        return false;
+        return isset($this->accepted[strtolower($key)]);
     }
 
     /**

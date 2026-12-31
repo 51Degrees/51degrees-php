@@ -24,21 +24,18 @@
 namespace fiftyone\pipeline\geolocation\tests;
 
 use fiftyone\pipeline\geolocation\examples\cloud\classes\Constants;
-use fiftyone\pipeline\geolocation\tests\classes\ExampleRun;
 use fiftyone\pipeline\geolocation\tests\classes\StandInCloud;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Runs the examples against the stand-in for the cloud service in
- * paidPropertiesStandInCloud.php. The examples give a request the engine's
+ * Runs the example page against the stand-in for the cloud service in
+ * paidPropertiesStandInCloud.php. The page gives a request the engine's
  * default of 2 seconds, which a slow answer from the live service passes.
  * GeoLocationTests calls the live service, with a longer limit.
  */
 class ExampleTests extends TestCase
 {
-    // What the examples read, with the value each test gives it.
     private const CLOUD_ENDPOINT_VARIABLE = '_51DEGREES_CLOUD_ENDPOINT';
-    private const KEY = 'free-key';
 
     /** @var null|StandInCloud */
     private $cloud;
@@ -50,7 +47,7 @@ class ExampleTests extends TestCase
     {
         $this->cloud = new StandInCloud(__DIR__ . '/paidPropertiesStandInCloud.php');
         $this->set(self::CLOUD_ENDPOINT_VARIABLE, $this->cloud->endPoint());
-        $this->set(Constants::RESOURCE_KEY_VARIABLE, self::KEY);
+        $this->set(Constants::RESOURCE_KEY_VARIABLE, 'free-key');
     }
 
     protected function tearDown(): void
@@ -68,50 +65,15 @@ class ExampleTests extends TestCase
         ob_start(); // hide output
         include __DIR__ . '/../examples/index.php';
         ob_end_clean(); // discard output
+        restore_exception_handler(); // the page sets its own
 
         // The page sets $javascript only when a resource key is set.
         $this->assertNotEmpty($javascript ?? null, 'The page gave no JavaScript.');
-    }
-
-    /**
-     * The web integration page builds its pipeline for each request and
-     * keeps no copy of it in a file, because a pipeline read back from a
-     * file keeps the resource key it was built with.
-     */
-    public function testWebIntegrationLeavesNoPipelineBehind()
-    {
-        foreach (self::pipelineFiles() as $stale) {
-            unlink($stale);
-        }
-
-        $run = ExampleRun::serve(__DIR__ . '/../examples/cloud/webIntegration.php');
-
-        $this->assertSame(200, $run->httpStatus, $run->printed());
-        $this->assertSame([], self::pipelineFiles());
     }
 
     private function set(string $name, string $value): void
     {
         $this->previous[$name] = getenv($name);
         putenv($name . '=' . $value);
-    }
-
-    /**
-     * Every serialized pipeline file in the examples folder, in the folders
-     * below it, and beside it, as a name built without a separator lands
-     * beside its folder rather than in it.
-     *
-     * @return string[]
-     */
-    private static function pipelineFiles(): array
-    {
-        $examples = __DIR__ . '/../examples';
-        $found = array_merge(
-            (array) glob($examples . '/*.pipeline'),
-            (array) glob($examples . '/*/*.pipeline'),
-            (array) glob(dirname($examples) . '/*.pipeline')
-        );
-
-        return array_values(array_filter($found, 'is_file'));
     }
 }

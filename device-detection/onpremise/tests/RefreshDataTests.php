@@ -63,7 +63,8 @@ class RefreshDataTests extends TestCase
     // and length, or 'original' and 'original-null' with no file name and
     // a null one, after copying the source over the file the engine was
     // built from), the source, and 'stale' to set the accepted keys to one
-    // no data file has before the refresh.
+    // no data file has before the refresh. It also prints whether the engine
+    // gave the same filter again before the refresh, and after it.
     private const REFRESH = <<<'PHP'
         require $argv[1];
         [, , $agent, $how, $source] = $argv;
@@ -98,7 +99,14 @@ class RefreshDataTests extends TestCase
                 $keys->setAccessible(true);
             }
             $keys->setValue($engine, ['header.stale']);
+            $kept = new ReflectionProperty($engine, 'evidenceKeyFilter');
+            if (PHP_VERSION_ID < 80100) {
+                $kept->setAccessible(true);
+            }
+            $kept->setValue($engine, null);
         }
+        $filter = $engine->getEvidenceKeyFilter();
+        $sameBefore = $engine->getEvidenceKeyFilter() === $filter;
         $error = null;
         try {
             if ($how === 'original') {
@@ -118,11 +126,13 @@ class RefreshDataTests extends TestCase
                 'class' => get_class($e), 'message' => $e->getMessage()];
         }
         $after = $state();
+        $sameAfter = $engine->getEvidenceKeyFilter() === $filter;
         $fresh = (new fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise())
             ->getEvidenceKeyFilter()->getList();
         $pipeline->close();
         echo json_encode(['before' => $before, 'after' => $after,
-            'error' => $error, 'fresh' => $fresh]);
+            'error' => $error, 'fresh' => $fresh,
+            'sameFilter' => [$sameBefore, $sameAfter]]);
         PHP;
 
     private string $folder;
@@ -202,6 +212,21 @@ class RefreshDataTests extends TestCase
         $this->assertSame($printed['fresh'], $printed['after']['keys']);
         $this->assertNotContains('header.stale', $printed['after']['keys']);
         $this->assertContains('header.user-agent', $printed['after']['keys']);
+    }
+
+    /**
+     * The element gives the same filter each time until its data is
+     * refreshed, and then a new one.
+     */
+    public function testTheFilterIsMadeOnceForEachData()
+    {
+        $lite = $this->lite();
+        $newer = $this->copyPublished($lite, 'newer.hash', self::NEW_PUBLISHED);
+
+        $printed = $this->refresh($lite, 'file', $newer);
+
+        $this->assertNull($printed['error']);
+        $this->assertSame([true, false], $printed['sameFilter']);
     }
 
     /**

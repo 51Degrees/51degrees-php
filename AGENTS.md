@@ -398,6 +398,19 @@ lists and checks on every pull request. A change that needs a new name adds it
 to the list in the same piece of work. A name that is no longer read is named
 in the pull request that removes it, never in the code.
 
+## The copied submodules
+
+`ci/update-packages.ps1` moves `javascript-templates` and `derived-properties`
+to the head of their branch with the same name as the branch the update goes
+into, so `rc` here follows their `rc`. A release from `rc` therefore carries
+commits those repositories haven't released yet. A submodule only moves
+forward. When the head of its branch doesn't hold the commit recorded here, the
+submodule stays and the update writes a warning, until the submodule's `main`
+is merged back into its `rc`. The nightly update reads the branch from its own
+`update-packages/rc`. To run the script on any other branch, name the branch,
+which from the repository root is
+`ci/update-packages.ps1 -RepoName . -OrgName 51Degrees -Branch rc`.
+
 ## Directories
 
 - `pipeline/core`: `51degrees/fiftyone.pipeline.core`
@@ -409,8 +422,12 @@ in the pull request that removes it, never in the code.
   Its `scripts` folder is a copy of the `scripts` folder of the
   `derived-properties` submodule at the root, and its tests run the
   submodule's case files, so never edit a script there. Change the script in
-  derived-properties, then run `pipeline/derivedproperty/ci/update-packages.ps1`,
-  which also rewrites the compiled scripts in its `compiled` folder.
+  derived-properties and push it to the branch the update follows. Then run
+  `ci/update-packages.ps1` from the root with `-Branch`, as
+  [The copied submodules](#the-copied-submodules) says, which also rewrites the
+  compiled scripts in its `compiled` folder.
+- `pipeline/agentsignature`: `51degrees/fiftyone.pipeline.agentsignature`.
+  It writes only its own data, so it can go anywhere in the Pipeline.
 - `device-detection/cloud`: `51degrees/fiftyone.devicedetection`
 - `device-detection/onpremise`: `51degrees/fiftyone.devicedetection` (same name, path repository only)
 - `location`: `51degrees/fiftyone.geolocation`
@@ -428,6 +445,7 @@ ip-intelligence also requires translation.
 translation and device-detection/onpremise require core and engines.
 did requires no other 51Degrees package.
 derivedproperty requires core.
+agentsignature requires core.
 The `require` section of each package `composer.json` is the source of truth.
 `DependsOn` in `ci/packages.json` must name the same packages, which the
 publish checks before it tags anything.

@@ -99,6 +99,12 @@ class IpIntelligenceOnPremise extends Engine
     private array $evidenceKeys = [];
 
     /**
+     * The filter for $evidenceKeys, made when it is first asked for. It is
+     * null again when those keys are read again.
+     */
+    private ?BasicListEvidenceKeyFilter $evidenceKeyFilter = null;
+
+    /**
      * A position given for a name the engine was not created with, which
      * the native code reads as a property the data set does not have.
      */
@@ -128,6 +134,14 @@ class IpIntelligenceOnPremise extends Engine
      * @var array<string, array<string, string>>
      */
     private array $readProperties = [];
+
+    /**
+     * Each property of the data set that is not available, keyed by the
+     * lowercase name. Built with the table of every available property.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $excludedProperties = [];
 
     /**
      * Uses the engine the extension builds once, when PHP starts, from the
@@ -273,7 +287,7 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return $this->evidenceKeyFilter ??= new BasicListEvidenceKeyFilter($this->evidenceKeys);
     }
 
     public function processInternal(FlowData $flowData): void
@@ -421,6 +435,21 @@ class IpIntelligenceOnPremise extends Engine
     }
 
     /**
+     * A property of the data set the engine was not created with, such as
+     * one only a later data file has.
+     *
+     * @return null|array<string, mixed>
+     * @throws \Exception
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        // The two tables are built together.
+        $this->getProperties();
+
+        return $this->excludedProperties[strtolower($propertyName)] ?? null;
+    }
+
+    /**
      * The position a value of the property is read at, being the index of
      * its name in the names the engine was built with, or -1 for any other
      * name, which the native code reads as a property the data set does not
@@ -541,6 +570,7 @@ class IpIntelligenceOnPremise extends Engine
             $evidenceKeysList[] = strtolower($evidences->get($i));
         }
         $this->evidenceKeys = $evidenceKeysList;
+        $this->evidenceKeyFilter = null;
 
         // PHP constructs this class on every request, so the table of every
         // property is built when it is first read (see __get), and a read
@@ -566,17 +596,22 @@ class IpIntelligenceOnPremise extends Engine
         $this->requiredNames();
         $propertiesInternal = $this->engine->getMetaData()->getProperties();
         $properties = [];
+        $this->excludedProperties = [];
         for ($i = 0; $i < $propertiesInternal->getSize(); ++$i) {
             $property = $propertiesInternal->getByIndex($i);
+            $metaData = [
+                'name' => $property->getName(),
+                'type' => $property->getType(),
+                'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
+                'category' => $property->getCategory(),
+                'description' => $property->getDescription(),
+                'component' => $this->getComponentName($property)
+            ];
+            $key = strtolower($metaData['name']);
             if ($property->getAvailable()) {
-                $properties[strtolower($property->getName())] = [
-                    'name' => $property->getName(),
-                    'type' => $property->getType(),
-                    'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
-                    'category' => $property->getCategory(),
-                    'description' => $property->getDescription(),
-                    'component' => $this->getComponentName($property)
-                ];
+                $properties[$key] = $metaData;
+            } else {
+                $this->excludedProperties[$key] = $metaData + ['available' => false];
             }
         }
 
@@ -640,7 +675,7 @@ class IpIntelligenceOnPremise extends Engine
             foreach ($keys as $key) {
                 $key = strtolower($key);
                 if (strncmp($key, $prefix, strlen($prefix)) !== 0
-                    || !isset($lowered[$key])
+                    || !is_scalar($lowered[$key] ?? null)
                 ) {
                     continue;
                 }

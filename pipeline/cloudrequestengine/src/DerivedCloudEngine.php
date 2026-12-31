@@ -112,6 +112,32 @@ class DerivedCloudEngine extends CloudEngine
     }
 
     /**
+     * The text of a log entry about an error of any element, with every
+     * humanconfidence and transaction in the Evidence left out, or a fixed
+     * text where they can't be read. In a Pipeline with a Cloud Request
+     * Engine, that engine does this.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+     */
+    public function errorLogText(string $text, ?FlowData $flowData): string
+    {
+        try {
+            if ($flowData === null) {
+                return $text;
+            }
+            foreach ($flowData->pipeline->flowElements as $element) {
+                if ($element instanceof CloudRequestEngine) {
+                    return $text;
+                }
+            }
+
+            return SealedHumanConfidence::hiddenText(SealedHumanConfidence::valuesIn($flowData))->hide($text);
+        } catch (\Throwable $e) {
+            return SealedHumanConfidence::MESSAGE_NOT_LOGGED;
+        }
+    }
+
+    /**
      * Reads the `derived` member, and on a request that carries a sealed
      * result gives HumanConfidence and HumanConfidenceSource as the
      * response gives them where it redeemed, or Medium and no value, with

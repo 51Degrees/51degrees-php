@@ -255,4 +255,79 @@ class PipelineEvidenceKeyFilterTests extends TestCase
     {
         return new Pipeline($elements, []);
     }
+
+    /**
+     * A filter can accept a key without listing it, and names for Vary only
+     * keys it accepts.
+     */
+    public function testAFilterAcceptsKeysItDoesNotList()
+    {
+        foreach ([[], ['header.listed']] as $list) {
+            $filter = new BasicListEvidenceKeyFilter($list, ['Header.Unlisted'], ['header.unlisted', 'header.other']);
+            $this->assertTrue($filter->filterEvidenceKey('header.UNLISTED'));
+            $this->assertFalse($filter->filterEvidenceKey('header.other'));
+            $this->assertSame($list, $filter->getList());
+            $this->assertSame(['header.unlisted'], $filter->getVaryKeys());
+        }
+        $this->assertSame([], (new BasicListEvidenceKeyFilter(['header.listed'], ['header.unlisted']))->getVaryKeys());
+        $this->assertSame([], (new BasicListEvidenceKeyFilter(['header.listed']))->getVaryKeys());
+    }
+
+    /**
+     * A filter keeps each of its keys in any letter case, whichever of its
+     * lists has the key and however often it is there.
+     */
+    public function testAListIsReadInAnyLetterCase()
+    {
+        $filter = new BasicListEvidenceKeyFilter(
+            ['a' => 'Header.One', 'b' => 'query.two', 'c' => 'QUERY.TWO', '3'],
+            ['x' => 'Cookie.Four']
+        );
+
+        foreach (['header.one', 'HEADER.ONE', 'Query.Two', '3', 'cookie.FOUR'] as $key) {
+            $this->assertTrue($filter->filterEvidenceKey($key), $key);
+        }
+        foreach (['', 'one', 'header.one ', 'a', '1', '03'] as $key) {
+            $this->assertFalse($filter->filterEvidenceKey($key), $key);
+        }
+        $this->assertFalse((new BasicListEvidenceKeyFilter([]))->filterEvidenceKey(''));
+    }
+
+    /**
+     * Checking many keys does not go through the list again for each one. It
+     * takes less than a quarter of the processor time of doing that.
+     */
+    public function testTheListIsNotReadForEachKey()
+    {
+        $list = [];
+        for ($i = 0; $i < 2000; ++$i) {
+            $list[] = 'Header.Listed-' . $i;
+        }
+
+        $start = self::processorSeconds();
+        for ($i = 0; $i < 2000; ++$i) {
+            array_map('strtolower', $list);
+        }
+        $readEachTime = self::processorSeconds() - $start;
+
+        $filter = new BasicListEvidenceKeyFilter($list);
+        $accepted = 0;
+        $start = self::processorSeconds();
+        for ($i = 0; $i < 2000; ++$i) {
+            $accepted += $filter->filterEvidenceKey('header.other-' . $i) ? 1 : 0;
+        }
+        $checked = self::processorSeconds() - $start;
+
+        $this->assertSame(0, $accepted);
+        $this->assertTrue($filter->filterEvidenceKey('header.listed-1999'));
+        $this->assertLessThan($readEachTime / 4, $checked);
+    }
+
+    private static function processorSeconds(): float
+    {
+        $usage = getrusage();
+
+        return $usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec'] +
+            ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) / 1e6;
+    }
 }

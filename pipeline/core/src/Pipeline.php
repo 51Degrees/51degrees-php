@@ -174,6 +174,12 @@ class Pipeline
     private ?bool $acceptsRequestLine = null;
 
     /**
+     * Whether an element accepts Evidence::REQUEST_SCHEME_KEY, which
+     * acceptsRequestScheme() decides and keeps in the same way.
+     */
+    private ?bool $acceptsRequestScheme = null;
+
+    /**
      * What logOnce has already logged a message about.
      *
      * @var array<string, bool>
@@ -188,6 +194,13 @@ class Pipeline
      * does through an element's data.
      */
     private EvidenceKeyFilter $evidenceKeyFilter;
+
+    /**
+     * Whether a JavaScript Builder is in the Pipeline, so that the Flow Data
+     * keeps every query key. The elements do not change once the Pipeline is
+     * built, so the constructor settles it once.
+     */
+    private bool $keepsQueryEvidence = false;
 
     /**
      * Pipeline constructor.
@@ -222,6 +235,10 @@ class Pipeline
                     $this->flowElementsList[$deprecatedKey] = $flowElement;
                     $this->deprecatedDataKeys[$deprecatedKey] = $flowElement->dataKey;
                 }
+            }
+
+            if ($flowElement instanceof JavascriptBuilderElement) {
+                $this->keepsQueryEvidence = true;
             }
 
             $flowElement->pipelines[] = $this;
@@ -424,6 +441,22 @@ class Pipeline
     }
 
     /**
+     * Whether the Flow Data keeps the Evidence key for an element to read
+     * where no element accepts it. With a JavaScript Builder in the Pipeline
+     * every query key is kept. A key that is only kept is not in this
+     * Pipeline's Evidence key filter. An element still has to accept a key
+     * that can change its results.
+     *
+     * @internal
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+     */
+    public function keepsEvidenceKey(string $key): bool
+    {
+        return $this->keepsQueryEvidence && stripos($key, 'query.') === 0;
+    }
+
+    /**
      * Whether an element in the Pipeline accepts any of the request line
      * keys, being Evidence::REQUEST_METHOD_KEY, REQUEST_PATH_KEY and
      * REQUEST_QUERY_KEY. Evidence::setFromWebRequest adds the three only
@@ -449,6 +482,16 @@ class Pipeline
         }
 
         return $this->acceptsRequestLine;
+    }
+
+    /**
+     * Whether an element in the Pipeline accepts
+     * Evidence::REQUEST_SCHEME_KEY. The elements are asked once, as for the
+     * request line. Evidence::setFromWebRequest adds it only when one does.
+     */
+    public function acceptsRequestScheme(): bool
+    {
+        return $this->acceptsRequestScheme ??= $this->anyElementAccepts([Evidence::REQUEST_SCHEME_KEY]);
     }
 
     /**

@@ -57,7 +57,8 @@ class RefreshDataTests extends TestCase
     // value, before and after, and the exception the refresh threw, if any.
     // The arguments are the autoloader, the address, how to refresh ('file'
     // from the source, or 'original' after copying the source over the file
-    // the engine was built from) and the source.
+    // the engine was built from) and the source. It also prints whether the
+    // engine gave the same filter again before the refresh, and after it.
     private const REFRESH = <<<'PHP'
         require $argv[1];
         [, , $address, $how, $source] = $argv;
@@ -89,6 +90,8 @@ class RefreshDataTests extends TestCase
             ];
         };
         $before = $state();
+        $filter = $engine->getEvidenceKeyFilter();
+        $sameBefore = $engine->getEvidenceKeyFilter() === $filter;
         $error = null;
         try {
             if ($how === 'original') {
@@ -102,9 +105,10 @@ class RefreshDataTests extends TestCase
                 'message' => $e->getMessage()];
         }
         $after = $state();
+        $sameAfter = $engine->getEvidenceKeyFilter() === $filter;
         $pipeline->close();
         echo json_encode(['before' => $before, 'after' => $after,
-            'error' => $error]);
+            'error' => $error, 'sameFilter' => [$sameBefore, $sameAfter]]);
         PHP;
 
     private string $folder;
@@ -145,6 +149,21 @@ class RefreshDataTests extends TestCase
         $this->assertGreaterThan(0, $printed['before']['withValue']);
         $this->assertSame($printed['before']['values'], $printed['after']['values']);
         $this->assertSame($printed['before']['keys'], $printed['after']['keys']);
+    }
+
+    /**
+     * The element gives the same filter each time until its data is
+     * refreshed, and then a new one.
+     */
+    public function testTheFilterIsMadeOnceForEachData(): void
+    {
+        $lite = $this->liteDataFile();
+        $newer = $this->copyPublished($lite, 'newer.ipi', self::NEW_PUBLISHED);
+
+        $printed = $this->refresh($lite, 'file', $newer);
+
+        $this->assertNull($printed['error']);
+        $this->assertSame([true, false], $printed['sameFilter']);
     }
 
     /**

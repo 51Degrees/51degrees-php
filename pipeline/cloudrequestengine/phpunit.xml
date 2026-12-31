@@ -14,6 +14,9 @@
   <php>
     <!-- Report every level, whatever php.ini sets. -->
     <ini name="error_reporting" value="-1"/>
+    <!-- Keep the arguments in stack traces, as PHP does with no php.ini, for
+         the tests that read them. -->
+    <ini name="zend.exception_ignore_args" value="0"/>
   </php>
   <testsuites>
     <testsuite name="Unit">
@@ -28,6 +31,7 @@
       <file>tests/CloudPassThroughEngineTests.php</file>
       <file>tests/CloudEngineCacheTests.php</file>
       <file>tests/DataKeyTests.php</file>
+      <file>tests/HiddenTextTests.php</file>
       <file>tests/HttpClientFailureTests.php</file>
       <file>tests/MaskedWarningTests.php</file>
       <file>tests/CloudEngineWktTests.php</file>
@@ -39,6 +43,7 @@
       <file>tests/ServerRoutePassThroughTests.php</file>
       <file>tests/ServerRouteBrowserDerivedTests.php</file>
       <file>tests/AnswerCacheKeyTests.php</file>
+      <file>tests/CacheKeyEvidenceTests.php</file>
       <file>tests/HumanConfidenceValueTests.php</file>
       <file>tests/MissingProductTests.php</file>
       <file>tests/MissingProductAtBuildTests.php</file>
@@ -52,6 +57,7 @@
       <file>tests/HumanConfidenceTransactionsTests.php</file>
       <file>tests/HumanConfidenceRedeemTests.php</file>
       <file>tests/RedirectTests.php</file>
+      <file>tests/HumanConfidenceGateTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/CloudRequestTests.php</file>

@@ -24,35 +24,40 @@
 namespace fiftyone\pipeline\geolocation\tests;
 
 use fiftyone\pipeline\geolocation\examples\cloud\classes\Constants;
-use fiftyone\pipeline\geolocation\examples\cloud\classes\EnvironmentVariable;
-use fiftyone\pipeline\geolocation\tests\classes\TestKeys;
+use fiftyone\pipeline\geolocation\tests\classes\StandInCloud;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Runs the examples with the resource key of the tests, given to them under
- * the name the examples read.
+ * Runs the example page against the stand-in for the cloud service in
+ * paidPropertiesStandInCloud.php. The page gives a request the engine's
+ * default of 2 seconds, which a slow answer from the live service passes.
+ * GeoLocationTests calls the live service, with a longer limit.
  */
 class ExampleTests extends TestCase
 {
-    /** @var string|false What the examples' variable held before the test */
-    private $previous = false;
+    private const CLOUD_ENDPOINT_VARIABLE = '_51DEGREES_CLOUD_ENDPOINT';
+
+    /** @var null|StandInCloud */
+    private $cloud;
+
+    /** @var array<string, string|false> What each variable held before the test */
+    private $previous = [];
 
     protected function setUp(): void
     {
-        $key = EnvironmentVariable::read(TestKeys::RESOURCE_KEY_VARIABLE);
-        if ($key === '') {
-            $this->fail('Set ' . TestKeys::RESOURCE_KEY_VARIABLE .
-                ' to run the examples with a resource key.');
-        }
-        $this->previous = getenv(Constants::RESOURCE_KEY_VARIABLE);
-        putenv(Constants::RESOURCE_KEY_VARIABLE . '=' . $key);
+        $this->cloud = new StandInCloud(__DIR__ . '/paidPropertiesStandInCloud.php');
+        $this->set(self::CLOUD_ENDPOINT_VARIABLE, $this->cloud->endPoint());
+        $this->set(Constants::RESOURCE_KEY_VARIABLE, 'free-key');
     }
 
     protected function tearDown(): void
     {
-        putenv($this->previous === false
-            ? Constants::RESOURCE_KEY_VARIABLE
-            : Constants::RESOURCE_KEY_VARIABLE . '=' . $this->previous);
+        foreach ($this->previous as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
+        if ($this->cloud !== null) {
+            $this->cloud->stop();
+        }
     }
 
     public function testExamples()
@@ -60,12 +65,15 @@ class ExampleTests extends TestCase
         ob_start(); // hide output
         include __DIR__ . '/../examples/index.php';
         ob_end_clean(); // discard output
+        restore_exception_handler(); // the page sets its own
 
         // The page sets $javascript only when a resource key is set.
-        $this->assertNotEmpty(
-            $javascript ?? null,
-            'The page gave no JavaScript for the key in ' .
-            TestKeys::RESOURCE_KEY_VARIABLE . '.'
-        );
+        $this->assertNotEmpty($javascript ?? null, 'The page gave no JavaScript.');
+    }
+
+    private function set(string $name, string $value): void
+    {
+        $this->previous[$name] = getenv($name);
+        putenv($name . '=' . $value);
     }
 }

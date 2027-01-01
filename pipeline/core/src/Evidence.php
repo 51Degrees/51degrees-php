@@ -313,8 +313,8 @@ class Evidence
      * path after its authority, which is empty when it has none.
      * All three keys are given together, and only when an element in the
      * Pipeline accepts one of them, so a Pipeline that does not read the
-     * request line carries none of it. The Pipeline decides that once and
-     * keeps the answer, see Pipeline::acceptsRequestLine().
+     * request line carries none of it. The Pipeline keeps the answer, see
+     * Pipeline::acceptsRequestLine().
      *
      * @param array<string, mixed> $server The request's server values
      * @return array<string, string>

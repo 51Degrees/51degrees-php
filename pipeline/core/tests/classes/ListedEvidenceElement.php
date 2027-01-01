@@ -39,7 +39,7 @@ class ListedEvidenceElement extends FlowElement
     /**
      * @var array<string>
      */
-    private array $keys;
+    protected array $keys;
 
     /**
      * @param array<string> $keys The Evidence keys the element accepts

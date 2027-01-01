@@ -70,6 +70,11 @@ class DiscoveryTests extends TestCase
     private array $failures = [];
 
     /**
+     * The answer to the request for the Evidence keys.
+     */
+    private string $evidenceKeys = self::EVIDENCE_KEYS;
+
+    /**
      * Both discovery requests are made when the engine is built, so the
      * built engine already gives its properties and accepted Evidence, and
      * processing makes only the data request.
@@ -244,6 +249,47 @@ class DiscoveryTests extends TestCase
     }
 
     /**
+     * The JSON has the Property of a cloud engine, and a request gives the
+     * Pipeline no update where the property list is the same.
+     */
+    public function testRequestsShareThePropertyListOfACloudEngine(): void
+    {
+        $device = new CloudEngine();
+        $device->dataKey = 'device';
+        $pipeline = (new PipelineBuilder())->add($this->engine())->add($device)->build();
+
+        $updates = [];
+        for ($i = 0; $i < 2; ++$i) {
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('query.User-Agent', 'iPhone');
+            $flowData->process();
+            $this->assertSame(['ismobile' => true], $flowData->get('jsonbundler')->get('json')['device']);
+            $updates[] = $pipeline->getPropertyListUpdates();
+        }
+
+        $this->assertSame($updates[0], $updates[1]);
+    }
+
+    /**
+     * The request line is in the Evidence where the cloud service lists one
+     * of its keys.
+     */
+    public function testTheRequestLineIsInTheEvidenceWhereTheServiceListsIt(): void
+    {
+        foreach (['["server.request-method"]' => 'GET', self::EVIDENCE_KEYS => null] as $listed => $method) {
+            $this->evidenceKeys = $listed;
+            $flowData = (new PipelineBuilder())->add($this->engine())->build()->createFlowData();
+            $flowData->evidence->setFromWebRequest(
+                ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/page'],
+                [],
+                []
+            );
+
+            $this->assertSame($method, $flowData->evidence->getAll()['server.request-method'] ?? null);
+        }
+    }
+
+    /**
      * A first-use attempt that fails again is a processing error, so a
      * Pipeline that suppresses processing errors keeps it in the Flow Data
      * rather than throwing it.
@@ -399,7 +445,7 @@ class DiscoveryTests extends TestCase
                     case 'properties':
                         return self::PROPERTIES;
                     case 'keys':
-                        return self::EVIDENCE_KEYS;
+                        return $this->evidenceKeys;
                     default:
                         return self::DATA;
                 }

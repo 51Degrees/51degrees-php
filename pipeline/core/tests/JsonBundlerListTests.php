@@ -35,7 +35,8 @@ use PHPUnit\Framework\TestCase;
  * 'Items' is a list of Element Data given as arrays keyed by Property name,
  * as the hardware profiles are. 'Records' is a list of Element Data
  * instances, 'Wrapped' a list of Element Data inside an AspectPropertyValue,
- * and 'Names' a list of plain values.
+ * 'Names' a list of plain values, and 'Nested' a list whose item holds a
+ * list of Element Data.
  */
 class ListValuesElement extends FlowElement
 {
@@ -81,6 +82,7 @@ class ListValuesElement extends FlowElement
                 ],
             ]),
             'Names' => new AspectPropertyValue(null, ['One', 'Two']),
+            'Nested' => [['Inner' => [['Script' => 'run()']]]],
         ]));
     }
 }
@@ -99,12 +101,12 @@ class JsonBundlerListTests extends TestCase
      *
      * @return array<int, mixed>
      */
-    private function json(string $property): array
+    private function json(string $property, ?ListValuesElement $element = null): array
     {
         $flowData = (new PipelineBuilder([
             'addJavaScriptBuilderElement' => false
         ]))
-            ->add(new ListValuesElement())
+            ->add($element ?? new ListValuesElement())
             ->build()
             ->createFlowData();
         $flowData->process();
@@ -185,6 +187,40 @@ class JsonBundlerListTests extends TestCase
             'reasonednullreason' => 'Not known',
             'withvalue' => 'Fourth',
         ], self::sorted($items[0]));
+    }
+
+    /**
+     * A Property of an item that has a value, and whose metadata in the
+     * list's itemproperties has the delay execution flag, is marked for
+     * delayed execution, as is one in a list inside an item.
+     */
+    public function testAnItemPropertyIsMarkedForDelayedExecution()
+    {
+        $element = new ListValuesElement();
+        $delayed = ['delayexecution' => true];
+        $element->properties['Records']['itemproperties'] = [
+            ['name' => 'WithValue'] + $delayed,
+            ['name' => 'Reasoned'] + $delayed,
+            ['name' => 'PlainNull'] + $delayed,
+        ];
+        $element->properties['Wrapped']['itemproperties'] = [
+            ['name' => 'WithValue', 'delayexecution' => false],
+        ];
+        $element->properties['Nested'] = ['itemproperties' => [
+            ['name' => 'Inner', 'itemproperties' => [['name' => 'SCRIPT'] + $delayed]],
+        ]];
+
+        $this->assertSame([
+            'reasoned' => null,
+            'reasonednullreason' => 'Not found',
+            'withvalue' => 'Fifth',
+            'withvaluedelayexecution' => true,
+        ], self::sorted($this->json('records', $element)[0]));
+        $this->assertArrayNotHasKey('withvaluedelayexecution', $this->json('wrapped', $element)[0]);
+        $this->assertSame(
+            [['inner' => [['script' => 'run()', 'scriptdelayexecution' => true]]]],
+            $this->json('nested', $element)
+        );
     }
 
     public function testAListOfPlainValuesIsWrittenAsItIs()

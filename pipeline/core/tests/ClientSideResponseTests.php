@@ -155,6 +155,19 @@ class ClientSideResponseTests extends TestCase
         }
     }
 
+    /**
+     * Vary names the headers given to the Pipeline's own filter.
+     */
+    public function testVaryNamesTheKeysGivenToThePipelinesFilter(): void
+    {
+        $this->app->pipeline->getEvidenceKeyFilter()->setVaryKeys(['header.x-own']);
+
+        $this->assertSame(
+            'Host, Protocol, User-Agent, X-Own',
+            $this->app->respond('GET')->headers['Vary']
+        );
+    }
+
     public function testVaryNamesHostForARequestWithoutIt(): void
     {
         $server = ['REQUEST_METHOD' => 'GET', 'HTTP_USER_AGENT' => ClientSideApp::CHROME];

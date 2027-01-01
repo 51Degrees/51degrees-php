@@ -1563,6 +1563,37 @@ class DidClientTest extends TestCase
         }
     }
 
+    /**
+     * A value whose payload names a version this package does not know is
+     * refused with the version and the status in the message.
+     */
+    public function testAnUnknownPayloadVersionIsNamedInTheRefusal(): void
+    {
+        foreach ([1 => "\x15", 2 => "\x25", 3 => "\x35"] as $version => $flags) {
+            $value = base64_encode(Envelopes::bytes(
+                $this->keyA,
+                self::DOMAIN,
+                self::at(self::T0),
+                $flags . substr(self::payload(), 1)
+            ));
+            foreach ([
+                fn () => $this->client()->verify($value),
+                fn () => $this->client()->redeem($value, 'SEALED', 'C'),
+            ] as $call) {
+                try {
+                    $call();
+                    $this->fail('Expected the value to be refused.');
+                } catch (InvalidArgumentException $exception) {
+                    $this->assertStringContainsString(
+                        "(UnsupportedPayloadVersion, payload version $version)",
+                        $exception->getMessage()
+                    );
+                }
+            }
+        }
+        $this->assertCount(0, $this->requests);
+    }
+
     public function testAWellFormedStringIsSentAsGiven(): void
     {
         // The read is a check and not a rewrite. The cloud receives the

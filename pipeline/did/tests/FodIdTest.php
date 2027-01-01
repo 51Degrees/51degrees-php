@@ -899,6 +899,38 @@ class FodIdTest extends TestCase
         }
     }
 
+    /**
+     * The answering readers name the version the payload gave, and give
+     * none for any other answer.
+     */
+    public function testTheAnsweringReadersNameThePayloadVersion(): void
+    {
+        foreach ([1 => "\x15", 2 => "\x25", 3 => "\x35"] as $version => $flags) {
+            $owid = $this->signedOwid(
+                $flags . substr(self::canonicalPayload(), 1)
+            );
+            foreach ([
+                FodId::tryFromBase64($owid->asBase64()),
+                FodId::tryFromByteArray($owid->asByteArray()),
+                FodId::tryFromOwid($owid),
+            ] as $result) {
+                $this->assertSame(
+                    FodIdParseStatus::UnsupportedPayloadVersion,
+                    $result->status
+                );
+                $this->assertSame($version, $result->payloadVersion);
+            }
+        }
+
+        $read = FodId::tryFromOwid($this->signedOwid(self::canonicalPayload()));
+        $this->assertTrue($read->ok);
+        $this->assertNull($read->payloadVersion);
+        $this->assertNull(FodId::tryFromBase64('')->payloadVersion);
+        $short = FodId::tryFromOwid($this->signedOwid("\x05"));
+        $this->assertSame(FodIdParseStatus::PayloadTooShort, $short->status);
+        $this->assertNull($short->payloadVersion);
+    }
+
     public function testTheRaisingReadersNameThePayloadVersion(): void
     {
         foreach ([1, 2, 3] as $version) {

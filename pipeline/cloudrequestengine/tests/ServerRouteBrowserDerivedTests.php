@@ -28,6 +28,7 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 use fiftyone\pipeline\cloudrequestengine\CloudPassThroughEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\PipelineBuilder;
 use PHPUnit\Framework\TestCase;
 
@@ -50,6 +51,10 @@ class ServerRouteBrowserDerivedTests extends TestCase
     private const FIRST_SCRIPT = 'window.__firstBrowserTestRan = true;';
     private const SECOND_SCRIPT = 'window.__secondBrowserTestRan = true;';
 
+    // Scripts that store an answer, as a browser test does.
+    private const FIRST_ANSWER = "document.cookie = '51D_SomeCheck=' + 'first';";
+    private const SECOND_ANSWER = "document.cookie = '51D_AnotherCheck=' + 'second';";
+
     /**
      * Both browser tests the cloud handed out run in the page's own
      * JavaScript Builder script.
@@ -62,10 +67,84 @@ class ServerRouteBrowserDerivedTests extends TestCase
         $this->assertStringContainsString(self::SECOND_SCRIPT, $javascript);
     }
 
+    /**
+     * Both browser tests reach the Flow Data under the names the cloud
+     * gave, and the page's script runs both and sends both answers on its
+     * next request. The script runs in Node, which every GitHub hosted
+     * runner has, with browser_tests_harness.js as the browser.
+     */
+    public function testBothAnswersAreSentOnTheNextRequest(): void
+    {
+        $flowData = $this->process(self::FIRST_ANSWER, self::SECOND_ANSWER);
+
+        $this->assertSame(
+            self::FIRST_ANSWER,
+            $flowData->browserderived->{strtolower(self::FIRST)}->value
+        );
+        $this->assertSame(
+            self::SECOND_ANSWER,
+            $flowData->browserderived->{strtolower(self::SECOND)}->value
+        );
+
+        $seen = $this->runInNode($flowData->javascriptbuilder->javascript);
+
+        $this->assertSame([], $seen['errors']);
+        $this->assertCount(1, $seen['requests'], (string) json_encode($seen));
+        $this->assertSame('POST', $seen['requests'][0]['method']);
+        $this->assertStringContainsString('example.com/json', $seen['requests'][0]['url']);
+        parse_str($seen['requests'][0]['body'], $sent);
+        $this->assertSame('first', $sent['51D_SomeCheck'] ?? null);
+        $this->assertSame('second', $sent['51D_AnotherCheck'] ?? null);
+    }
+
+    /**
+     * The requests a page script made and the errors it logged, as
+     * browser_tests_harness.js gives them, with each request answered by
+     * JSON that holds no more browser tests.
+     *
+     * @return array<string, mixed>
+     */
+    private function runInNode(string $javascript): array
+    {
+        $script = (string) tempnam(sys_get_temp_dir(), 'page');
+        $response = (string) tempnam(sys_get_temp_dir(), 'json');
+        try {
+            file_put_contents($script, $javascript);
+            file_put_contents($response, '{"device":{"ismobile":false}}');
+            $node = proc_open(
+                ['node', __DIR__ . '/browser_tests_harness.js', $script, $response],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes
+            );
+            $this->assertIsResource($node);
+            $output = (string) stream_get_contents($pipes[1]);
+            $errors = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $this->assertSame(0, proc_close($node), $errors);
+        } finally {
+            unlink($script);
+            unlink($response);
+        }
+        $seen = json_decode($output, true);
+        $this->assertIsArray($seen, $output);
+
+        return $seen;
+    }
+
     private function pageJavaScript(): string
     {
+        return $this->process(self::FIRST_SCRIPT, self::SECOND_SCRIPT)->javascriptbuilder->javascript;
+    }
+
+    /**
+     * The Flow Data of a page request, with the two scripts given as the
+     * browser tests the cloud hands out.
+     */
+    private function process(string $first, string $second): FlowData
+    {
         $engine = new CloudRequestEngine([
-            'httpClient' => $this->client(),
+            'httpClient' => $this->client($first, $second),
             'resourceKey' => 'AAAAAAAAAAAA',
         ]);
 
@@ -83,6 +162,7 @@ class ServerRouteBrowserDerivedTests extends TestCase
         $flowData = $pipeline->createFlowData();
         $flowData->evidence->setFromWebRequest(
             [
+                'HTTP_HOST' => 'example.com',
                 'HTTP_USER_AGENT' => 'Mozilla/5.0',
                 'REMOTE_ADDR' => '127.0.0.1',
                 'REQUEST_METHOD' => 'GET',
@@ -93,14 +173,14 @@ class ServerRouteBrowserDerivedTests extends TestCase
         );
         $flowData->process();
 
-        return $flowData->javascriptbuilder->javascript;
+        return $flowData;
     }
 
-    private function client(): HttpClient
+    private function client(string $first, string $second): HttpClient
     {
         $client = $this->createStub(HttpClient::class);
         $client->method('makeCloudRequest')->willReturnCallback(
-            function (string $type, string $url, ?string $content): string {
+            function (string $type, string $url, ?string $content) use ($first, $second): string {
                 $lower = strtolower($url);
                 if (strpos($lower, 'accessibleproperties') !== false) {
                     return sprintf(
@@ -120,9 +200,9 @@ class ServerRouteBrowserDerivedTests extends TestCase
                     '"javascriptProperties":["browserderived.%s",' .
                     '"browserderived.%s"]}',
                     strtolower(self::FIRST),
-                    self::FIRST_SCRIPT,
+                    $first,
                     strtolower(self::SECOND),
-                    self::SECOND_SCRIPT,
+                    $second,
                     strtolower(self::FIRST),
                     strtolower(self::SECOND)
                 );

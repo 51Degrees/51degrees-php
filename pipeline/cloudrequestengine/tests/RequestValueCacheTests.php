@@ -318,6 +318,20 @@ class RequestValueCacheTests extends TestCase
     }
 
     /**
+     * The same, with the Property's name in another letter case in the
+     * response. The test after this one shows that the type is found
+     * whatever the letter case of the name.
+     */
+    public function testATypedJavaScriptPropertyInAnotherCaseIsNotCached()
+    {
+        $this->assertSame(2, $this->requestsSent(
+            '{"browserderived":{"SOMECHECKJAVASCRIPT":"run();"}}',
+            null,
+            self::products([['SomeCheckJavaScript', 'JavaScript']])
+        ));
+    }
+
+    /**
      * The accessible Property type route matches the Property name in any
      * letter case. The response spells a non-JavaScript Property's name in
      * another case than the accessible Properties give, and the response is

@@ -136,6 +136,14 @@ class ExampleConstants
         'TimeZoneOffset'
     ];
 
+    // The properties the getting started examples print with their
+    // weightings. The free Lite data file has RegisteredCountry, and a free
+    // cloud resource key returns Country.
+    public const WEIGHTING_PROPERTIES = [
+        'RegisteredCountry',
+        'Country'
+    ];
+
     // Device detection properties printed by the mixed examples.
     public const DEVICE_OUTPUT_PROPERTIES = [
         'IsMobile',

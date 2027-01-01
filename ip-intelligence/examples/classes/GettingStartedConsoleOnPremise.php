@@ -93,6 +93,7 @@ class GettingStartedConsoleOnPremise
                     ExampleUtils::outputEnterpriseProperty($engine, $ip, $name, $output) ||
                     $needsEnterprise;
             }
+            ExampleUtils::outputWeightings($ip, ExampleConstants::WEIGHTING_PROPERTIES, $output);
             fwrite($output, "\n");
 
             return $needsEnterprise;

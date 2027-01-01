@@ -83,6 +83,7 @@ class GettingStartedConsoleCloud
             ExampleConstants::OUTPUT_PROPERTIES,
             $output
         );
+        ExampleUtils::outputWeightings($result->ip, ExampleConstants::WEIGHTING_PROPERTIES, $output);
         fwrite($output, "\n");
     }
 }

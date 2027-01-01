@@ -244,7 +244,10 @@ value followed by its raw weighting in brackets. The Lite file has only
 RegisteredCountry, RegisteredName and RegisteredOwner, so the other lines read
 `needs the Enterprise data file` (`outputEnterpriseProperty` in
 `examples/classes/ExampleUtils.php`). After the four it prints the same
-sentence and contact page as the Device Detection example.
+sentence and contact page as the Device Detection example. Each address's
+results end with `Weightings:`, which gives RegisteredCountry, and Country
+where the data file has it, with the raw weighting that a single answer has
+too.
 
 Every example, console or web, cloud or on-premise, ends with a `Find out
 more` section, a heading underlined with hyphens and then one `label: address`

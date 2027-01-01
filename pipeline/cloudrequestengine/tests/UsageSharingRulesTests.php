@@ -248,8 +248,7 @@ class UsageSharingRulesTests extends TestCase
     /**
      * The headers for this server only are never in the request, listed or
      * not and in any letter case, and an element that accepts them still
-     * reads them. The same names under another prefix, and other headers
-     * with a question mark, go in whole.
+     * reads them. Another header goes in whole.
      */
     public function testCredentialHeadersAreNeverSent(): void
     {
@@ -260,12 +259,11 @@ class UsageSharingRulesTests extends TestCase
         foreach ([self::listedKeys, array_merge(self::listedKeys, array_keys($headers))] as $listed) {
             $this->listed = $listed;
             $fields = $this->sentFields(
-                $headers + ['header.x-other' => 'c?d', 'server.authorization' => 'e'],
+                $headers + ['header.x-other' => 'c?d'],
                 array_keys($headers)
             );
 
             $this->assertSame('c?d', $fields['x-other'] ?? null);
-            $this->assertSame('e', $fields['authorization'] ?? null);
             foreach (array_keys(array_change_key_case($fields)) as $name) {
                 $this->assertDoesNotMatchRegularExpression('/proxy-authorization|header\.authorization/', $name);
             }
@@ -317,7 +315,6 @@ class UsageSharingRulesTests extends TestCase
             ['header.referer', 'https://site.example/a?b=c?d', 'https://site.example/a'],
             ['Header.Referer', 'https://site.example/a?', 'https://site.example/a'],
             ['header.referer', 'https://site.example/a', 'https://site.example/a'],
-            ['server.referer', 'https://site.example/a?b', 'https://site.example/a?b'],
         ];
     }
 

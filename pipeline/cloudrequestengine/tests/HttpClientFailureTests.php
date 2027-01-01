@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\cloudrequestengine\tests;
 
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -100,5 +101,68 @@ class HttpClientFailureTests extends TestCase
                 $exception->getMessage()
             );
         }
+    }
+
+    /**
+     * The message of a failed request has the value of the response's
+     * Retry-After header, whose name is matched in any letter case.
+     *
+     * @dataProvider retryAfterAnswers
+     */
+    #[DataProvider('retryAfterAnswers')]
+    public function testTheMessageHasTheRetryAfterValue(int $status, string $header, string $body, string $value)
+    {
+        $message = $this->messageOf($status, ["HTTP/1.1 {$status} ", $header], $body);
+
+        $this->assertStringContainsString("Retry-After header of the response is '{$value}'", $message);
+    }
+
+    /**
+     * @return array<string, array{int, string, string, string}>
+     */
+    public static function retryAfterAnswers(): array
+    {
+        $date = 'Wed, 21 Oct 2026 07:28:00 GMT';
+
+        return [
+            'a body of text' => [429, 'Retry-After: 60', 'Too many requests', '60'],
+            'another letter case' => [429, 'retry-after: 60', 'Too many requests', '60'],
+            'a list of errors' => [429, 'RETRY-AFTER: 60', '{"errors":["Too many requests"]}', '60'],
+            'an empty body' => [429, 'Retry-After: 60', '', '60'],
+            'a date' => [503, "Retry-After: {$date}", 'Unavailable', $date],
+            'a value of 0' => [429, 'Retry-After: 0', 'Too many requests', '0'],
+        ];
+    }
+
+    public function testTheMessageHasNoRetryAfterWhereTheResponseHasNone()
+    {
+        foreach ([[], ['Retry-After: ']] as $headers) {
+            $this->assertStringNotContainsString(
+                'Retry-After',
+                $this->messageOf(429, $headers, '{"errors":["Too many requests"]}')
+            );
+        }
+    }
+
+    /**
+     * The message of the exception for a response.
+     *
+     * @param array<string> $headers
+     */
+    private function messageOf(int $status, array $headers, string $body): string
+    {
+        $validate = new \ReflectionMethod(HttpClient::class, 'validateResponse');
+        if (PHP_VERSION_ID < 80100) {
+            $validate->setAccessible(true);
+        }
+
+        try {
+            $validate->invoke(new HttpClient(), $body, $status, $headers, 'https://cloud.example/evidencekeys');
+        } catch (CloudRequestException $exception) {
+            $this->assertSame($status, $exception->httpStatusCode);
+
+            return $exception->getMessage();
+        }
+        $this->fail("A {$status} did not fail.");
     }
 }

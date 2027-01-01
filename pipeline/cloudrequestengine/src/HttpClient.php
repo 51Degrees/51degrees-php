@@ -323,6 +323,10 @@ class HttpClient
             $cloudError = LicenseKey::maskQuery(
                 sprintf(Constants::EXCEPTION_CLOUD_ERROR, $message)
             );
+            $retryAfter = array_change_key_case($responseHeaders)['retry-after'] ?? '';
+            if ($retryAfter !== '') {
+                $cloudError .= LicenseKey::maskQuery(sprintf(Constants::MESSAGE_RETRY_AFTER, $retryAfter));
+            }
 
             throw new CloudRequestException(
                 $cloudError,

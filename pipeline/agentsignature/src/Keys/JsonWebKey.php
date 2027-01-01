@@ -72,8 +72,8 @@ final class JsonWebKey
         $key->y = Json::string($source, 'y');
         $key->modulus = Json::string($source, 'n');
         $key->exponent = Json::string($source, 'e');
-        $key->notBefore = $key->readTime(Json::integer($source, 'nbf'));
-        $key->expires = $key->readTime(Json::integer($source, 'exp'));
+        $key->notBefore = $key->readTime(Json::number($source, 'nbf'));
+        $key->expires = $key->readTime(Json::number($source, 'exp'));
 
         return $key;
     }
@@ -101,9 +101,12 @@ final class JsonWebKey
 
     /**
      * A time in seconds, or a time in milliseconds divided by 1,000, as at
-     * least one published directory serves milliseconds.
+     * least one published directory serves milliseconds. It is null where the
+     * time is out of the range from MIN_UNIX_SECONDS to MAX_UNIX_SECONDS.
+     *
+     * @param null|int|float $value
      */
-    private function readTime(?int $value): ?int
+    private function readTime($value): ?int
     {
         if ($value === null) {
             return null;
@@ -111,11 +114,11 @@ final class JsonWebKey
         if ($value > Constants::MILLISECOND_THRESHOLD) {
             $this->timesWereInMilliseconds = true;
 
-            $value = intdiv($value, 1000);
+            $value = is_int($value) ? intdiv($value, 1000) : $value / 1000;
         }
 
         return $value < Constants::MIN_UNIX_SECONDS || $value > Constants::MAX_UNIX_SECONDS
             ? null
-            : $value;
+            : (int) $value;
     }
 }

@@ -34,6 +34,7 @@ use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
 use fiftyone\pipeline\agentsignature\Keys\CardRegistry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\JsonWebKey;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
@@ -887,6 +888,34 @@ class DirectoryTests extends TestCase
         $flowData = Harness::process(self::pipeline($this->element($client)), Harness::signed());
 
         $this->assertSame(['Invalid', 'KeyExpired'], [Harness::status($flowData), Harness::reason($flowData)]);
+    }
+
+    /**
+     * The year 9999 is the last a key time is kept for, so each of these
+     * sets no limit on the key once it is read in seconds.
+     */
+    public function testAKeyTimeOfAnySizeIsReadAsMillisecondsAndLogged(): void
+    {
+        foreach (['9000000000000000000', '1e19', '10000000000000000000', '1e300'] as $time) {
+            foreach (['nbf', 'exp'] as $name) {
+                $logger = self::keepingLogger();
+                $directory = str_replace('{"kty"', '{"' . $name . '":' . $time . ',"kty"', RequestSigner::directory(), $count);
+                $this->assertSame(1, $count);
+                $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, $directory);
+
+                $flowData = Harness::process(Harness::pipeline([$this->element($client)], $logger), Harness::signed());
+
+                $this->assertSame('Verified', Harness::reason($flowData), $name . ' ' . $time);
+                $this->assertStringContainsString('key times in milliseconds', implode("\n", $logger->messages['debug'] ?? []), $name . ' ' . $time);
+            }
+        }
+    }
+
+    public function testALargeNegativeKeyTimeIsNotReadAsMilliseconds(): void
+    {
+        $key = JsonWebKey::parse(['kty' => 'OKP', 'nbf' => -1e19, 'exp' => -1e19]);
+
+        $this->assertSame([null, null, false], [$key->notBefore, $key->expires, $key->timesWereInMilliseconds]);
     }
 
     /**

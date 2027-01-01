@@ -86,6 +86,20 @@ final class Json
     }
 
     /**
+     * The value as integer() reads it, or the number itself where it is
+     * outside the range of an integer.
+     *
+     * @param array<string, mixed> $source
+     * @return null|int|float
+     */
+    public static function number(array $source, string $name)
+    {
+        $value = $source[$name] ?? null;
+
+        return self::integer($source, $name) ?? (is_float($value) ? $value : null);
+    }
+
+    /**
      * @param array<string, mixed> $source
      * @return null|array<int, mixed>
      */

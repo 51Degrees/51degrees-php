@@ -375,7 +375,7 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
             $this->redeem();
             $this->fail('A 400 gave a result.');
         } catch (InvalidArgumentException $e) {
-            $this->assertSame('sealedResult is required.', $e->getMessage());
+            $this->assertSame('The redeem endpoint answered 400: sealedResult is required.', $e->getMessage());
         }
         $this->assertCount(3, $this->calls);
     }
@@ -431,8 +431,8 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
         $before = 'Sorry, but this call was refused. The key is ';
         $after = ' for this account of yours, sorry';
         foreach ([
-            [substr(self::LICENSE, -1) . $after, $before . '(hidden)' . $after],
-            [$before . substr(self::LICENSE, 0, 1), $before . '(hidden)' . $after],
+            [substr(self::LICENSE, -1) . $after, $before . '(hidden)(hidden)'],
+            [$before . substr(self::LICENSE, 0, 1), '(hidden)(hidden)' . $after],
             ['KEY-0123', $before . '(hidden)' . $after],
             [$after, $before . '(hidden)(hidden)'],
         ] as [$sealed, $shown]) {
@@ -510,7 +510,7 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
     {
         foreach (self::resultsAndTextsLikeThem() as $name => [$sealed, $beside]) {
             $error = 'Refused ' . self::LICENSE . " and {$sealed} {$beside}";
-            $shown = str_replace($sealed, '', $beside) === '' ? '(hidden)' : $beside;
+            $shown = '(hidden)';
             $this->assertSame("Refused (hidden) and (hidden) {$shown}", $this->errorFor($sealed, $error), $name);
         }
     }
@@ -556,7 +556,10 @@ header("Location: ' . $second['url'] . 'api/v4/hc/redeem");
         try {
             $client->redeem($sealed, self::TRANSACTION);
         } catch (InvalidArgumentException $e) {
-            return $e->getMessage();
+            $start = 'The redeem endpoint answered 400: ';
+            $this->assertStringStartsWith($start, $e->getMessage());
+
+            return substr($e->getMessage(), strlen($start));
         }
         $this->fail('A 400 gave a result.');
     }

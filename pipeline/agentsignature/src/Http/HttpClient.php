@@ -31,6 +31,11 @@ namespace fiftyone\pipeline\agentsignature\Http;
  * for as long as the caller can spare, so a request that has not finished
  * is left running for a later wait.
  *
+ * An implementation looks up host names and connects by itself. It must look
+ * each name up once, check every address with
+ * AddressCheck::isGloballyReachable, and connect only to one that passed, or
+ * send the requests through a proxy that does.
+ *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
  */
 interface HttpClient

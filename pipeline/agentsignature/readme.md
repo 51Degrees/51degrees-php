@@ -82,7 +82,7 @@ letter case, as a Pipeline configuration file gives them under
 | FixedScheme | none | The scheme of every request to the site, either `http` or `https`. |
 | MaxResponseBytes | 262144 | The most read from a key directory, agent card or registry. |
 | LookupPhpPath | found | The PHP command-line binary the element's own client looks host names up with, in a process of its own. Without it, PHP itself where it runs from the command line, and otherwise `php` in PHP's own bin folder. |
-| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. The time limit it is given counts only the time the element waits on a request. |
+| HttpClient | curl | An `Http\HttpClient` to fetch with, in code only. The one the element makes for itself uses the curl extension and never follows a redirect. The time limit it is given counts only the time the element waits on a request. A client of your own looks up host names and connects by itself, so it must follow [the address rule](#the-address-rule) or send its fetches through a proxy that does. |
 | Clock | the system clock | A callable giving the time in seconds that `created` and `expires` are compared with, and that the warnings in a supplied cache are timed by, in code only. How long a directory is kept does not follow it. |
 | Cache | none | A PSR-16 cache that keeps key directories, and which failed fetches were warned of, between requests, in code only. See below. |
 
@@ -226,10 +226,8 @@ as the IPv4 address in it, and that's the one it checks. It tries the first eigh
 Each has an equal share of the fetch time left to take the connection, and
 the last has all of it. An address that takes no connection in its share is
 given up, and the next one is tried. TLS and the response use the time
-that's left. The address rule is the IANA Special-Purpose Address
-Registries' (RFC 6890 sections 2.2.2 and 2.2.3, with globally reachable as
-RFC 8190 section 2.1 defines it), and a multicast or IPv6 site-local
-(RFC 3879) address is refused too.
+that's left.
+
 The lookup runs in a PHP process of its own, which the client starts with
 `proc_open` and reads without waiting on it, so a request waits for the
 lookup only for the wait budget and then reports Timeout. The process is
@@ -252,6 +250,23 @@ wait on fails the fetch with the reason "the name lookup process failed",
 and the request reports Unverified with DirectoryUnavailable. A process
 still running when PHP runs its shutdown functions is stopped then, which
 PHP also does where the request ended with an error.
+
+### The address rule
+
+The address rule is the IANA Special-Purpose Address Registries' (RFC 6890
+sections 2.2.2 and 2.2.3, with globally reachable as RFC 8190 section 2.1
+defines it), and a multicast or IPv6 site-local (RFC 3879) address is refused
+too.
+
+The element's own client follows the rule. If you set an `HttpClient` of your
+own, apply the same rule in it:
+
+1. Look up the host name once.
+2. Check each address you get with `Keys\AddressCheck::isGloballyReachable`.
+3. Connect only to an address that passed, without another lookup.
+
+Or send the fetches through a proxy that does the same. The element checks an
+address written in the URL itself, whichever client you use.
 
 ### Registries
 

@@ -453,17 +453,13 @@ class Utils
             }
         }
 
+        $flowElements = $flowData->pipeline->flowElements;
         $names = [];
-        foreach ($flowData->pipeline->flowElements as $flowElement) {
-            $filter = $flowElement->getEvidenceKeyFilter();
-            $isList = $filter instanceof BasicListEvidenceKeyFilter;
-            foreach (array_merge($isList ? $filter->getList() : [], $filter->getVaryKeys()) as $key) {
-                $key = strtolower((string) $key);
-                if (strpos($key, 'header.') === 0) {
-                    self::addVaryName($names, $key);
-                }
-            }
-            if (!$isList) {
+        foreach ($flowData->pipeline->getEvidenceKeyFilter()->getVaryKeys() as $key) {
+            self::addVaryName($names, $key);
+        }
+        foreach ($flowElements as $flowElement) {
+            if (!$flowElement->getEvidenceKeyFilter() instanceof BasicListEvidenceKeyFilter) {
                 foreach ($requestHeaders as $name) {
                     $key = 'header.' . $name;
                     if ($flowElement->filterEvidenceKey($key)) {
@@ -479,18 +475,29 @@ class Utils
 
     /**
      * Add the header of a lower case header Evidence key to the Vary names,
-     * unless it is a revalidation header or not a field name.
+     * where isVaryKey() says it goes there.
      *
      * @param array<string, string> $names The names so far, by lower case
      * name
      */
     private static function addVaryName(array &$names, string $key): void
     {
-        $name = substr($key, strlen('header.'));
-        if (preg_match(self::FIELD_NAME, $name) === 1
-            && !self::isRevalidationHeader($key)) {
+        if (self::isVaryKey($key)) {
+            $name = substr($key, strlen('header.'));
             $names[$name] = ucwords($name, '-');
         }
+    }
+
+    /**
+     * Whether a lower case Evidence key is a header for the Vary header.
+     *
+     * @internal
+     */
+    public static function isVaryKey(string $key): bool
+    {
+        return strpos($key, 'header.') === 0
+            && preg_match(self::FIELD_NAME, substr($key, strlen('header.'))) === 1
+            && !self::isRevalidationHeader($key);
     }
 
     private static function isRevalidationHeader(string $key): bool

@@ -249,6 +249,46 @@ class PipelineEvidenceKeyFilterTests extends TestCase
     }
 
     /**
+     * The Pipeline's filter gives the header names for Vary of every
+     * element, being the headers in an element's list and those its filter
+     * names, each once. Its own are kept too.
+     */
+    public function testTheFilterGivesTheVaryKeysOfEveryElement()
+    {
+        $function = new class () extends FlowElement {
+            public string $dataKey = 'function';
+
+            public function getEvidenceKeyFilter(): EvidenceKeyFilter
+            {
+                $filter = new EvidenceKeyFilter();
+                $filter->filterEvidenceKey = static fn (string $key): bool => $key === 'header.x-named';
+                $filter->setVaryKeys(['Header.X-Named', 'query.named']);
+
+                return $filter;
+            }
+        };
+        $pipeline = $this->pipelineOf([
+            new ListedEvidenceElement(['header.User-Agent', 'query.user-agent']),
+            $function,
+            new ListedEvidenceElement(['header.user-agent', 'header.accept']),
+            new DeclaresNothingElement(),
+        ]);
+        $filter = $pipeline->getEvidenceKeyFilter();
+
+        $this->assertSame(
+            ['header.accept', 'header.user-agent', 'header.x-named'],
+            $filter->getVaryKeys()
+        );
+
+        $filter->setVaryKeys(['header.host']);
+        $this->assertSame(
+            ['header.accept', 'header.host', 'header.user-agent', 'header.x-named'],
+            $filter->getVaryKeys()
+        );
+        $this->assertSame([], $this->pipelineOf([])->getEvidenceKeyFilter()->getVaryKeys());
+    }
+
+    /**
      * @param array<FlowElement> $elements
      */
     private function pipelineOf(array $elements): Pipeline

@@ -692,6 +692,23 @@ class SwigDataTests extends TestCase
     }
 
     /**
+     * The address looked up is given whatever the data file, so its two
+     * properties list the tier of every data file.
+     */
+    public function testTheAddressPropertiesListEveryDataTier(): void
+    {
+        $properties = self::engineOver(self::namedNative())->getProperties();
+
+        foreach (['ip', 'ipv6'] as $name) {
+            $this->assertSame(
+                ['IPIV4Asn', 'IPIV4Lite', 'IPIV4Enterprise'],
+                $properties[$name]['datafiles'] ?? null,
+                $name
+            );
+        }
+    }
+
+    /**
      * Any other failure of the lookup is a real one and reaches the caller,
      * rather than being read as the engine having no property of that name.
      */

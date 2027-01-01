@@ -70,6 +70,12 @@ class IpIntelligenceOnPremise extends Engine
     public $engine;
 
     /**
+     * The tier of each data file, as getProduct() and the property metadata
+     * name them.
+     */
+    private const DATA_TIERS = ['IPIV4Asn', 'IPIV4Lite', 'IPIV4Enterprise'];
+
+    /**
      * The synthetic properties added by this engine. The IP address supplied
      * as evidence is echoed back in the results (ip-intelligence-dotnet
      * parity).
@@ -78,6 +84,7 @@ class IpIntelligenceOnPremise extends Engine
         'ip' => [
             'name' => 'Ip',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IP_DESCRIPTION,
             'component' => 'Network'
@@ -85,6 +92,7 @@ class IpIntelligenceOnPremise extends Engine
         'ipv6' => [
             'name' => 'IpV6',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IPV6_DESCRIPTION,
             'component' => 'Network'

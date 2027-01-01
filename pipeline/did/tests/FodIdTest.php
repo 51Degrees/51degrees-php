@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -418,7 +418,7 @@ class FodIdTest extends TestCase
         // Every bit except 4 and 5, which are the payload version. A byte
         // of 0xFF names version 3, which this package refuses rather than
         // reads, and that refusal is covered by the payload version tests.
-        $payload[FodIdLayout::FLAGS_OFFSET] = "Ï";
+        $payload[FodIdLayout::FLAGS_OFFSET] = "ï¿½";
         $fod = FodId::fromBase64($this->signedOwidBase64($payload));
         $this->assertSame(0xCF, self::flagsOf($fod));
         $this->assertSame(Usage::Personalized, $fod->getUsage());

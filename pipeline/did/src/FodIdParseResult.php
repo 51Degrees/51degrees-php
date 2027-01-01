@@ -44,6 +44,9 @@ use SwanCommunity\Owid\ParseStatus;
  * with the cross language name of the status, so `$result->status->value`
  * is safe to log whichever kind it is.
  *
+ * A read refused with {@see FodIdParseStatus::UnsupportedPayloadVersion}
+ * also gives the payload version it found.
+ *
  * A successful result says nothing about the signature. A parsed 51Did is
  * not necessarily genuine, and {@see FodId::verify()},
  * {@see FodId::signatureStatus()} or {@see DidClient::verifySignature()}
@@ -68,7 +71,14 @@ final class FodIdParseResult
          * library's reason, unchanged, or one of the reasons of this
          * package.
          */
-        public readonly ParseStatus|FodIdParseStatus $status
+        public readonly ParseStatus|FodIdParseStatus $status,
+        /**
+         * The payload layout version the value names, from 1 to 3, where
+         * the status is
+         * {@see FodIdParseStatus::UnsupportedPayloadVersion}. Otherwise
+         * null.
+         */
+        public readonly ?int $payloadVersion = null
     ) {
     }
 
@@ -83,12 +93,15 @@ final class FodIdParseResult
     }
 
     /**
-     * A read that did not produce a 51Did, for the reason given.
+     * A read that did not produce a 51Did, for the reason given, with the
+     * payload version where that is the reason.
      *
      * @internal Used by the reader in FodId.
      */
-    public static function failed(ParseStatus|FodIdParseStatus $status): self
-    {
-        return new self(false, null, $status);
+    public static function failed(
+        ParseStatus|FodIdParseStatus $status,
+        ?int $payloadVersion = null
+    ): self {
+        return new self(false, null, $status, $payloadVersion);
     }
 }

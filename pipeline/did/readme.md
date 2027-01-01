@@ -112,9 +112,9 @@ reading such a payload here would answer with values that are wrong rather
 than absent, which is worse than refusing. A version that nothing checks
 protects nothing.
 
-The version is not exposed. Either this package read the layout, in which
-case the accessors are the answer, or it did not, in which case there is no
-identifier to read fields from.
+A `FodId` has no accessor for the version. This package read its layout, so
+its accessors are the answer. Where a payload is refused for its version,
+`$result->payloadVersion` gives the version it names.
 
 On an identifier carrying a creator context the four LicenseId bytes hold an
 encrypted value that only 51Degrees can turn back into a licence identifier,
@@ -259,6 +259,9 @@ Every read through `tryFromBase64()`, `tryFromByteArray()` or
    half read one.
 3. `$result->status`, `ParseStatus::Parsed` on success and the specific
    reason otherwise.
+
+Where the status is `UnsupportedPayloadVersion`, `$result->payloadVersion`
+gives the version the payload names. It's `null` for every other status.
 
 Reading is two steps and the status says which step failed. The OWID
 library reads the envelope first, and when the envelope cannot be read the

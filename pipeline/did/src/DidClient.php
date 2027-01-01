@@ -1009,8 +1009,9 @@ final class DidClient
      * refused before it is even read, because the figure is client policy
      * for obviously hostile input and not a property of the format. Then a
      * string that {@see FodId::tryFromBase64()} does not read as a 51Did is
-     * refused with the status named, so a malformed value costs no use and
-     * the caller learns the specific reason rather than a generic one.
+     * refused with the status named, and the payload version where that is
+     * the reason, so a malformed value costs no use and the caller learns
+     * the specific reason rather than a generic one.
      */
     private static function wireForm(FodId|string $fodId): string
     {
@@ -1024,9 +1025,12 @@ final class DidClient
         if (is_string($fodId)) {
             $read = FodId::tryFromBase64($fodId);
             if (!$read->ok) {
+                $version = $read->payloadVersion === null
+                    ? ''
+                    : ', payload version ' . $read->payloadVersion;
                 throw new InvalidArgumentException(
                     'The value is not a 51Did (' . $read->status->value
-                    . '), so it was refused without calling the cloud.'
+                    . $version . '), so it was refused without calling the cloud.'
                 );
             }
         }

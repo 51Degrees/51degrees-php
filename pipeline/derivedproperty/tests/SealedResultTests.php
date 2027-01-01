@@ -48,6 +48,11 @@ class SealedResultTests extends TestCase
 {
     private const SEALED = 'SEALED-RESULT-abcdefghijklmnopqrstuvwxyz0123456789';
 
+    /** A script that writes HumanConfidenceSource itself. */
+    private const SOURCE_SCRIPT = "Format: 1\nName: HumanConfidenceSource\nVersion: 1.0.0\n" .
+        "Output:\n  Name: HumanConfidenceSource\n  Description: A demonstration.\n" .
+        "  ValueType: string\n  IsList: false\nRules:\n  - Else: \"Mine\"\n";
+
     /** The specification's message: Nothing in the Pipeline redeems. */
     private const NOTHING_REDEEMS =
         'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
@@ -232,8 +237,90 @@ class SealedResultTests extends TestCase
         $this->assertSame(self::NOTHING_REDEEMS, DerivedPropertyElement::MESSAGE_NOTHING_REDEEMS);
     }
 
+    /**
+     * The element lists both properties it writes, and every property it
+     * lists can be read whether or not the request has a sealed result.
+     */
+    public function testHumanConfidenceSourceIsListedWithHumanConfidence(): void
+    {
+        $script = self::script('HumanConfidence');
+        $properties = (new DerivedPropertyElement([], [$script]))->getProperties();
+
+        $this->assertSame(['humanconfidence', 'humanconfidencesource'], array_keys($properties));
+        $source = $properties['humanconfidencesource'];
+        $this->assertSame('HumanConfidenceSource', $source['name']);
+        $this->assertSame('String', $source['type']);
+        $this->assertSame($properties['humanconfidence']['category'], $source['category']);
+
+        $cases = self::highAndLowCases();
+        [, $sources] = reset($cases);
+        foreach ([
+            [[], DerivedPropertyElement::MESSAGE_NO_SEALED_RESULT],
+            [['query.humanconfidence' => self::SEALED], self::NOTHING_REDEEMS],
+        ] as [$evidence, $message]) {
+            $derived = self::process([$script], $sources, $evidence)->get('derived');
+            foreach ($properties as $name => $property) {
+                $this->assertEquals($derived->get($name), $derived->get($property['name']), $name);
+            }
+            $this->assertTrue($derived->get('HumanConfidence')->hasValue);
+            $this->assertFalse($derived->get('HumanConfidenceSource')->hasValue);
+            $this->assertSame($message, $derived->get('HumanConfidenceSource')->noValueMessage);
+        }
+    }
+
+    /**
+     * A script that writes HumanConfidenceSource gives its own metadata.
+     */
+    public function testAScriptsOwnHumanConfidenceSourceIsListedAsItSays(): void
+    {
+        $element = (new DerivedPropertyElementBuilder())
+            ->addScript('HumanConfidenceSource', self::SOURCE_SCRIPT)
+            ->addBuiltInScript('HumanConfidence')
+            ->build();
+
+        $this->assertSame(
+            'A demonstration.',
+            $element->getProperties()['humanconfidencesource']['description']
+        );
+    }
+
+    /**
+     * The value another element's script writes for HumanConfidenceSource is
+     * the one given, wherever that element sits.
+     */
+    public function testAnotherElementsHumanConfidenceSourceIsGiven(): void
+    {
+        $cases = self::highAndLowCases();
+        [, $sources] = reset($cases);
+        $humanConfidence = self::script('HumanConfidence');
+        $own = static fn (): DerivedPropertyElement => (new DerivedPropertyElementBuilder())
+            ->addScript('HumanConfidenceSource', self::SOURCE_SCRIPT)
+            ->build();
+        foreach ([true, false] as $first) {
+            $builder = new PipelineBuilder([
+                'addJavaScriptBuilder' => false,
+                'useSetHeaderProperties' => false,
+            ]);
+            foreach (SharedCasesTests::sources($humanConfidence, $sources) as $source) {
+                $builder->add($source);
+            }
+            $elements = [$own(), new DerivedPropertyElement([], [$humanConfidence])];
+            foreach ($first ? $elements : array_reverse($elements) as $element) {
+                $builder->add($element);
+            }
+            $flowData = $builder->build()->createFlowData();
+            $flowData->process();
+
+            $this->assertSame('Mine', $flowData->derived->get('HumanConfidenceSource')->value);
+        }
+    }
+
     public function testAnElementThatWritesNoHumanConfidenceIsUnchanged(): void
     {
+        $this->assertSame(
+            ['isgdpr'],
+            array_keys((new DerivedPropertyElement([], [self::script('IsGdpr')]))->getProperties())
+        );
         $script = self::script('IsGdpr');
         $without = self::process([$script], null, []);
         $with = self::process([$script], null, ['query.humanconfidence' => self::SEALED]);

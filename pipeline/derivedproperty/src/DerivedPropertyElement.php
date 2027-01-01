@@ -91,6 +91,13 @@ class DerivedPropertyElement extends FlowElement
     public const MESSAGE_NOTHING_REDEEMS =
         'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
 
+    /**
+     * Why HumanConfidenceSource has no value on a request with no sealed
+     * result, as the script works out HumanConfidence alone.
+     */
+    public const MESSAGE_NO_SEALED_RESULT =
+        'No value: the request carries no sealed Human Confidence result.';
+
     public string $dataKey = self::DATA_KEY;
 
     /**
@@ -163,6 +170,12 @@ class DerivedPropertyElement extends FlowElement
             $this->properties[strtolower($script->outputName())] =
                 self::metadata($script);
         }
+        $source = strtolower(self::HUMAN_CONFIDENCE_SOURCE);
+        foreach ($this->scripts as $script) {
+            if (self::writesHumanConfidence($script)) {
+                $this->properties[$source] ??= self::sourceMetadata($script);
+            }
+        }
     }
 
     /**
@@ -201,7 +214,8 @@ class DerivedPropertyElement extends FlowElement
         // Each value is written as soon as it is produced, so a later
         // script can read what an earlier one wrote.
         foreach ($this->scripts as $index => $script) {
-            if ($sealed && strcasecmp($script->outputName(), self::HUMAN_CONFIDENCE) === 0) {
+            $humanConfidence = self::writesHumanConfidence($script);
+            if ($sealed && $humanConfidence) {
                 $data->setValue($script->outputName(), new AspectPropertyValue(null, self::NOT_REDEEMED));
                 $data->setValue(
                     self::HUMAN_CONFIDENCE_SOURCE,
@@ -214,7 +228,18 @@ class DerivedPropertyElement extends FlowElement
                 $slots[] = $this->readSlot($flowData, $property, $index);
             }
             $data->setValue($script->outputName(), $script->evaluate($slots));
+            if ($humanConfidence) {
+                $data->setNoValueReason(
+                    self::HUMAN_CONFIDENCE_SOURCE,
+                    self::MESSAGE_NO_SEALED_RESULT
+                );
+            }
         }
+    }
+
+    private static function writesHumanConfidence(DerivedScript $script): bool
+    {
+        return strcasecmp($script->outputName(), self::HUMAN_CONFIDENCE) === 0;
     }
 
     /**
@@ -393,6 +418,26 @@ class DerivedPropertyElement extends FlowElement
     }
 
     /**
+     * The metadata of HumanConfidenceSource, which the element writes with
+     * the HumanConfidence of a script, in that script's category.
+     *
+     * @return array<string, mixed>
+     */
+    private static function sourceMetadata(DerivedScript $script): array
+    {
+        return [
+            'name' => self::HUMAN_CONFIDENCE_SOURCE,
+            'type' => 'String',
+            'category' => $script->output['Category'] ?? '',
+            'description' => 'Whether HumanConfidence is Passive or Active, ' .
+                'as a redeemed sealed result says. This element redeems ' .
+                'none, so it has no value, with a message saying why.',
+            'available' => true,
+            'isList' => false,
+        ];
+    }
+
+    /**
      * The type names on-premise Device Detection gives its properties.
      */
     private static function typeName(string $valueType): string
@@ -460,7 +505,7 @@ class DerivedPropertyElement extends FlowElement
         foreach ($this->scripts as $script) {
             foreach ($others as $element) {
                 if (strcasecmp($element->dataKey, self::DATA_KEY) === 0 &&
-                    self::supplies($element, $script->outputName()) === true) {
+                    self::writes($element, $script->outputName())) {
                     $faults[] = sprintf(
                         "The script '%s' writes the derived property '%s', and " .
                             'another element in the pipeline already writes a ' .
@@ -525,6 +570,26 @@ class DerivedPropertyElement extends FlowElement
         foreach ($others as $element) {
             if (strcasecmp($element->dataKey, $property['elementKey']) === 0 &&
                 self::supplies($element, $property['propertyName']) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether an element writes a derived property. Another element of this
+     * class writes what its scripts do. HumanConfidenceSource, which it
+     * lists with HumanConfidence, gives way to a script that writes it on a
+     * request with no sealed result.
+     */
+    private static function writes(FlowElement $element, string $name): bool
+    {
+        if (!$element instanceof self) {
+            return self::supplies($element, $name) === true;
+        }
+        foreach ($element->scripts as $script) {
+            if (strcasecmp($script->outputName(), $name) === 0) {
                 return true;
             }
         }

@@ -47,6 +47,14 @@ class DerivedPropertyData extends ElementDataDictionary
      */
     private array $names = [];
 
+    /**
+     * Why each listed property that was not written has no value, by its
+     * lower case name.
+     *
+     * @var array<string, string>
+     */
+    private array $noValueReasons = [];
+
     public function __construct(DerivedPropertyElement $flowElement)
     {
         parent::__construct($flowElement, []);
@@ -66,6 +74,17 @@ class DerivedPropertyData extends ElementDataDictionary
     }
 
     /**
+     * Gives the reason read for a property an element lists and has not
+     * written on this request. A value set for it, before or after, is the
+     * one read, and asDictionary has only the values set.
+     */
+    public function setNoValueReason(string $name, string $reason): void
+    {
+        $this->checkWritesNotFinished($name);
+        $this->noValueReasons[strtolower($name)] = $reason;
+    }
+
+    /**
      * @return AspectPropertyValue
      * @throws \Exception the element produces no property of that name
      */
@@ -74,6 +93,9 @@ class DerivedPropertyData extends ElementDataDictionary
         $lower = strtolower($key);
         if (array_key_exists($lower, $this->contents)) {
             return $this->contents[$lower];
+        }
+        if (isset($this->noValueReasons[$lower])) {
+            return new AspectPropertyValue($this->noValueReasons[$lower]);
         }
 
         throw new \Exception(sprintf(

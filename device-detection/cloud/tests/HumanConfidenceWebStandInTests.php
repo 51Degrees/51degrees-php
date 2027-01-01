@@ -350,13 +350,15 @@ class HumanConfidenceWebStandInTests extends TestCase
     /**
      * With a Resource Key that doesn't include HumanConfidence, the page
      * shows the message the property gives for having no value, being the
-     * reason the cloud service gives, or the one for a missing property
-     * where the response leaves it out.
+     * reason the cloud service gives, the standard one where it gives an
+     * empty reason, or the one for a missing property where the response
+     * leaves it out.
      */
     public function testAKeyWithoutThePropertyShowsItsNoValueMessage()
     {
         foreach ([
             'reason-key' => 'HumanConfidence is not in this Resource Key.',
+            'empty-reason-key' => 'This instance does not have a set value',
             'left-out-key' => "Property 'humanconfidence' not found in data for element 'derived'. " .
                 'This is because your resource key does not include access to this property.'
         ] as $key => $message) {

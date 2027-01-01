@@ -53,6 +53,9 @@ const STAND_IN_KEY_LEFT_OUT = 'left-out-key';
 const STAND_IN_KEY_WITH_REASON = 'reason-key';
 const STAND_IN_REASON = 'HumanConfidence is not in this Resource Key.';
 
+// A Resource Key whose response gives an empty reason.
+const STAND_IN_KEY_WITH_EMPTY_REASON = 'empty-reason-key';
+
 $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $license = $_SERVER['HTTP_X_51D_LICENSE_KEY'] ?? null;
 file_put_contents(
@@ -94,7 +97,7 @@ if ($path === '/api/v4/evidencekeys') {
     return;
 }
 $resource = $_REQUEST['resource'] ?? basename($path, '.json');
-$included = !in_array($resource, [STAND_IN_KEY_LEFT_OUT, STAND_IN_KEY_WITH_REASON], true);
+$included = !in_array($resource, [STAND_IN_KEY_LEFT_OUT, STAND_IN_KEY_WITH_REASON, STAND_IN_KEY_WITH_EMPTY_REASON], true);
 if (strcasecmp($path, '/api/v4/accessibleProperties') === 0) {
     $properties = [['Name' => 'HumanConfidenceSource', 'Type' => 'String', 'Category' => 'Bot Detection']];
     if ($included) {
@@ -108,8 +111,9 @@ if (strcasecmp($path, '/api/v4/accessibleProperties') === 0) {
     return;
 }
 if (!$included && substr($path, -5) === '.json') {
-    echo json_encode(['derived' => $resource === STAND_IN_KEY_WITH_REASON
-        ? ['humanconfidence' => null, 'humanconfidencenullreason' => STAND_IN_REASON]
+    $reasons = [STAND_IN_KEY_WITH_REASON => STAND_IN_REASON, STAND_IN_KEY_WITH_EMPTY_REASON => ''];
+    echo json_encode(['derived' => isset($reasons[$resource])
+        ? ['humanconfidence' => null, 'humanconfidencenullreason' => $reasons[$resource]]
         : ['humanconfidencesource' => 'Passive']]);
 
     return;

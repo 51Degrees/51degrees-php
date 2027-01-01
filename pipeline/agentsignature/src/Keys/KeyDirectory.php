@@ -90,7 +90,8 @@ final class KeyDirectory
 
     /**
      * The key a keyid names, matched first against each key's thumbprint
-     * and then against its kid.
+     * and then against its kid. A key with no kty is given only where no
+     * other key matches.
      */
     public function findKey(?string $keyId): ?JsonWebKey
     {
@@ -102,12 +103,16 @@ final class KeyDirectory
                 return $key;
             }
         }
+        $untyped = null;
         foreach ($this->keys as $key) {
             if ($key->keyId === $keyId) {
-                return $key;
+                if ($key->keyType !== '') {
+                    return $key;
+                }
+                $untyped ??= $key;
             }
         }
 
-        return null;
+        return $untyped;
     }
 }

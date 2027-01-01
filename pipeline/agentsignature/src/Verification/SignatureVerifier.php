@@ -43,7 +43,9 @@ final class SignatureVerifier
     private const SHA512_BYTES = 64;
 
     /**
-     * The algorithm, as [name, supported].
+     * The algorithm, as [name, supported]. A key with no kty cannot be read,
+     * so where nothing names an algorithm for it the name is empty, and
+     * verify() gives false.
      *
      * @return array{0: string, 1: bool}
      */
@@ -57,6 +59,9 @@ final class SignatureVerifier
             return [$fromSignature, false];
         }
         $chosen = $fromSignature ?? $fromKey;
+        if ($chosen === null && $key->keyType === '') {
+            return ['', true];
+        }
         if ($chosen === null) {
             return [$key->algorithm ?? $key->keyType, false];
         }

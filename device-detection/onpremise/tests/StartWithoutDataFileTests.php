@@ -245,49 +245,24 @@ class StartWithoutDataFileTests extends TestCase
         );
     }
 
-    /**
-     * A web server cannot be started again from a request, so the web
-     * example answers with a page saying what to set.
-     */
     public function testWebExampleSaysWhatToSet()
     {
-        $port = $this->freePort();
-        [$status, $page, $printed] = $this->serve([
-            PHP_BINARY,
-            '-S',
-            "localhost:{$port}",
-            'examples/onpremise/gettingStartedWeb.php'
-        ], $port);
-        $this->assertNotNull($page, "The server did not answer.\n{$printed}");
-        $this->assertStringContainsString(' 500 ', $status, $page);
-        $this->assertStringContainsString(
-            '<code>' . self::SETTING . '</code> in php.ini',
-            $page
-        );
-        $this->assertStringContainsString('51Degrees-LiteV4.1.hash', $page);
-        $this->assertStringContainsString('serve.php', $page);
+        $this->pageSaysWhatToSet('gettingStartedWeb.php');
     }
 
-    /**
-     * The launcher starts a web example with the data file it finds, the
-     * free Lite file downloaded when there is none, so the page shows the
-     * detection with nothing set.
-     */
+    public function testUserAgentClientHintsWebSaysWhatToSet()
+    {
+        $this->pageSaysWhatToSet('userAgentClientHints-Web.php');
+    }
+
     public function testWebExampleRunsWithNothingSetThroughTheLauncher()
     {
-        $port = $this->freePort();
-        [$status, $page, $printed] = $this->serve([
-            PHP_BINARY,
-            'examples/onpremise/serve.php',
-            'gettingStartedWeb.php',
-            (string) $port
-        ], $port);
-        $this->assertNotNull(
-            $page,
-            "The launcher's server did not answer.\n{$printed}"
-        );
-        $this->assertStringContainsString(' 200 ', $status, $page);
-        $this->assertStringContainsString('Platform Name:</td>', $page);
+        $this->pageRunsThroughTheLauncher('gettingStartedWeb.php');
+    }
+
+    public function testUserAgentClientHintsWebRunsWithNothingSetThroughTheLauncher()
+    {
+        $this->pageRunsThroughTheLauncher('userAgentClientHints-Web.php');
     }
 
     /**
@@ -331,6 +306,52 @@ class StartWithoutDataFileTests extends TestCase
             $printed
         );
         $this->assertStringContainsString($expected, $printed);
+    }
+
+    /**
+     * A web server cannot be started again from a request, so a web example
+     * served with no data file setting answers with a page saying what to
+     * set.
+     */
+    private function pageSaysWhatToSet(string $script): void
+    {
+        $port = $this->freePort();
+        [$status, $page, $printed] = $this->serve([
+            PHP_BINARY,
+            '-S',
+            "localhost:{$port}",
+            "examples/onpremise/{$script}"
+        ], $port);
+        $this->assertNotNull($page, "The server did not answer.\n{$printed}");
+        $this->assertStringContainsString(' 500 ', $status, $page);
+        $this->assertStringContainsString(
+            '<code>' . self::SETTING . '</code> in php.ini',
+            $page
+        );
+        $this->assertStringContainsString('51Degrees-LiteV4.1.hash', $page);
+        $this->assertStringContainsString('serve.php', $page);
+    }
+
+    /**
+     * The launcher starts a web example with the data file it finds, the
+     * free Lite file downloaded when there is none, so the page shows the
+     * detection with nothing set.
+     */
+    private function pageRunsThroughTheLauncher(string $script): void
+    {
+        $port = $this->freePort();
+        [$status, $page, $printed] = $this->serve([
+            PHP_BINARY,
+            'examples/onpremise/serve.php',
+            $script,
+            (string) $port
+        ], $port);
+        $this->assertNotNull(
+            $page,
+            "The launcher's server did not answer.\n{$printed}"
+        );
+        $this->assertStringContainsString(' 200 ', $status, $page);
+        $this->assertStringContainsString('Platform Name:</td>', $page);
     }
 
     /**

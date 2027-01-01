@@ -32,8 +32,10 @@ use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\CardRegistry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
+use fiftyone\pipeline\agentsignature\Keys\JsonWebKey;
 use fiftyone\pipeline\agentsignature\Messages;
 use fiftyone\pipeline\agentsignature\Parsing\SignatureAgentEntry;
 use fiftyone\pipeline\agentsignature\tests\classes\ArrayCache;
@@ -890,6 +892,34 @@ class DirectoryTests extends TestCase
     }
 
     /**
+     * The year 9999 is the last a key time is kept for, so each of these
+     * sets no limit on the key once it is read in seconds.
+     */
+    public function testAKeyTimeOfAnySizeIsReadAsMillisecondsAndLogged(): void
+    {
+        foreach (['9000000000000000000', '1e19', '10000000000000000000', '1e300'] as $time) {
+            foreach (['nbf', 'exp'] as $name) {
+                $logger = self::keepingLogger();
+                $directory = str_replace('{"kty"', '{"' . $name . '":' . $time . ',"kty"', RequestSigner::directory(), $count);
+                $this->assertSame(1, $count);
+                $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, $directory);
+
+                $flowData = Harness::process(Harness::pipeline([$this->element($client)], $logger), Harness::signed());
+
+                $this->assertSame('Verified', Harness::reason($flowData), $name . ' ' . $time);
+                $this->assertStringContainsString('key times in milliseconds', implode("\n", $logger->messages['debug'] ?? []), $name . ' ' . $time);
+            }
+        }
+    }
+
+    public function testALargeNegativeKeyTimeIsNotReadAsMilliseconds(): void
+    {
+        $key = JsonWebKey::parse(['kty' => 'OKP', 'nbf' => -1e19, 'exp' => -1e19]);
+
+        $this->assertSame([null, null, false], [$key->notBefore, $key->expires, $key->timesWereInMilliseconds]);
+    }
+
+    /**
      * @return array<string, array{0: mixed}>
      */
     public static function keyTimesAsDotNetReadsThem(): array
@@ -989,6 +1019,34 @@ class DirectoryTests extends TestCase
         $this->assertSame('ExampleBot', $data->get('AgentSignatureProductToken')->value);
         $this->assertSame($cardUrl, $data->get('AgentSignatureCardUrl')->value);
         $this->assertSame('search', $data->get('AgentSignaturePurpose')->value);
+    }
+
+    public function testACardWithBothJwksAndAJwksUriIsRefused(): void
+    {
+        $url = 'https://agent.example/card.json';
+        $directory = json_decode(RequestSigner::directory(), true);
+        $uri = ['jwks_uri' => RequestSigner::DIRECTORY_URL];
+
+        $this->assertNotNull(AgentCard::parse(self::card($url, $uri), $url));
+        $this->assertNotNull(AgentCard::parse(self::card($url, ['jwks' => $directory]), $url));
+        foreach ([$directory, [], new \stdClass(), 'keys', 1, false, null] as $jwks) {
+            $card = self::card($url, $uri + ['jwks' => $jwks]);
+
+            $this->assertNull(AgentCard::parse($card, $url), $card);
+        }
+    }
+
+    public function testACardWithAnEmptyJwksAndAJwksUriMakesTheDirectoryUnavailable(): void
+    {
+        $url = 'https://agent.example/card.json';
+        $client = Harness::answering()->addDirectory($url, self::card($url, ['jwks_uri' => RequestSigner::DIRECTORY_URL, 'jwks' => []]), 'application/json');
+
+        $flowData = Harness::process(
+            self::pipeline($this->element($client)),
+            Harness::signed(['signatureAgent' => $url, 'agentParameters' => ';type="cimd"'])
+        );
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
     public function testARegistryCardFillsTheCardProperties(): void

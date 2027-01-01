@@ -53,7 +53,8 @@ final class AgentCard
 
     /**
      * The card, or null where it is refused: client_id missing or not the
-     * address the card was fetched from, or both jwks and jwks_uri given.
+     * address the card was fetched from, or a jwks, whatever it holds, given
+     * as well as a jwks_uri.
      */
     public static function parse(string $json, string $cardUrl): ?self
     {
@@ -67,7 +68,7 @@ final class AgentCard
         }
         $jwksUri = Json::string($root, 'jwks_uri');
         $jwksObject = Json::child($root, 'jwks');
-        if ($jwksUri !== null && $jwksUri !== '' && $jwksObject !== null) {
+        if ($jwksUri !== null && $jwksUri !== '' && array_key_exists('jwks', $root)) {
             return null;
         }
         $jwks = null;

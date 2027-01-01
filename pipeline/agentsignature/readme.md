@@ -221,7 +221,8 @@ doesn't use up any of the 20. The element's `close` method, which
 
 The element's own client looks up each key address's host name itself,
 once, checks each address it gets, and connects only to one that passed,
-with no proxy. It tries the first eight addresses that passed, in order.
+with no proxy. An IPv4-mapped IPv6 address, e.g. `::ffff:192.0.2.1`, is read
+as the IPv4 address in it, and that's the one it checks. It tries the first eight addresses that passed, in order.
 Each has an equal share of the fetch time left to take the connection, and
 the last has all of it. An address that takes no connection in its share is
 given up, and the next one is tried. TLS and the response use the time

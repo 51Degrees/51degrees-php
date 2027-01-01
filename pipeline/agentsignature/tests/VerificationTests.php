@@ -211,6 +211,71 @@ class VerificationTests extends TestCase
     }
 
     /**
+     * @return array<string, array{0: array<string, mixed>, 1: ?string, 2: array{0: string, 1: string, 2: ?string}}>
+     */
+    public static function keysWithNoType(): array
+    {
+        $mismatch = ['Invalid', 'SignatureMismatch'];
+
+        return [
+            'the signature names the algorithm' => [[], 'ed25519', [...$mismatch, 'ed25519']],
+            'the key names it' => [['alg' => 'EdDSA'], null, [...$mismatch, 'ed25519']],
+            'neither names it' => [[], null, [...$mismatch, null]],
+            'an empty kty' => [['kty' => ''], null, [...$mismatch, null]],
+            'a kty that is not text' => [['kty' => 1], 'ed25519', [...$mismatch, 'ed25519']],
+            'a shared secret algorithm' => [[], 'hmac-sha256', ['Unverified', 'UnsupportedAlgorithm', 'hmac-sha256']],
+            'the two name different ones' => [['alg' => 'PS512'], 'ed25519', ['Unverified', 'UnsupportedAlgorithm', 'ed25519']],
+        ];
+    }
+
+    /**
+     * A key with no kty cannot be read, so a signature that names it does
+     * not check out.
+     *
+     * @dataProvider keysWithNoType
+     * @param array<string, mixed> $change
+     * @param array{0: string, 1: string, 2: ?string} $expected
+     */
+    #[DataProvider('keysWithNoType')]
+    public function testAKeyWithNoTypeGivesAMismatch(array $change, ?string $algorithm, array $expected): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        unset($key['kty']);
+        $key = array_merge($key, ['kid' => 'k'], $change);
+
+        $this->assertSame($expected, self::answer([$key], ['keyId' => 'k', 'algorithm' => $algorithm]));
+    }
+
+    public function testAKeyWithATypeIsFoundBeforeOneWithNone(): void
+    {
+        $key = json_decode(RequestSigner::directory(), true)['keys'][0];
+        $key['kid'] = 'k';
+        $untyped = $key;
+        unset($untyped['kty']);
+
+        foreach ([[$untyped, $key], [$key, $untyped]] as $keys) {
+            $this->assertSame(['Verified', 'Verified', 'ed25519'], self::answer($keys, ['keyId' => 'k']));
+        }
+    }
+
+    /**
+     * The status, the reason, and the algorithm of a request signed with the
+     * options, where the key directory holds the keys.
+     *
+     * @param array<array<string, mixed>> $keys
+     * @param array<string, mixed> $options
+     * @return array{0: string, 1: string, 2: ?string}
+     */
+    private static function answer(array $keys, array $options): array
+    {
+        $client = (new FakeHttpClient())->addDirectory(RequestSigner::DIRECTORY_URL, (string) json_encode(['keys' => $keys]));
+        $flowData = Harness::process(Harness::pipeline([Harness::element($client)]), Harness::signed($options));
+        $algorithm = $flowData->get('agent-signature')->get('AgentSignatureAlgorithm');
+
+        return [Harness::status($flowData), Harness::reason($flowData), $algorithm->hasValue ? $algorithm->value : null];
+    }
+
+    /**
      * @return array<string, array{0: array<string, mixed>}>
      */
     public static function thumbprints(): array

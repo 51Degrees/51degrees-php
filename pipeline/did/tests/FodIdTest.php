@@ -418,7 +418,7 @@ class FodIdTest extends TestCase
         // Every bit except 4 and 5, which are the payload version. A byte
         // of 0xFF names version 3, which this package refuses rather than
         // reads, and that refusal is covered by the payload version tests.
-        $payload[FodIdLayout::FLAGS_OFFSET] = "�";
+        $payload[FodIdLayout::FLAGS_OFFSET] = chr(0xCF);
         $fod = FodId::fromBase64($this->signedOwidBase64($payload));
         $this->assertSame(0xCF, self::flagsOf($fod));
         $this->assertSame(Usage::Personalized, $fod->getUsage());

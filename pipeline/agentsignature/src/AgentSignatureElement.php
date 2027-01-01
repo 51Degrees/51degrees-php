@@ -497,12 +497,7 @@ class AgentSignatureElement extends FlowElement
             return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_UNBOUND_SIGNATURE, Messages::NO_VALUE_UNBOUND);
         }
         $base = null;
-        $built = SignatureBase::build(
-            $candidate->coveredComponents,
-            $candidate->signatureParams,
-            fn (string $name, SfItem $component): ?string => $this->resolveComponent($flowData, $prefix, $name, $component),
-            $base
-        );
+        $built = $this->buildBase($flowData, $prefix, $candidate, '', $base);
         if ($built === SignatureBase::TOO_LARGE) {
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_BASE_TOO_LARGE, Messages::NO_VALUE_NOT_SENT);
         }
@@ -546,6 +541,14 @@ class AgentSignatureElement extends FlowElement
             return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_UNSUPPORTED_ALGORITHM, Messages::NO_VALUE_NOT_SENT);
         }
         if (!SignatureVerifier::verify($algorithm, $key, (string) $base, $candidate->signature)) {
+            // The specification's rules for rebuilding the signature base
+            // give the reason.
+            if (self::isTargetUriOpen($flowData, $prefix, $candidate) &&
+                ($this->buildBase($flowData, $prefix, $candidate, '?', $base) !== SignatureBase::BUILT ||
+                    SignatureVerifier::verify($algorithm, $key, (string) $base, $candidate->signature))) {
+                return $outcome->fail(Constants::STATUS_UNVERIFIED, Constants::REASON_COMPONENT_UNAVAILABLE, Messages::NO_VALUE_NOT_SENT);
+            }
+
             return $outcome->fail(Constants::STATUS_INVALID, Constants::REASON_SIGNATURE_MISMATCH, Messages::NO_VALUE_NOT_SENT);
         }
         $outcome->status = Constants::STATUS_VERIFIED;
@@ -555,6 +558,45 @@ class AgentSignatureElement extends FlowElement
         $this->cache->confirm($agent, $entry);
 
         return $outcome;
+    }
+
+    /**
+     * Builds the signature base of a signature from the Evidence under the
+     * prefix, as SignatureBase::build does.
+     *
+     * @param string $emptyQuery given to resolveDerived()
+     */
+    private function buildBase(FlowData $flowData, string $prefix, SignatureCandidate $candidate, string $emptyQuery, ?string &$base): int
+    {
+        return SignatureBase::build(
+            $candidate->coveredComponents,
+            $candidate->signatureParams,
+            fn (string $name, SfItem $component): ?string => $this->resolveComponent($flowData, $prefix, $name, $component, $emptyQuery),
+            $base
+        );
+    }
+
+    private static function isTargetUriOpen(FlowData $flowData, string $prefix, SignatureCandidate $candidate): bool
+    {
+        if (self::evidence($flowData, self::requestLinePrefix($prefix) . Constants::REQUEST_QUERY) !== '') {
+            return false;
+        }
+        foreach ($candidate->coveredComponents as $component) {
+            if ($component->value === '@target-uri') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The prefix of the request line's Evidence, for a signature that came
+     * under the prefix given.
+     */
+    private static function requestLinePrefix(string $prefix): string
+    {
+        return $prefix === 'header.' ? 'server.' : $prefix;
     }
 
     private function checkTimes(int $created, int $expires): ?string
@@ -624,7 +666,7 @@ class AgentSignatureElement extends FlowElement
      * It comes from the accepted Evidence under the prefix the signature
      * came from, and from the scheme that RequestScheme settles.
      */
-    private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component): ?string
+    private function resolveComponent(FlowData $flowData, string $prefix, string $name, SfItem $component, string $emptyQuery): ?string
     {
         // The element rewrites no value, as sf, bs and tr ask, and a request
         // is signed without a related request, which req names.
@@ -634,7 +676,7 @@ class AgentSignatureElement extends FlowElement
             return null;
         }
         if ($name[0] === '@') {
-            return $this->resolveDerived($flowData, $prefix, $name);
+            return $this->resolveDerived($flowData, $prefix, $name, $emptyQuery);
         }
         if (!in_array(strtolower($name), self::ACCEPTED_HEADERS, true)) {
             return null;
@@ -716,10 +758,10 @@ class AgentSignatureElement extends FlowElement
         return $this->authority;
     }
 
-    private function resolveDerived(FlowData $flowData, string $prefix, string $name): ?string
+    private function resolveDerived(FlowData $flowData, string $prefix, string $name, string $emptyQuery): ?string
     {
         $scheme = $this->scheme($flowData, $prefix);
-        $line = $prefix === 'header.' ? 'server.' : $prefix;
+        $line = self::requestLinePrefix($prefix);
         switch ($name) {
             case '@authority':
                 return $this->authority($flowData, $prefix);
@@ -746,7 +788,7 @@ class AgentSignatureElement extends FlowElement
                 }
 
                 return $scheme . '://' . $authority . ($path === '' ? '/' : $path) .
-                    ($query === '' ? '' : '?' . $query);
+                    ($query === '' ? $emptyQuery : '?' . $query);
             default:
                 return null;
         }

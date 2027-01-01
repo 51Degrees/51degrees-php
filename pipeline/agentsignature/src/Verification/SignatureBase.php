@@ -67,14 +67,14 @@ final class SignatureBase
         $seen = [];
         foreach ($components as $component) {
             try {
-                $identifier = StructuredFieldSerializer::item($component);
+                $name = StructuredFieldSerializer::itemByName($component);
             } catch (\InvalidArgumentException $e) {
                 continue;
             }
-            if (isset($seen[$identifier])) {
+            if (isset($seen[$name])) {
                 return true;
             }
-            $seen[$identifier] = true;
+            $seen[$name] = true;
         }
 
         return false;
@@ -110,13 +110,14 @@ final class SignatureBase
             }
             try {
                 $identifier = StructuredFieldSerializer::item($component);
+                $name = StructuredFieldSerializer::itemByName($component);
             } catch (\InvalidArgumentException $e) {
                 return self::UNAVAILABLE;
             }
-            if (isset($seen[$identifier])) {
+            if (isset($seen[$name])) {
                 return self::UNAVAILABLE;
             }
-            $seen[$identifier] = true;
+            $seen[$name] = true;
             $value = $resolve($component->value, $component);
             // The base is ASCII, so a value with any other character in it
             // cannot be part of one.

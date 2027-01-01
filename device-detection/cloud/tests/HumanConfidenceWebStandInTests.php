@@ -348,6 +348,33 @@ class HumanConfidenceWebStandInTests extends TestCase
     }
 
     /**
+     * With a Resource Key that doesn't include HumanConfidence, the page
+     * shows the message the property gives for having no value, being the
+     * reason the cloud service gives, or the one for a missing property
+     * where the response leaves it out.
+     */
+    public function testAKeyWithoutThePropertyShowsItsNoValueMessage()
+    {
+        foreach ([
+            'reason-key' => 'HumanConfidence is not in this Resource Key.',
+            'left-out-key' => "Property 'humanconfidence' not found in data for element 'derived'. " .
+                'This is because your resource key does not include access to this property.'
+        ] as $key => $message) {
+            $this->startExample($key, self::LICENSE);
+
+            $answer = $this->request('GET', '/');
+
+            $this->assertSame(200, $answer['status'], $key);
+            $this->assertStringContainsString($message, html_entity_decode($answer['body'], ENT_QUOTES), $key);
+            $this->assertStringContainsString('Contact us</a>', $answer['body'], $key);
+            $this->assertStringNotContainsString('.js?transaction=', $answer['body'], $key);
+            self::stop($this->example);
+            $this->example = null;
+            $this->cookie = '';
+        }
+    }
+
+    /**
      * The example's source never puts a level in the page, so the page
      * script reads no answer.
      */

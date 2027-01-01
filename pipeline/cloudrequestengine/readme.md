@@ -43,7 +43,8 @@ then open http://localhost:5151/products/1.
   `_51DEGREES_GA4_API_SECRET` set, the holding page sends its GA4 client ID
   and session ID with the sealed value, and the server sends the level to
   GA4 as `derived_humanconfidence` on the page's `fod` event, through the
-  Measurement Protocol.
+  Measurement Protocol. Run with no Resource Key, it says where to create one
+  and ends.
 
   ```
   _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... php examples/HumanConfidenceGate.php

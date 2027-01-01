@@ -52,6 +52,17 @@ class HumanConfidenceGateTests extends TestCase
     private const GA4_ID = 'G-TEST123';
     private const GA4_SECRET = 'NotARealGa4ApiSecret';
 
+    // Every setting of the step 1 gate, left out of a run with none.
+    private const SETTINGS = [
+        '_51DEGREES_RESOURCE_KEY',
+        '_51DEGREES_LICENSE_KEY',
+        '_51DEGREES_CLOUD_ENDPOINT',
+        '_51DEGREES_EXAMPLE_HTTP_PORTS',
+        '_51DEGREES_GA4_MEASUREMENT_ID',
+        '_51DEGREES_GA4_API_SECRET',
+        '_51DEGREES_GA4_ENDPOINT'
+    ];
+
     // How long a server has to start listening.
     private const START_SECONDS = 10;
 
@@ -492,6 +503,68 @@ class HumanConfidenceGateTests extends TestCase
     public function testJa4PrintsTheLinksAndServes(): void
     {
         $this->assertPrintsTheLinksAndServes(self::JA4, 'examples-humanconfidenceja4gate.php');
+    }
+
+    /**
+     * Run with php and none of its settings, the step 1 gate names the variable the
+     * Resource Key goes in, links to where one is created, ends with the
+     * links to find out more, and exits with 0.
+     */
+    public function testStep1WithNoResourceKeyEndsWithoutAnError(): void
+    {
+        // The port given is taken, so a gate that tries to serve stops.
+        $taken = stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertIsResource($taken);
+        $name = (string) stream_socket_get_name($taken, false);
+        $port = substr($name, (int) strrpos($name, ':') + 1);
+
+        $run = ExampleRun::run(
+            self::STEP1,
+            [],
+            self::SETTINGS,
+            ['_51DEGREES_EXAMPLE_HTTP_PORTS' => $port]
+        );
+        fclose($taken);
+
+        $this->assertSame(0, $run->status, $run->printed());
+        $this->assertNamesTheVariableAndTheConfigurator($run);
+        $this->assertStringNotContainsString('Open http://', $run->output, $run->printed());
+        $this->assertStringContainsString('Find out more:', $run->output, $run->printed());
+    }
+
+    /**
+     * Served with no Resource Key, the step 1 gate's pages say the same
+     * with status 200.
+     */
+    public function testStep1ServedWithNoResourceKeyNamesTheVariable(): void
+    {
+        $this->start(self::STEP1, ['_51DEGREES_RESOURCE_KEY' => '']);
+
+        $page = $this->visit('/products/1');
+
+        $this->assertSame(200, $page['status']);
+        $this->assertSame('no-store', $page['headers']['cache-control'] ?? null);
+        $this->assertStringNotContainsString('<script', $page['body']);
+        $run = new ExampleRun();
+        $run->output = html_entity_decode($page['body']);
+        $this->assertNamesTheVariableAndTheConfigurator($run);
+    }
+
+    /**
+     * Checks that the output names the Resource Key's variable and has a
+     * tagged link to the configurator.
+     */
+    private function assertNamesTheVariableAndTheConfigurator(ExampleRun $run): void
+    {
+        $this->assertStringContainsString('_51DEGREES_RESOURCE_KEY', $run->output, $run->printed());
+        $this->assertStringContainsString(
+            'https://51degrees.com/configure?utm_source=code&utm_medium=example' .
+                '&utm_campaign=51degrees-php&utm_content=examples-humanconfidencegate.php' .
+                '&utm_term=resource-key-required',
+            $run->output,
+            $run->printed()
+        );
+        $run->assertLinksTagged();
     }
 
     /**

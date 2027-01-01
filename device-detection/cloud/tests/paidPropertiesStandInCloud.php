@@ -38,7 +38,9 @@ const PROPERTIES = [
     'BrowserName' => ['String', 'Samsung Browser'],
     'BrowserVersion' => ['String', '10.1'],
     'HardwareVendor' => ['String', 'Samsung'],
-    'HardwareName' => ['Array', ['Galaxy S9']]
+    'HardwareName' => ['Array', ['Galaxy S9']],
+    'PlatformVendor' => ['String', 'Smith & Sons'],
+    'BrowserVendor' => ['String', 'Smith & Sons']
 ];
 
 // The free Cloud V5 Basic properties, which a free resource key returns.
@@ -49,13 +51,15 @@ const FREE_PROPERTIES = ['IsMobile', 'DeviceType'];
 // 'paid-key-without-some' a paid key set up with only some of the paid ones;
 // 'paid-key-without-platformname' a paid key whose one missing property is
 // PlatformName; and 'paid-key-without-devicetype' a paid key whose one
-// missing property is the free DeviceType. Any other key is a free key.
+// missing property is the free DeviceType. 'vendors-key' is a paid key with
+// the vendors too. Any other key is a free key.
 const KEYS = [
     'free-key' => ['IsMobile', 'DeviceType'],
     'paid-key' => ['IsMobile', 'DeviceType', 'PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
     'paid-key-without-some' => ['IsMobile', 'DeviceType', 'HardwareVendor'],
     'paid-key-without-platformname' => ['IsMobile', 'DeviceType', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
-    'paid-key-without-devicetype' => ['IsMobile', 'PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName']
+    'paid-key-without-devicetype' => ['IsMobile', 'PlatformName', 'PlatformVersion', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName'],
+    'vendors-key' => ['IsMobile', 'DeviceType', 'PlatformVendor', 'PlatformName', 'PlatformVersion', 'BrowserVendor', 'BrowserName', 'BrowserVersion', 'HardwareVendor', 'HardwareName']
 ];
 
 /**

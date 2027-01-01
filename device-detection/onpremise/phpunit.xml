@@ -49,6 +49,7 @@
       <file>tests/ChainedCallTests.php</file>
       <file>tests/NativeArgumentTests.php</file>
       <file>tests/AgentSignatureTests.php</file>
+      <file>tests/PageValuesTests.php</file>
     </testsuite>
     <!-- The tests of the Unit suite that need no TAC data file, which
          ci/run-unit-tests.ps1 runs when the file is missing. They hold
@@ -73,6 +74,7 @@
       <file>tests/ChainedCallTests.php</file>
       <file>tests/NativeArgumentTests.php</file>
       <file>tests/AgentSignatureTests.php</file>
+      <file>tests/PageValuesTests.php</file>
     </testsuite>
     <!-- Downloads the free Lite data file with the examples' own code. Runs
          once, in .github/workflows/data-file-download.yml through

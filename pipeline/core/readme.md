@@ -75,6 +75,10 @@ A Flow Data holds the Evidence and results of one request. PHP runs each request
 and a Flow Data must not be used by two threads at once. The caller is responsible for any
 locking, so code that hands a Flow Data to another thread coordinates that itself.
 
+Keeping a reference to Element Data, such as `$flowData->device`, after the Flow Data that holds it is
+closed is not supported. Read the values you need before the Flow Data is closed. Those values stay
+as they are.
+
 ```php
 use fiftyone\pipeline\core\Utils;
 

@@ -196,6 +196,10 @@ class FlowData
      * Only element data with a close method of its own is closed, so element
      * data that needs no cleanup, such as an entry in a results cache, is
      * left alone. Values already read are unaffected.
+     *
+     * Keeping a reference to element data after the FlowData that holds it
+     * is closed is not supported. Read the values needed before closing the
+     * FlowData.
      */
     public function close(): void
     {

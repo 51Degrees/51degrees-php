@@ -45,6 +45,9 @@ final class CloudCaller
     /** Seconds the default transport waits for the cloud. */
     private const TIMEOUT_SECONDS = 30;
 
+    /** @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md */
+    private const PART_LENGTH = 12;
+
     private string $endpoint;
     private ?string $licenseKey;
     private Closure $transport;
@@ -156,13 +159,13 @@ final class CloudCaller
             $body = $response['body'];
             if ($status === 200 || $status === 503) {
                 // The reason there is no Value leaves out what was sent.
-                $hidden = new HiddenText(HiddenText::licenseKeys($this->licenseKey), $this->sentSecrets);
-                $body = $hidden->hideInMembers($body, 'humanConfidenceNullReason');
+                $body = $this->hidden()->hideInMembers($body, 'humanConfidenceNullReason');
                 return $read($status, $this->withoutLicenseKey($body));
             }
             if ($status === 400) {
                 throw new InvalidArgumentException(
-                    $this->errorsText(json_decode($body, true), $body)
+                    "The redeem endpoint answered {$status}: "
+                    . $this->errorsText(json_decode($body, true), $body)
                 );
             }
             if ($status === 404) {
@@ -173,11 +176,11 @@ final class CloudCaller
                     . " does not offer {$feature}."
                 );
             }
+            $safe = $this->hide($body);
             throw new CloudException(
                 $status,
-                $this->hide($body),
-                "The redeem endpoint answered {$status}: "
-                . $this->excerpt($body)
+                $safe,
+                "The redeem endpoint answered {$status}: " . self::start($safe)
             );
         } catch (Throwable $exception) {
             // Its message is made from hidden text, and the values are hidden
@@ -436,7 +439,8 @@ final class CloudCaller
     {
         return new HiddenText(
             HiddenText::licenseKeys($this->licenseKey),
-            [...$this->sentSecrets, ...$this->unnamed]
+            [...$this->unnamed, ...$this->sentSecrets],
+            part: self::PART_LENGTH
         );
     }
 
@@ -456,7 +460,13 @@ final class CloudCaller
      */
     public function excerpt(string $body): string
     {
-        $trimmed = trim($this->hide($body));
+        return self::start($this->hide($body));
+    }
+
+    /** The start of a text. */
+    private static function start(string $text): string
+    {
+        $trimmed = trim($text);
         return strlen($trimmed) > 200
             ? substr($trimmed, 0, 200) . '...'
             : $trimmed;

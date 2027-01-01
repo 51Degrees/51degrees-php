@@ -556,6 +556,67 @@ class SwigDataTests extends TestCase
         $this->assertFalse(isset($after->ip->registeredowner));
     }
 
+    /**
+     * Results read after a refresh use the properties of the data set they
+     * were made from.
+     */
+    public function testResultsKeepTheirPropertiesThroughARefresh(): void
+    {
+        $engine = self::engineOver(self::namedNative());
+        $pipeline = self::pipeline($engine);
+        $before = self::process($pipeline);
+
+        $engine->refreshData();
+        $after = self::process($pipeline);
+
+        $this->assertSame(
+            [['value' => 'GB', 'rawweighting' => 65535]],
+            $before->ip->get('RegisteredCountry')->value
+        );
+        $this->assertSame(
+            [['value' => 'GB', 'rawweighting' => 65535]],
+            $before->ip->getWeighted('registeredcountry')->value
+        );
+        $this->assertSame('An ISP', $before->ip->get('RegisteredName')->value);
+        $this->assertTrue(isset($before->ip->registeredcountry));
+        $this->assertFalse(isset($after->ip->registeredcountry));
+        $this->assertStringContainsString(MissingPropertyMessages::UNKNOWN, self::missing($after, 'RegisteredCountry'));
+
+        $engine->refreshData();
+        $this->assertTrue($before->ip->get('RegisteredCountry')->hasValue);
+        $this->assertTrue($after->ip->get('RegisteredName')->hasValue);
+    }
+
+    /**
+     * A refresh that fails leaves the results as they were.
+     */
+    public function testAFailedRefreshLeavesTheResultsAsTheyWere(): void
+    {
+        $native = new class (
+            self::CREATED_TYPES,
+            ['RegisteredName' => new StubSwigValue(true, 'An ISP')],
+            self::LATER_TYPES
+        ) extends StubNamedNativeEngine {
+            public function refreshData(?string $fileName = null): void
+            {
+                throw new \Exception('Not a data file.');
+            }
+        };
+        $engine = self::engineOver($native);
+        $pipeline = self::pipeline($engine);
+        $before = self::process($pipeline);
+
+        try {
+            $engine->refreshData();
+            $this->fail('The refresh did not throw.');
+        } catch (\Exception $e) {
+            $this->assertSame('Not a data file.', $e->getMessage());
+        }
+
+        $this->assertSame('An ISP', $before->ip->get('RegisteredName')->value);
+        $this->assertSame('An ISP', self::process($pipeline)->ip->get('RegisteredName')->value);
+    }
+
     private static function missing(FlowData $flowData, string $name): string
     {
         try {

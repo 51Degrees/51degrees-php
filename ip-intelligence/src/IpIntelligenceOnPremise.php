@@ -136,6 +136,12 @@ class IpIntelligenceOnPremise extends Engine
     private array $readProperties = [];
 
     /**
+     * Shared with each result made from the data set in use, or null when
+     * there is none.
+     */
+    private ?DataSetProperties $dataSetProperties = null;
+
+    /**
      * Each property of the data set that is not available, keyed by the
      * lowercase name. Built with the table of every available property.
      *
@@ -346,10 +352,20 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function refreshData(?string $fileName = null): void
     {
+        // Results already made keep the properties of their own data set,
+        // which are read before the native engine moves to the new one.
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->getProperties();
+
         if ($fileName === null) {
             $this->engine->refreshData();
         } else {
             $this->engine->refreshData($fileName);
+        }
+        if ($kept !== null) {
+            $this->dataSetProperties->keep($kept);
+            $this->dataSetProperties = null;
         }
 
         // The metadata follows the new data file. The positions do not, as
@@ -432,6 +448,16 @@ class IpIntelligenceOnPremise extends Engine
         }
 
         return $this->readProperties[$key];
+    }
+
+    /**
+     * The properties of the data set in use, for results made from it.
+     *
+     * @internal
+     */
+    public function getDataSetProperties(): DataSetProperties
+    {
+        return $this->dataSetProperties ??= new DataSetProperties();
     }
 
     /**

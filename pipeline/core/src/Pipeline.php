@@ -167,9 +167,9 @@ class Pipeline
 
     /**
      * Whether an element accepts a request line key, which
-     * acceptsRequestLine() decides the first time it is asked and keeps,
-     * so a request reads one boolean rather than asking every element.
-     * Null until then.
+     * acceptsRequestLine() decides and keeps, so a request reads one boolean
+     * rather than asking every element. Null where it is to be decided, as
+     * after an update of a property list.
      */
     private ?bool $acceptsRequestLine = null;
 
@@ -462,14 +462,9 @@ class Pipeline
      * REQUEST_QUERY_KEY. Evidence::setFromWebRequest adds the three only
      * when it does.
      *
-     * The answer depends only on the Pipeline, so the elements are asked
-     * once, the first time a request needs the answer, and every later
-     * request reads the answer kept here. Asking every element about the
-     * three keys on every request made each detection slower. An element
-     * that starts to accept a request line key after the first request,
-     * as a Cloud Request Engine could if the cloud service listed one and
-     * the list could not be fetched until then, is seen by a Pipeline
-     * built after that.
+     * The elements are asked once for each update of a property list, when a
+     * request first needs the answer, and other requests read the answer
+     * kept here.
      */
     public function acceptsRequestLine(): bool
     {
@@ -486,7 +481,7 @@ class Pipeline
 
     /**
      * Whether an element in the Pipeline accepts
-     * Evidence::REQUEST_SCHEME_KEY. The elements are asked once, as for the
+     * Evidence::REQUEST_SCHEME_KEY. The elements are asked as for the
      * request line. Evidence::setFromWebRequest adds it only when one does.
      */
     public function acceptsRequestScheme(): bool
@@ -603,10 +598,14 @@ class Pipeline
 
     /**
      * Update metadata store for a FlowElement based on its list of properties.
+     * Whether the Pipeline accepts the request line and the scheme goes with
+     * the lists.
      */
     public function updatePropertyDatabaseForFlowElement(FlowElement $flowElement): void
     {
         ++$this->propertyListUpdates;
+        $this->acceptsRequestLine = null;
+        $this->acceptsRequestScheme = null;
 
         // Before its first read there is no database, and the read builds
         // it from the properties the elements have then.

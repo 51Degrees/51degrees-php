@@ -165,6 +165,7 @@ class FlowElement
      * This is used by elements that are only aware of their properties
      * at a later stage, such as cloud request based FlowElements or
      * FlowElements that change their properties later based on new datafiles.
+     * It also covers the Evidence the element accepts.
      */
     public function updatePropertyList(): void
     {

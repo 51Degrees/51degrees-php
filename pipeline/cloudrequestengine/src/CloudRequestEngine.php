@@ -372,6 +372,9 @@ class CloudRequestEngine extends Engine
             $failure = $this->evidenceKeysFailure;
             $this->evidenceKeysFailure = null;
             if ($failure !== null) {
+                // Each Pipeline the engine is in gets an update.
+                $this->updatePropertyList();
+
                 throw $failure;
             }
             $this->loadEvidenceKeys();
@@ -1541,7 +1544,8 @@ class CloudRequestEngine extends Engine
     }
 
     /**
-     * Fetch the evidence keys the cloud service lists.
+     * Fetch the evidence keys the cloud service lists, and give each Pipeline
+     * the engine is in an update.
      */
     private function loadEvidenceKeys(): void
     {
@@ -1549,6 +1553,7 @@ class CloudRequestEngine extends Engine
         $this->howItArrivedListed = null;
         $this->listedNames = null;
         $this->evidenceKeysLoaded = true;
+        $this->updatePropertyList();
     }
 
     /**

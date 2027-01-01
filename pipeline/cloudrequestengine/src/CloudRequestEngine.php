@@ -783,7 +783,7 @@ class CloudRequestEngine extends Engine
      * the cache nor served from it. That is a response with a top-level
      * member named fodid, which holds a 51Did; a browserderived member that
      * holds a JavaScript Property with a value, which the browser runs once
-     * for that visitor; or a derived member whose humanconfidence is a
+     * for that visitor; or a member whose humanconfidence is a
      * sealed result, as {@see CloudRequestEngine::isSealedHumanConfidence()}
      * decides. Names are matched in any letter case.
      *
@@ -820,13 +820,11 @@ class CloudRequestEngine extends Engine
             ) {
                 return true;
             }
-            if ($name === 'derived') {
-                foreach ($value as $property => $propertyValue) {
-                    if (strtolower((string) $property) === 'humanconfidence'
-                        && self::isSealedHumanConfidence($propertyValue)
-                    ) {
-                        return true;
-                    }
+            foreach ($value as $property => $propertyValue) {
+                if (strtolower((string) $property) === SealedHumanConfidence::VALUE_PROPERTY
+                    && self::isSealedHumanConfidence($propertyValue)
+                ) {
+                    return true;
                 }
             }
         }
@@ -957,7 +955,7 @@ class CloudRequestEngine extends Engine
      * sealed result can be Passive or Active, and HumanConfidenceSource says
      * nothing about it.
      *
-     * @param mixed $value The derived member's humanconfidence.
+     * @param mixed $value The member's humanconfidence.
      */
     public static function isSealedHumanConfidence($value): bool
     {
@@ -1038,7 +1036,7 @@ class CloudRequestEngine extends Engine
 
     /**
      * The Evidence the engine sends, before addQueryData leaves out the
-     * reserved names. The Referer header goes up to its first question mark.
+     * reserved names. The Referer header goes as the specification says.
      *
      * @return array<string, mixed>
      */
@@ -1047,14 +1045,32 @@ class CloudRequestEngine extends Engine
         $evidence = [];
         foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
             if (self::usageSharingMayShare($flowData, (string) $key) && $this->isListedWhereItMustBe((string) $key)) {
-                // A header that arrived twice can be a list.
-                $evidence[$key] = strtolower((string) $key) === Constants::REFERER_HEADER_KEY
-                    ? explode('?', is_array($value) ? implode(', ', $value) : (string) $value, 2)[0]
+                $evidence[$key] = self::isNamed(strtolower((string) $key), Constants::REFERER_HEADER_KEY)
+                    ? self::withoutQueryOrFragment($value)
                     : $value;
             }
         }
 
         return $evidence;
+    }
+
+    /**
+     * The address without its query and fragment.
+     *
+     * @param mixed $value
+     */
+    private static function withoutQueryOrFragment($value): string
+    {
+        $texts = [];
+        $list = [$value];
+        array_walk_recursive($list, static function ($each) use (&$texts): void {
+            if (is_scalar($each) || (is_object($each) && method_exists($each, '__toString'))) {
+                $texts[] = (string) $each;
+            }
+        });
+        $text = implode(', ', $texts);
+
+        return substr($text, 0, strcspn($text, '?#'));
     }
 
     /**
@@ -1161,6 +1177,9 @@ class CloudRequestEngine extends Engine
             ) {
                 return false;
             }
+        }
+        if ($lower !== SealedHumanConfidence::EVIDENCE && self::isNamed($lower, SealedHumanConfidence::FIELD)) {
+            return false;
         }
 
         $parts = explode(Constants::EVIDENCE_SEPERATOR, $lower, 2);

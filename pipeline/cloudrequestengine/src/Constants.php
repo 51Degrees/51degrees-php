@@ -249,10 +249,10 @@ class Constants
     // The headers that are for this server only, matched as the whole key or
     // after a dot. The request never carries them, whatever the cloud service
     // lists.
-    public const CREDENTIAL_HEADER_KEYS = ['header.authorization', 'header.proxy-authorization'];
+    public const CREDENTIAL_HEADER_KEYS = ['authorization', 'proxy-authorization'];
 
-    // The header the request carries only up to its first question mark.
-    public const REFERER_HEADER_KEY = 'header.referer';
+    // The header that holds the address of the page before.
+    public const REFERER_HEADER_KEY = 'referer';
 
     // Evidence names, under any prefix, that belong to one visitor. A
     // request carrying one goes to the service whatever the cache holds, and

@@ -426,6 +426,28 @@ class HardwareProfileCloudTest extends TestCase
     }
 
     /**
+     * The engine gives its Pipeline one update for each property list of the
+     * Cloud Request Engine.
+     */
+    public function testThePipelineGetsOneUpdateForEachPropertyList()
+    {
+        $cloud = new FakeCloudRequestEngine(self::ENTITLED_RESPONSE);
+        $pipeline = (new PipelineBuilder())
+            ->add($cloud)
+            ->add(new HardwareProfileCloud())
+            ->build();
+        $cloud->flowElementProperties = self::HARDWARE_PRODUCT;
+
+        $updates = [$pipeline->getPropertyListUpdates()];
+        for ($i = 0; $i < 2; ++$i) {
+            $pipeline->createFlowData()->process();
+            $updates[] = $pipeline->getPropertyListUpdates();
+        }
+
+        $this->assertSame([$updates[0], $updates[0] + 1, $updates[0] + 1], $updates);
+    }
+
+    /**
      * Run a fixed cloud response through the hardware profile engine and
      * return the resulting element data.
      *

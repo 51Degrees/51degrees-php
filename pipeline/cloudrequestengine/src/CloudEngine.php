@@ -221,9 +221,11 @@ class CloudEngine extends CloudEngineBase
         if ($cloudRequestEngine !== null) {
             $this->readMetadataState($cloudRequestEngine);
         }
-        if (isset($cloudRequestEngine->flowElementProperties[$this->dataKey])) {
-            // set up properties list for the element from data in the CloudRequestEngine
-            $this->properties = $cloudRequestEngine->flowElementProperties[$this->dataKey];
+        // set up properties list for the element from data in the CloudRequestEngine
+        $properties = $cloudRequestEngine->flowElementProperties[$this->dataKey] ?? null;
+        if ($properties !== null && $properties !== $this->properties) {
+            $this->properties = $properties;
+            $this->updatePropertyList();
         }
 
         if ($this->setDataForFailedRequest($flowData)) {

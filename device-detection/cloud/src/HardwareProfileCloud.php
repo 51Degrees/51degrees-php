@@ -53,8 +53,10 @@ class HardwareProfileCloud extends CloudEngine
         $products = $cloudRequestEngine !== null
             ? $cloudRequestEngine->flowElementProperties
             : [];
-        if (isset($products[$this->dataKey])) {
-            $this->properties = $products[$this->dataKey];
+        $properties = $products[$this->dataKey] ?? null;
+        if ($properties !== null && $properties !== $this->properties) {
+            $this->properties = $properties;
+            $this->updatePropertyList();
         }
 
         if ($this->setDataForFailedRequest($flowData)) {

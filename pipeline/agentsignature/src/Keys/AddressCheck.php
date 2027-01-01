@@ -233,6 +233,22 @@ final class AddressCheck
     }
 
     /**
+     * The IPv4 address that an IPv4-mapped address (RFC 4291 section
+     * 2.5.5.2) carries, or the address given where it is not one.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc4291#section-2.5.5.2
+     */
+    public static function withoutMapping(string $address): string
+    {
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return $address;
+        }
+        $bytes = (string) inet_pton($address);
+
+        return self::inBlock('::ffff:0:0/96', $bytes) ? (string) inet_ntop(substr($bytes, 12)) : $address;
+    }
+
+    /**
      * The IPv4 address an IPv6 address carries, being an IPv4-mapped or
      * IPv4-compatible address (RFC 4291 section 2.5.5), a NAT64 address
      * (RFC 6052 section 2.2) or a 6to4 address (RFC 3056 section 2), as four

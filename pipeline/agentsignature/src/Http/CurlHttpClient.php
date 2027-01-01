@@ -33,9 +33,10 @@ use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
  * the request.
  *
  * The client resolves the host name itself, once, checks each address it
- * gets with AddressCheck::isGloballyReachable, and has curl connect to the
- * first address that passed, then to the next where curl can't connect or
- * the address takes no connection in its share of the time left.
+ * gets with AddressCheck::isGloballyReachable, reading an IPv4-mapped one as
+ * the IPv4 address it carries, and has curl connect to the first address
+ * that passed, then to the next where curl can't connect or the address
+ * takes no connection in its share of the time left.
  * The lookup runs in a PHP process of its own, read without waiting on it,
  * so a request waits for it only for the time it can spare, and the process
  * is stopped where the fetch's time limit ends first. Where this PHP can't
@@ -188,6 +189,8 @@ final class CurlHttpClient implements HttpClient
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
             return $after([$host], $timeoutMs);
         }
+        $afterLookup = static fn (?array $addresses, int $timeLeftMs): HttpTransfer =>
+            $after($addresses === null ? null : array_map([AddressCheck::class, 'withoutMapping'], $addresses), $timeLeftMs);
         if ($this->lookupCommand !== null && $this->canStartProcess) {
             $lookup = new ChildLookup(array_merge($this->lookupCommand, [$host]));
 
@@ -195,7 +198,7 @@ final class CurlHttpClient implements HttpClient
                 $lookup,
                 fn (?array $addresses, int $timeLeftMs): HttpTransfer => $addresses !== null && $lookup->failed() ?
                     new CurlTransfer($url, $headers, $maxBytes, 1, null, null, self::LOOKUP_FAILED) :
-                    $after($addresses, $timeLeftMs),
+                    $afterLookup($addresses, $timeLeftMs),
                 $timeoutMs
             );
         }
@@ -208,7 +211,7 @@ final class CurlHttpClient implements HttpClient
         // only the time left.
         $timeoutMs -= intdiv(hrtime(true) - $started, 1000000);
 
-        return $after($timeoutMs > 0 ? $addresses : null, $timeoutMs);
+        return $afterLookup($timeoutMs > 0 ? $addresses : null, $timeoutMs);
     }
 
     /**

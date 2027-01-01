@@ -31,6 +31,7 @@ use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Keys\FetchRequest;
 use fiftyone\pipeline\agentsignature\Keys\PendingFetch;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use fiftyone\pipeline\agentsignature\tests\classes\ClientTime;
 
@@ -1056,6 +1057,78 @@ class CurlTransferTests extends TestCase
         $this->assertSame(200, $response->status);
         $this->assertSame(1, $lookups);
         $this->assertSame(['8.8.8.8'], $connects);
+    }
+
+    /**
+     * @return array<string, array{0: array<string>, 1: array<string>}>
+     */
+    public static function mappedAddresses(): array
+    {
+        return [
+            'a public address' => [['::ffff:8.8.8.8'], ['8.8.8.8']],
+            'a public address in hexadecimal' => [['::FFFF:808:808'], ['8.8.8.8']],
+            'private addresses before a public one' => [['::ffff:10.0.0.1', '::ffff:7f00:1', '::ffff:8.8.8.8'], ['8.8.8.8']],
+            'loopback' => [['::ffff:127.0.0.1'], []],
+            'private addresses' => [['::ffff:10.0.0.1', '::ffff:172.16.0.1', '::ffff:c0a8:101'], []],
+            'link local' => [['::ffff:169.254.169.254'], []],
+            'this network and multicast' => [['::ffff:0.0.0.0', '::ffff:224.0.0.1'], []],
+            'another form that carries a public address' => [['2002:808:808::1', '64:ff9b:1:808:8:800::'], []],
+        ];
+    }
+
+    /**
+     * An IPv4-mapped address that a lookup gives is read as the IPv4 address
+     * it carries, and then checked as any other.
+     *
+     * @dataProvider mappedAddresses
+     * @param array<string> $addresses
+     * @param array<string> $expected
+     */
+    #[DataProvider('mappedAddresses')]
+    public function testAMappedAddressFromALookupIsReadAsItsIpv4Address(array $addresses, array $expected): void
+    {
+        $print = 'echo ' . var_export((string) json_encode($addresses), true) . ';';
+        $lookups = [
+            'on the request' => [static fn (string $host): array => $addresses, null],
+            'in a process' => [null, [PHP_BINARY, '-r', $print, '--']],
+        ];
+        foreach ($lookups as $where => [$lookup, $command]) {
+            $connects = [];
+            $client = new CurlHttpClient(
+                self::$folder . '/ca.pem',
+                $lookup,
+                static function (string $address) use (&$connects): string {
+                    $connects[] = $address;
+
+                    return '127.0.0.1';
+                },
+                $command,
+                true
+            );
+
+            $response = self::wait($client->start('https://directory.example:' . self::$port . '/ok', [], 1000, 5000));
+
+            $this->assertSame($expected, $connects, $where);
+            $this->assertSame($expected === [] ? CurlHttpClient::REFUSED_ADDRESS : null, $response->error, $where);
+            $this->assertSame($expected === [] ? 0 : 200, $response->status, $where);
+        }
+    }
+
+    public function testAMappedAddressWrittenInTheUrlIsRefused(): void
+    {
+        foreach (['8.8.8.8', '127.0.0.1'] as $address) {
+            $connects = 0;
+            $client = new CurlHttpClient(self::$folder . '/ca.pem', null, static function () use (&$connects): string {
+                $connects++;
+
+                return '127.0.0.1';
+            });
+
+            $response = self::wait($client->start('https://[::ffff:' . $address . ']:' . self::$port . '/ok', [], 1000, 2000));
+
+            $this->assertSame(CurlHttpClient::REFUSED_ADDRESS, $response->error);
+            $this->assertSame(0, $connects);
+        }
     }
 
     public function testAnAddressWrittenAsAnIpAddressIsCheckedWithNoLookup(): void

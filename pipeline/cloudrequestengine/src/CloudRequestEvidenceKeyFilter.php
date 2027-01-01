@@ -29,13 +29,13 @@ use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 
 /**
  * The Evidence the Cloud Request Engine accepts, being the evidence keys the
- * cloud service lists, every page script's answer, as isAnswerKey says, and
- * the sealed Human Confidence result with its page id, which the engine reads
+ * cloud service lists that a request can carry, every page script's answer, as
+ * isAnswerKey says, and the sealed Human Confidence result with its page id, which the engine reads
  * itself.
  * The answers have names that change with each script, so the service's
  * list cannot hold every one. They are part of the cache key, so two
  * requests that differ only in an answer never share a cached response.
- * The list holds the listed keys alone.
+ * The list holds those listed keys.
  */
 class CloudRequestEvidenceKeyFilter extends BasicListEvidenceKeyFilter
 {

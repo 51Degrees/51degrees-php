@@ -82,6 +82,12 @@ class Constants
     public const EXCEPTION_CLOUD_ERROR =
             "Error returned from 51Degrees cloud service: '%s'";
 
+    // Follows the message of a failed request where the response says when to
+    // ask again. The placeholder is the value of its Retry-After header, a
+    // number of seconds or a date.
+    public const MESSAGE_RETRY_AFTER =
+            " The Retry-After header of the response is '%s'.";
+
     // Logged for each entry of the warnings array in a response.
     public const MESSAGE_CLOUD_WARNING =
             "Warning returned from 51Degrees cloud service: '%s'";

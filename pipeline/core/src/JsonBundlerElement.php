@@ -209,12 +209,17 @@ class JsonBundlerElement extends FlowElement
 
                 // Loop over all properties again and see if any have evidenceproperties which
                 // have delayedExecution set to true
+                $delayedNames = array_map(
+                    static fn ($name): string => strtolower((string) $name),
+                    $delayExecutionList
+                );
                 foreach ($properties as $propertyKey => $propertyMeta) {
                     if (isset($propertyMeta['evidenceproperties'])) {
                         $delayedEvidencePropertiesList = array_filter(
                             $propertyMeta['evidenceproperties'],
-                            function ($evidenceProperty) use ($delayExecutionList) {
-                                return in_array($evidenceProperty, $delayExecutionList);
+                            static function ($evidenceProperty) use ($delayedNames): bool {
+                                return is_string($evidenceProperty)
+                                    && in_array(strtolower($evidenceProperty), $delayedNames, true);
                             }
                         );
 

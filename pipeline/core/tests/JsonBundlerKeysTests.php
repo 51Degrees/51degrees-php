@@ -183,6 +183,25 @@ class JsonBundlerKeysTests extends TestCase
         );
     }
 
+    /**
+     * A Property with more than one delayed Property in its
+     * evidenceproperties metadata lists each of them.
+     */
+    public function testEachDelayedEvidencePropertyIsListed()
+    {
+        $element = new MixedCaseKeyElement();
+        $element->properties['OtherScript'] = ['type' => 'javascript', 'delayexecution' => true];
+        $element->properties['NeedsScript']['evidenceproperties'] = ['DelayedScript', 'OtherScript'];
+        $flowData = (new PipelineBuilder([]))->add($element)->build()->createFlowData();
+        $flowData->process();
+        $json = $flowData->jsonbundler->json;
+
+        $this->assertSame(
+            ['mixedkey.delayedscript', 'mixedkey.otherscript'],
+            $json['mixedkey']['needsscriptevidenceproperties'] ?? null
+        );
+    }
+
     public function testTheCloudRequestEnginesDataIsLeftOut()
     {
         $flowData = (new PipelineBuilder([]))

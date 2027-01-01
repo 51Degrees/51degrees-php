@@ -32,6 +32,7 @@ use fiftyone\pipeline\agentsignature\Http\HttpClient;
 use fiftyone\pipeline\agentsignature\Http\HttpResponse;
 use fiftyone\pipeline\agentsignature\Http\HttpTransfer;
 use fiftyone\pipeline\agentsignature\Keys\AddressCheck;
+use fiftyone\pipeline\agentsignature\Keys\AgentCard;
 use fiftyone\pipeline\agentsignature\Keys\CardRegistry;
 use fiftyone\pipeline\agentsignature\Keys\DirectoryFetcher;
 use fiftyone\pipeline\agentsignature\Keys\JsonWebKey;
@@ -1018,6 +1019,34 @@ class DirectoryTests extends TestCase
         $this->assertSame('ExampleBot', $data->get('AgentSignatureProductToken')->value);
         $this->assertSame($cardUrl, $data->get('AgentSignatureCardUrl')->value);
         $this->assertSame('search', $data->get('AgentSignaturePurpose')->value);
+    }
+
+    public function testACardWithBothJwksAndAJwksUriIsRefused(): void
+    {
+        $url = 'https://agent.example/card.json';
+        $directory = json_decode(RequestSigner::directory(), true);
+        $uri = ['jwks_uri' => RequestSigner::DIRECTORY_URL];
+
+        $this->assertNotNull(AgentCard::parse(self::card($url, $uri), $url));
+        $this->assertNotNull(AgentCard::parse(self::card($url, ['jwks' => $directory]), $url));
+        foreach ([$directory, [], new \stdClass(), 'keys', 1, false, null] as $jwks) {
+            $card = self::card($url, $uri + ['jwks' => $jwks]);
+
+            $this->assertNull(AgentCard::parse($card, $url), $card);
+        }
+    }
+
+    public function testACardWithAnEmptyJwksAndAJwksUriMakesTheDirectoryUnavailable(): void
+    {
+        $url = 'https://agent.example/card.json';
+        $client = Harness::answering()->addDirectory($url, self::card($url, ['jwks_uri' => RequestSigner::DIRECTORY_URL, 'jwks' => []]), 'application/json');
+
+        $flowData = Harness::process(
+            self::pipeline($this->element($client)),
+            Harness::signed(['signatureAgent' => $url, 'agentParameters' => ';type="cimd"'])
+        );
+
+        $this->assertSame(['Unverified', 'DirectoryUnavailable'], [Harness::status($flowData), Harness::reason($flowData)]);
     }
 
     public function testARegistryCardFillsTheCardProperties(): void

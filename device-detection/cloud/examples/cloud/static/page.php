@@ -94,8 +94,8 @@
                         $rowClass = $rowAlt ? "c-eg-table__row c-eg-table__row--alt" : "c-eg-table__row";
                         $rowAlt = !$rowAlt;
                         $output("<tr class='".$rowClass."'>");
-                        $output("<td class='c-eg-table__cell c-eg-table__cell--key'>".$parts[0]."</td>");
-                        $output("<td class='c-eg-table__cell'>".$parts[1]."</td>");
+                        $output("<td class='c-eg-table__cell c-eg-table__cell--key'>".htmlspecialchars($parts[0])."</td>");
+                        $output("<td class='c-eg-table__cell'>".htmlspecialchars($parts[1] ?? '')."</td>");
                         $output("</tr>");
                     }
                 ?>
@@ -163,18 +163,18 @@
                 </tr>
             </thead>
             <tbody>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "hardwarevendor")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "hardwarename")); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "devicetype")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "platformvendor")); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "platformname")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "platformversion")); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "browservendor")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "browsername")); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "browserversion")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Screen width (pixels):</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "screenpixelswidth")); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Screen height (pixels):</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "screenpixelsheight")); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Device Id:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowdata->device, "deviceid")); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "hardwarevendor")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "hardwarename")))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "devicetype")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "platformvendor")))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "platformname")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "platformversion")))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "browservendor")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "browsername")))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "browserversion")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Screen width (pixels):</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "screenpixelswidth")))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Screen height (pixels):</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "screenpixelsheight")))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Device Id:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowdata->device, "deviceid")))); ?></td></tr>
             </tbody>
         </table>
 

@@ -45,6 +45,7 @@ class PaidPropertiesStandInTests extends TestCase
     // The resource keys the stand-in knows.
     private const FREE_KEY = 'free-key';
     private const PAID_KEY = 'paid-key';
+    private const AMPERSAND_KEY = 'ampersand-key';
 
     // The value the stand-in gives Road for a paid key.
     private const ROAD = 'Forbury Road';
@@ -183,6 +184,28 @@ class PaidPropertiesStandInTests extends TestCase
         $page = $this->servePage(self::PAID_KEY);
         $this->assertStringContainsString(self::ROAD, $page, $page);
         $this->assertNoMessage($page, $page);
+    }
+
+    /**
+     * The country is shown as it is, as the other values are, and the
+     * page's script shows what the JSON route gives as text.
+     */
+    public function testWebIntegrationShowsTheCountryAsItIs()
+    {
+        $run = ExampleRun::serve(
+            __DIR__ . '/../examples/cloud/webIntegration.php',
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            $this->environment(self::AMPERSAND_KEY)
+        );
+        $this->assertSame(200, $run->httpStatus, $run->printed());
+        $this->assertStringContainsString('<dd>Trinidad &amp; Tobago</dd>', $run->output, $run->printed());
+        foreach (['country', 'state', 'county', 'town'] as $name) {
+            $this->assertStringContainsString(
+                "document.getElementById('{$name}client').textContent = data.location.{$name};",
+                $run->output,
+                $run->printed()
+            );
+        }
     }
 
     /**

@@ -34,6 +34,9 @@ declare(strict_types=1);
 
 const PAID_KEY = 'paid-key';
 
+// A free key whose country has an ampersand in its name.
+const AMPERSAND_KEY = 'ampersand-key';
+
 // The location properties a free key returns, with the value of each. In
 // Cloud V5 Basic a free key returns the country and JavaScript.
 const FREE_LOCATION = [
@@ -77,6 +80,9 @@ $key = preg_match('~^/api/v4/([^/]+)\.json$~', $path, $match) === 1
     ? $match[1]
     : (string) ($_GET['resource'] ?? '');
 $location = $key === PAID_KEY ? FREE_LOCATION + PAID_LOCATION : FREE_LOCATION;
+if ($key === AMPERSAND_KEY) {
+    $location['Country'] = 'Trinidad & Tobago';
+}
 $device = ['IsMobile' => false];
 header('Content-Type: application/json');
 

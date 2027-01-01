@@ -25,6 +25,8 @@ namespace fiftyone\pipeline\devicedetection\examples\cloud\classes;
 
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\Constants;
+use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
+use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
  * Human Confidence gate. See ../humanConfidenceWeb.php for the flow.
@@ -169,11 +171,12 @@ class HumanConfidenceWeb
      */
     private function unchecked(callable $output)
     {
-        if ($this->includesProperty() === false) {
+        $message = $this->noValueMessage();
+        if ($message !== null) {
             $this->show(
                 $output,
-                '<p class="c-eg-page__lead">The Resource Key does not include ' .
-                'Human Confidence. <a href="' . htmlspecialchars(ExampleUtils::getTaggedLink(
+                '<p class="c-eg-page__lead">Human Confidence has no value. ' .
+                htmlspecialchars($message) . ' <a href="' . htmlspecialchars(ExampleUtils::getTaggedLink(
                     'contact-us',
                     __FILE__,
                     'human-confidence-not-included'
@@ -369,13 +372,14 @@ class HumanConfidenceWeb
     }
 
     /**
-     * Whether the Resource Key includes the property, from the list of
-     * properties the Cloud Request Engine got for it. Null where the
-     * engine didn't get the list, and the gate then runs as usual.
+     * Why HumanConfidence has no value, where the list of properties the
+     * Cloud Request Engine got for the Resource Key leaves it out. Null
+     * where the list holds it, or the engine didn't get the list, and the
+     * gate then runs as usual.
      *
-     * @return null|bool
+     * @return null|string
      */
-    private function includesProperty()
+    private function noValueMessage()
     {
         $settings = [
             'resourceKey' => $this->resourceKey,
@@ -393,11 +397,33 @@ class HumanConfidenceWeb
 
             return null;
         }
-        if (!$engine->propertiesLoaded()) {
+        if (!$engine->propertiesLoaded() ||
+            isset($engine->flowElementProperties['derived'][self::PROPERTY])) {
             return null;
         }
 
-        return isset($engine->flowElementProperties['derived'][self::PROPERTY]);
+        // Read the property as any other is read. It gives the reason in
+        // its noValueMessage, or as an exception where the response leaves
+        // the property out.
+        try {
+            $pipeline = (new PipelineBuilder(['suppressProcessExceptions' => true]))
+                ->add($engine)
+                ->add(new DerivedCloudEngine())
+                ->build();
+            // A Flow Data is for this one request. PHP runs each request on
+            // one thread, so nothing else uses it at the same time. A Flow
+            // Data must not be used by two threads at once, so never keep
+            // one for another request or hand it to another thread.
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('header.user-agent', $_SERVER['HTTP_USER_AGENT'] ?? '');
+            $flowData->process();
+            $value = $flowData->derived->{self::PROPERTY};
+            $message = $value->hasValue ? null : $value->noValueMessage;
+        } catch (\Exception $e) {
+            $message = $e->getMessage();
+        }
+
+        return $message === null ? null : $this->withoutLicenseKey($message);
     }
 
     /**

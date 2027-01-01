@@ -105,6 +105,21 @@ class CloudRequestEngine extends Engine
     private ?array $howItArrivedListed = null;
 
     /**
+     * The keys of the filter, worked out when one first needs them.
+     *
+     * @var null|array<string>
+     */
+    private ?array $acceptedKeys = null;
+
+    /**
+     * The header that carries cookies, where the cloud service lists it,
+     * worked out with $acceptedKeys.
+     *
+     * @var array<string>
+     */
+    private array $cookieHeaderKeys = [];
+
+    /**
      * The names of $evidenceKeys, without their prefixes and in lower case,
      * as the keys of an array, worked out when a cache first needs them.
      *
@@ -313,8 +328,8 @@ class CloudRequestEngine extends Engine
 
     /**
      * The Evidence the engine accepts, being the evidence keys the cloud
-     * service lists, the page scripts' answers, and the sealed Human
-     * Confidence result with its page id, as
+     * service lists that a request can carry, the page scripts' answers, and
+     * the sealed Human Confidence result with its page id, as
      * {@see CloudRequestEvidenceKeyFilter} says. The keys are asked for when
      * the engine is built. Where that failed, they are asked for again the first time
      * they are needed, which is when the first Evidence is set, so that the
@@ -331,7 +346,23 @@ class CloudRequestEngine extends Engine
             }
         }
 
-        return new CloudRequestEvidenceKeyFilter($this->evidenceKeys);
+        if ($this->acceptedKeys === null) {
+            $this->acceptedKeys = array_values(array_filter(
+                $this->evidenceKeys,
+                static fn ($key): bool => !self::isNeverSent((string) $key)
+            ));
+            $this->cookieHeaderKeys = array_values(array_intersect(
+                [Constants::COOKIE_HEADER_KEY],
+                array_map('strtolower', $this->evidenceKeys)
+            ));
+        }
+
+        $filter = new CloudRequestEvidenceKeyFilter($this->acceptedKeys);
+        // Evidence holds each cookie by its name, and a browser sends them
+        // all in one header.
+        $filter->setVaryKeys($this->cookieHeaderKeys);
+
+        return $filter;
     }
 
     /**
@@ -1117,17 +1148,8 @@ class CloudRequestEngine extends Engine
     private static function usageSharingMayShare(FlowData $flowData, string $key): bool
     {
         $lower = strtolower($key);
-        if (
-            self::isNamed($lower, Constants::COOKIE_HEADER_KEY) ||
-            $lower === Constants::REQUEST_METHOD_HEADER_KEY ||
-            in_array($lower, CoreConstants::EVIDENCE_NEVER_PASSED_ON, true)
-        ) {
+        if (self::isNeverShared($lower)) {
             return false;
-        }
-        foreach (array_merge(Constants::CREDENTIAL_HEADER_KEYS, Constants::NEVER_SHARED_EVIDENCE_NAMES) as $name) {
-            if (self::isNamed($lower, $name)) {
-                return false;
-            }
         }
         foreach (Constants::ACCEPTED_ONLY_EVIDENCE_NAMES as $name) {
             if (
@@ -1155,6 +1177,50 @@ class CloudRequestEngine extends Engine
         }
 
         return true;
+    }
+
+    /**
+     * Whether usage sharing leaves out a lower case Evidence key.
+     */
+    private static function isNeverShared(string $lower): bool
+    {
+        if (
+            self::isNamed($lower, Constants::COOKIE_HEADER_KEY) ||
+            $lower === Constants::REQUEST_METHOD_HEADER_KEY ||
+            in_array($lower, CoreConstants::EVIDENCE_NEVER_PASSED_ON, true)
+        ) {
+            return true;
+        }
+        foreach (array_merge(Constants::CREDENTIAL_HEADER_KEYS, Constants::NEVER_SHARED_EVIDENCE_NAMES) as $name) {
+            if (self::isNamed($lower, $name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the request leaves out the Evidence under a key.
+     */
+    private static function isNeverSent(string $key): bool
+    {
+        $lower = strtolower($key);
+        if (self::isNeverShared($lower)) {
+            return true;
+        }
+        if (strpos($lower, Constants::EVIDENCE_COOKIE_PREFIX . Constants::EVIDENCE_SEPERATOR) === 0) {
+            return !CloudRequestEvidenceKeyFilter::isAnswerKey($key);
+        }
+
+        return !CloudRequestEvidenceKeyFilter::isRedeemKey($key) && in_array(
+            self::nameOf($key),
+            array_merge(
+                Constants::RESERVED_EVIDENCE_SUFFIXES,
+                [SealedHumanConfidence::FIELD, strtolower(SealedHumanConfidence::PAGE_FIELD)]
+            ),
+            true
+        );
     }
 
     /**
@@ -1464,6 +1530,7 @@ class CloudRequestEngine extends Engine
         }
 
         $this->evidenceKeys = array_values($results['evidenceKeys']);
+        $this->acceptedKeys = null;
         $this->howItArrivedListed = null;
         $this->listedNames = null;
         $this->evidenceKeysLoaded = true;
@@ -1546,6 +1613,7 @@ class CloudRequestEngine extends Engine
     private function loadEvidenceKeys(): void
     {
         $this->evidenceKeys = $this->getEvidenceKeys();
+        $this->acceptedKeys = null;
         $this->howItArrivedListed = null;
         $this->listedNames = null;
         $this->evidenceKeysLoaded = true;

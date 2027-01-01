@@ -27,6 +27,7 @@ use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\HttpClient;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\Utils;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -42,18 +43,21 @@ class AcceptedEvidenceTests extends TestCase
      */
     private array $sent = [];
 
-    private function cloudEngine(): CloudRequestEngine
+    /**
+     * @param array<string> $listed The cloud service's evidencekeys answer
+     */
+    private function cloudEngine(array $listed = ['header.User-Agent', 'query.User-Agent']): CloudRequestEngine
     {
         $client = $this->createMock(HttpClient::class);
         $client->method('makeCloudRequest')->willReturnCallback(
-            function ($type, $url, $content, $origin) {
+            function ($type, $url, $content, $origin) use ($listed) {
                 if (strpos($url, 'accessibleProperties') !== false) {
                     return '{"Products": {"device": {"DataTier": "tier",' .
                         '"Properties": [{"Name": "value","Type": "String",' .
                         '"Category": "Device"}]}}}';
                 }
                 if (strpos($url, 'evidencekeys') !== false) {
-                    return '["header.User-Agent","query.User-Agent"]';
+                    return (string) json_encode($listed);
                 }
                 $this->sent[] = (string) $content;
 
@@ -101,6 +105,35 @@ class AcceptedEvidenceTests extends TestCase
                 "The Cloud Request Engine accepts {$key}"
             );
         }
+    }
+
+    /**
+     * The engine accepts the keys the cloud service lists, and the filter
+     * gives them in the service's order.
+     */
+    public function testTheKeysTheServiceListsAreAccepted()
+    {
+        $listed = ['header.User-Agent', 'header.accept-language', 'query.User-Agent', 'query.id.email'];
+        $engine = $this->cloudEngine($listed);
+
+        $this->assertSame($listed, $engine->getEvidenceKeyFilter()->getList());
+        foreach ($listed as $key) {
+            $this->assertTrue($engine->filterEvidenceKey($key), $key);
+        }
+    }
+
+    /**
+     * The headers the cloud service lists, in the response's Vary header.
+     */
+    public function testTheHeadersTheServiceLists()
+    {
+        $engine = $this->cloudEngine(['header.User-Agent', 'header.accept-language']);
+        $flowData = (new PipelineBuilder())->add($engine)->build()->createFlowData();
+        $flowData->evidence->set('header.user-agent', 'agent');
+
+        $vary = Utils::javascriptResponse($flowData, ['REQUEST_METHOD' => 'GET'])->headers['Vary'];
+        $this->assertStringContainsString('User-Agent', $vary);
+        $this->assertStringContainsString('Accept-Language', $vary);
     }
 
     /**

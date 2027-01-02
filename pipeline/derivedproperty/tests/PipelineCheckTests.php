@@ -101,6 +101,29 @@ class PipelineCheckTests extends TestCase
         return new StubSourceElement($key, [], $names);
     }
 
+    /**
+     * A script reads only what another element's scripts write, and
+     * HumanConfidenceSource, listed with HumanConfidence, is no script's
+     * output.
+     */
+    public function testAScriptCannotReadHumanConfidenceSourceOfAnotherElement(): void
+    {
+        $reader = self::derived(['Reader' => 'derived.HumanConfidenceSource']);
+        $sources = [
+            self::supplier('device', self::readByHumanConfidence('device')),
+            self::supplier('ip', self::readByHumanConfidence('ip')),
+        ];
+
+        $this->assertSame(
+            self::refused([self::needs('Reader', 'derived.HumanConfidenceSource')]),
+            self::message(array_merge($sources, [self::humanConfidence(), $reader]))
+        );
+        $this->assertSame('the pipeline was built', self::message(array_merge($sources, [
+            self::humanConfidence(),
+            self::derived(['Reader' => 'derived.HumanConfidence']),
+        ])));
+    }
+
     private static function needs(string $script, string $property): string
     {
         return "The script '$script' needs the property '$property', and no " .

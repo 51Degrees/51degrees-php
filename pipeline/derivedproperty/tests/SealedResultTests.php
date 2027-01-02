@@ -27,7 +27,9 @@ namespace fiftyone\pipeline\derivedproperty\tests;
 
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\JsonBundlerElement;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\SequenceElement;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElement;
 use fiftyone\pipeline\derivedproperty\DerivedPropertyElementBuilder;
 use fiftyone\pipeline\derivedproperty\DerivedScript;
@@ -100,13 +102,17 @@ class SealedResultTests extends TestCase
         array $scripts,
         $properties,
         array $evidence,
-        bool $cloudRequestEngine = false
+        bool $cloudRequestEngine = false,
+        bool $json = false
     ): FlowData {
         $builder = new PipelineBuilder([
             'addJavaScriptBuilder' => false,
             'useSetHeaderProperties' => false,
             'suppressProcessExceptions' => false,
         ]);
+        if ($json) {
+            $builder->add(new SequenceElement());
+        }
         foreach (SharedCasesTests::sources($scripts[0], $properties) as $source) {
             $builder->add($source);
         }
@@ -116,6 +122,9 @@ class SealedResultTests extends TestCase
             });
         }
         $builder->add(new DerivedPropertyElement([], $scripts));
+        if ($json) {
+            $builder->add(new JsonBundlerElement());
+        }
         $flowData = $builder->build()->createFlowData();
         foreach ($evidence as $key => $value) {
             $flowData->evidence->set($key, $value);
@@ -238,8 +247,9 @@ class SealedResultTests extends TestCase
     }
 
     /**
-     * The element lists both properties it writes, and every property it
-     * lists can be read whether or not the request has a sealed result.
+     * The element lists both properties it writes. HumanConfidenceSource is
+     * in the element data and the JSON of a request with a sealed result, and
+     * in neither on any other request.
      */
     public function testHumanConfidenceSourceIsListedWithHumanConfidence(): void
     {
@@ -254,17 +264,33 @@ class SealedResultTests extends TestCase
 
         $cases = self::highAndLowCases();
         [, $sources] = reset($cases);
-        foreach ([
-            [[], DerivedPropertyElement::MESSAGE_NO_SEALED_RESULT],
-            [['query.humanconfidence' => self::SEALED], self::NOTHING_REDEEMS],
-        ] as [$evidence, $message]) {
-            $derived = self::process([$script], $sources, $evidence)->get('derived');
-            foreach ($properties as $name => $property) {
-                $this->assertEquals($derived->get($name), $derived->get($property['name']), $name);
+        $sealed = self::process([$script], $sources, ['query.humanconfidence' => self::SEALED], json: true);
+        foreach ($properties as $name => $property) {
+            $this->assertEquals($sealed->derived->get($name), $sealed->derived->get($property['name']), $name);
+        }
+        $this->assertSame(self::NOTHING_REDEEMS, $sealed->derived->get('HumanConfidenceSource')->noValueMessage);
+        $json = $sealed->get('jsonbundler')->json['derived'];
+        $this->assertNull($json['humanconfidencesource']);
+        $this->assertSame(self::NOTHING_REDEEMS, $json['humanconfidencesourcenullreason']);
+
+        $other = self::process([$script], $sources, [], json: true);
+        $this->assertTrue($other->derived->get('HumanConfidence')->hasValue);
+        $this->assertSame(
+            ['humanconfidence' => $other->derived->get('HumanConfidence')->value],
+            $other->get('jsonbundler')->json['derived']
+        );
+        $this->assertSame(['humanconfidence'], array_keys($other->getWhere('category', $source['category'])));
+        $reads = [
+            static fn () => $other->derived->get('HumanConfidenceSource'),
+            static fn () => $other->derived->humanconfidencesource,
+        ];
+        foreach ($reads as $read) {
+            try {
+                $read();
+                $this->fail('The read did not throw.');
+            } catch (\Exception $e) {
+                $this->assertSame(DerivedPropertyElement::MESSAGE_NO_SEALED_RESULT, $e->getMessage());
             }
-            $this->assertTrue($derived->get('HumanConfidence')->hasValue);
-            $this->assertFalse($derived->get('HumanConfidenceSource')->hasValue);
-            $this->assertSame($message, $derived->get('HumanConfidenceSource')->noValueMessage);
         }
     }
 

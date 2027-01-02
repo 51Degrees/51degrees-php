@@ -176,7 +176,8 @@ class SwigData extends AspectData
     }
 
     /**
-     * Whether the engine has an available property of this name. Looking one
+     * Whether the data set the results were made from has an available
+     * property of this name. Looking one
      * up needs the engine, which close() releases, and isset must answer
      * rather than throw, so a closed engine has no property of any name.
      * Any other failure is a real one and is left to the caller, rather

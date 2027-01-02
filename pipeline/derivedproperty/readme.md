@@ -75,9 +75,10 @@ This element can't redeem a sealed Human Confidence result. On a request
 whose `query.humanconfidence` isn't empty, `HumanConfidence` is `Medium`
 and the element adds `HumanConfidenceSource` with no value, whatever the
 script works out. Its no value message says that the sealed result was not
-redeemed, and why. On any other request `HumanConfidenceSource` has no value
-either, with a message that says so. You don't need to add anything for this. To get the
-redeemed value, use the Cloud Request Engine's `DerivedCloudEngine`
+redeemed, and why. On any other request the element leaves
+`HumanConfidenceSource` out, and reading it throws an exception that says
+so. You don't need to add anything for this. To get
+the redeemed value, use the Cloud Request Engine's `DerivedCloudEngine`
 instead, as its readme describes.
 
 ## Example

@@ -73,9 +73,11 @@ class DerivedPropertyElement extends FlowElement
      */
     private const BLANK = '/^[\p{Z}\x{0009}-\x{000D}\x{0085}]*\z/u';
 
-    private const HUMAN_CONFIDENCE = 'HumanConfidence';
+    /** @internal */
+    public const HUMAN_CONFIDENCE = 'HumanConfidence';
 
-    private const HUMAN_CONFIDENCE_SOURCE = 'HumanConfidenceSource';
+    /** @internal */
+    public const HUMAN_CONFIDENCE_SOURCE = 'HumanConfidenceSource';
 
     /** HumanConfidence where a sealed result isn't redeemed. */
     private const NOT_REDEEMED = 'Medium';
@@ -92,11 +94,11 @@ class DerivedPropertyElement extends FlowElement
         'No value: nothing in the Pipeline redeems the sealed result. Add a Cloud Request Engine with a License Key valid for Human Confidence, as the package documentation shows.';
 
     /**
-     * Why HumanConfidenceSource has no value on a request with no sealed
-     * result, as the script works out HumanConfidence alone.
+     * What reading HumanConfidenceSource throws on a request with no sealed
+     * result, where the element leaves it out of its data.
      */
     public const MESSAGE_NO_SEALED_RESULT =
-        'No value: the request carries no sealed Human Confidence result.';
+        'HumanConfidenceSource is given only for a request with a sealed result in query.humanconfidence, and this request has none.';
 
     public string $dataKey = self::DATA_KEY;
 
@@ -214,8 +216,7 @@ class DerivedPropertyElement extends FlowElement
         // Each value is written as soon as it is produced, so a later
         // script can read what an earlier one wrote.
         foreach ($this->scripts as $index => $script) {
-            $humanConfidence = self::writesHumanConfidence($script);
-            if ($sealed && $humanConfidence) {
+            if ($sealed && self::writesHumanConfidence($script)) {
                 $data->setValue($script->outputName(), new AspectPropertyValue(null, self::NOT_REDEEMED));
                 $data->setValue(
                     self::HUMAN_CONFIDENCE_SOURCE,
@@ -228,12 +229,6 @@ class DerivedPropertyElement extends FlowElement
                 $slots[] = $this->readSlot($flowData, $property, $index);
             }
             $data->setValue($script->outputName(), $script->evaluate($slots));
-            if ($humanConfidence) {
-                $data->setNoValueReason(
-                    self::HUMAN_CONFIDENCE_SOURCE,
-                    self::MESSAGE_NO_SEALED_RESULT
-                );
-            }
         }
     }
 
@@ -431,7 +426,8 @@ class DerivedPropertyElement extends FlowElement
             'category' => $script->output['Category'] ?? '',
             'description' => 'Whether HumanConfidence is Passive or Active, ' .
                 'as a redeemed sealed result says. This element redeems ' .
-                'none, so it has no value, with a message saying why.',
+                'none. On a request with a sealed result it has no value, ' .
+                'with a message saying why, and on any other it is left out.',
             'available' => true,
             'isList' => false,
         ];
@@ -568,8 +564,16 @@ class DerivedPropertyElement extends FlowElement
             }
         }
         foreach ($others as $element) {
-            if (strcasecmp($element->dataKey, $property['elementKey']) === 0 &&
-                self::supplies($element, $property['propertyName']) !== false) {
+            if (strcasecmp($element->dataKey, $property['elementKey']) !== 0) {
+                continue;
+            }
+            // Another element of this class supplies what its scripts write.
+            // HumanConfidenceSource, which it lists with HumanConfidence, has
+            // no value for a script to read.
+            $supplied = $element instanceof self
+                ? self::writes($element, $property['propertyName'])
+                : self::supplies($element, $property['propertyName']) !== false;
+            if ($supplied) {
                 return true;
             }
         }

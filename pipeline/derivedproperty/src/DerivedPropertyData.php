@@ -47,14 +47,6 @@ class DerivedPropertyData extends ElementDataDictionary
      */
     private array $names = [];
 
-    /**
-     * Why each listed property that was not written has no value, by its
-     * lower case name.
-     *
-     * @var array<string, string>
-     */
-    private array $noValueReasons = [];
-
     public function __construct(DerivedPropertyElement $flowElement)
     {
         parent::__construct($flowElement, []);
@@ -74,19 +66,10 @@ class DerivedPropertyData extends ElementDataDictionary
     }
 
     /**
-     * Gives the reason read for a property an element lists and has not
-     * written on this request. A value set for it, before or after, is the
-     * one read, and asDictionary has only the values set.
-     */
-    public function setNoValueReason(string $name, string $reason): void
-    {
-        $this->checkWritesNotFinished($name);
-        $this->noValueReasons[strtolower($name)] = $reason;
-    }
-
-    /**
      * @return AspectPropertyValue
-     * @throws \Exception the element produces no property of that name
+     * @throws \Exception the element produces no property of that name, or
+     *                    it is HumanConfidenceSource and the request has no
+     *                    sealed result
      */
     public function getInternal(string $key)
     {
@@ -94,8 +77,10 @@ class DerivedPropertyData extends ElementDataDictionary
         if (array_key_exists($lower, $this->contents)) {
             return $this->contents[$lower];
         }
-        if (isset($this->noValueReasons[$lower])) {
-            return new AspectPropertyValue($this->noValueReasons[$lower]);
+
+        if ($lower === strtolower(DerivedPropertyElement::HUMAN_CONFIDENCE_SOURCE) &&
+            isset($this->names[strtolower(DerivedPropertyElement::HUMAN_CONFIDENCE)])) {
+            throw new \Exception(DerivedPropertyElement::MESSAGE_NO_SEALED_RESULT);
         }
 
         throw new \Exception(sprintf(

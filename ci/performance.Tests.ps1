@@ -56,28 +56,28 @@ It 'adds the figures of each section to those already there' {
         LowerIsBetter = @{ AvgMillisecsPerDetection = 0.1 }
     }
     Write-Summary $script:From @{
-        HigherIsBetter = @{ LookupsPerSecond = 20 }
-        LowerIsBetter = @{ AvgMillisecsPerLookup = 0.05 }
+        HigherIsBetter = @{ IpIntelligence_LookupsPerSecond = 20 }
+        LowerIsBetter = @{ IpIntelligence_AvgMillisecsPerLookup = 0.05 }
     }
 
     Add-PerformanceFigures $script:From $script:Into
 
     $result = Get-Content -Raw $script:Into | ConvertFrom-Json
     $result.HigherIsBetter.DetectionsPerSecond | Should -Be 10
-    $result.HigherIsBetter.LookupsPerSecond | Should -Be 20
+    $result.HigherIsBetter.IpIntelligence_LookupsPerSecond | Should -Be 20
     $result.LowerIsBetter.AvgMillisecsPerDetection | Should -Be 0.1
-    $result.LowerIsBetter.AvgMillisecsPerLookup | Should -Be 0.05
+    $result.LowerIsBetter.IpIntelligence_AvgMillisecsPerLookup | Should -Be 0.05
 }
 
 It 'adds a section the destination does not have' {
     Write-Summary $script:Into @{ HigherIsBetter = @{ DetectionsPerSecond = 10 } }
-    Write-Summary $script:From @{ LowerIsBetter = @{ AvgMillisecsPerLookup = 0.05 } }
+    Write-Summary $script:From @{ LowerIsBetter = @{ IpIntelligence_AvgMillisecsPerLookup = 0.05 } }
 
     Add-PerformanceFigures $script:From $script:Into
 
     $result = Get-Content -Raw $script:Into | ConvertFrom-Json
     $result.HigherIsBetter.DetectionsPerSecond | Should -Be 10
-    $result.LowerIsBetter.AvgMillisecsPerLookup | Should -Be 0.05
+    $result.LowerIsBetter.IpIntelligence_AvgMillisecsPerLookup | Should -Be 0.05
 }
 
 It 'fails on a figure both summaries have, rather than losing one' {
@@ -108,7 +108,7 @@ It 'adds a second package''s summary to the first''s' {
     }
     Write-Summary (Join-Path $script:Repo 'ip-intelligence' 'test-results' `
         'performance-summary' 'results_test.json') @{
-        HigherIsBetter = @{ LookupsPerSecond = 20 }
+        HigherIsBetter = @{ IpIntelligence_LookupsPerSecond = 20 }
     }
 
     Move-TestResults $script:Repo 'device-detection/onpremise'
@@ -118,7 +118,7 @@ It 'adds a second package''s summary to the first''s' {
         'results_test.json'
     $result = Get-Content -Raw $summary | ConvertFrom-Json
     $result.HigherIsBetter.DetectionsPerSecond | Should -Be 10
-    $result.HigherIsBetter.LookupsPerSecond | Should -Be 20
+    $result.HigherIsBetter.IpIntelligence_LookupsPerSecond | Should -Be 20
     Join-Path $script:Repo 'ip-intelligence' 'test-results' 'performance-summary' `
         'results_test.json' | Should -Not -Exist
 }
@@ -238,7 +238,7 @@ It 'names the data file to the example as php.ini does, so it does not start aga
     }
 }
 
-It 'writes the lookups under the names C, .NET, Go, Node and Rust graph' {
+It 'writes the lookups under the names Rust gives them' {
     & $script:Step -RepoName $script:Package -Name 'test' | Out-Null
 
     $folder = Join-Path $script:CommonCi $script:Package 'test-results' `
@@ -247,11 +247,11 @@ It 'writes the lookups under the names C, .NET, Go, Node and Rust graph' {
     $result = Get-Content -Raw (Join-Path $folder 'results_test.json') |
         ConvertFrom-Json
     @($result.HigherIsBetter.PSObject.Properties.Name) |
-        Should -Be @('LookupsPerSecond')
+        Should -Be @('IpIntelligence_LookupsPerSecond')
     @($result.LowerIsBetter.PSObject.Properties.Name) |
-        Should -Be @('AvgMillisecsPerLookup')
-    $result.HigherIsBetter.LookupsPerSecond | Should -Be 12345
-    $result.LowerIsBetter.AvgMillisecsPerLookup | Should -Be 0.081
+        Should -Be @('IpIntelligence_AvgMillisecsPerLookup')
+    $result.HigherIsBetter.IpIntelligence_LookupsPerSecond | Should -Be 12345
+    $result.LowerIsBetter.IpIntelligence_AvgMillisecsPerLookup | Should -Be 0.081
 }
 
 It 'fails rather than measuring without the evidence' {

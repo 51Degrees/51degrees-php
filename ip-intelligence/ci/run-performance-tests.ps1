@@ -79,15 +79,16 @@ try {
         throw "The performance example did not read the $addresses addresses in $evidenceFile"
     }
 
-    # The engine looks up IP addresses, so the figures are named for lookups,
-    # as in the Go, Rust and C graphs. Device detection writes a summary of
-    # the same name, and ci/packages.ps1 adds these figures to it.
+    # Each lookup goes through a Pipeline with a FlowData of its own, as in
+    # Rust, so the figures have the names Rust gives them. Device detection
+    # writes a summary of the same name, and ci/packages.ps1 adds these
+    # figures to it.
     @{
         HigherIsBetter = @{
-            LookupsPerSecond = Get-Figure $output 'Detections per second'
+            IpIntelligence_LookupsPerSecond = Get-Figure $output 'Detections per second'
         };
         LowerIsBetter = @{
-            AvgMillisecsPerLookup = Get-Figure $output 'Avg ms per detection'
+            IpIntelligence_AvgMillisecsPerLookup = Get-Figure $output 'Avg ms per detection'
         }
     } | ConvertTo-Json | Out-File $perfSummary/results_$Name.json
 } finally {

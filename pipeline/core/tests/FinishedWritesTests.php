@@ -215,6 +215,33 @@ class FinishedWritesTests extends TestCase
         $this->assertSame(['other'], array_keys($flowData->data));
     }
 
+    public function testSettingAPropertyOfAFinishedFlowDataIsKeptWithAWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $flowData = self::processed([new AddingElement('first')], $logger);
+
+        // PHP 8.2 and later report each new property as deprecated.
+        @$flowData->first = 'after';
+        @$flowData->other = 'another';
+
+        $this->assertSame('after', $flowData->first);
+        $this->assertSame('another', $flowData->other);
+        $this->assertCount(1, self::warnings($logger));
+    }
+
+    public function testSettingAPropertyBeforeProcessingGivesNoWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $flowData = self::pipeline([new AddingElement('first')], $logger)->createFlowData();
+
+        // PHP 8.2 and later report each new property as deprecated.
+        @$flowData->other = 'before';
+        $flowData->process();
+
+        $this->assertSame('before', $flowData->other);
+        $this->assertSame([], self::warnings($logger));
+    }
+
     public function testTheErrorsOfAFinishedFlowDataCanBeSet(): void
     {
         $flowData = self::processed([new AddingElement('first')]);

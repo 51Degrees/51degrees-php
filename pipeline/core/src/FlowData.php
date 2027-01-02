@@ -105,6 +105,9 @@ class FlowData
      * Sets the deprecated data array, which replaces every ElementData with
      * the array's, in its order.
      *
+     * Any other name is set as a property of the FlowData. One that is also
+     * a data key is then read in place of that ElementData.
+     *
      * @param string $name the property name
      * @param mixed $value the value
      * @return void
@@ -121,6 +124,7 @@ class FlowData
             return;
         }
 
+        $this->checkNotFinished('a property');
         $this->{$name} = $value;
     }
 

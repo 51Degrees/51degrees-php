@@ -104,4 +104,23 @@ class PerformanceEvidenceTests extends TestCase
         $this->expectExceptionMessage($this->file);
         PerformanceConsoleOnPremise::readIpAddresses($this->file);
     }
+
+    /**
+     * A call straight to the native engine leaves out the FlowData and the
+     * Pipeline, so its figure cannot be compared with those of the Node and
+     * Python benchmarks, which measure through a Pipeline.
+     */
+    public function testLooksUpThroughThePipeline(): void
+    {
+        $source = file_get_contents(
+            (new \ReflectionClass(PerformanceConsoleOnPremise::class))->getFileName()
+        );
+
+        $this->assertStringContainsString('->createFlowData()', $source);
+        $this->assertSame(
+            0,
+            preg_match('/engine->process\(/', $source),
+            'The benchmark calls the native engine, not the Pipeline.'
+        );
+    }
 }

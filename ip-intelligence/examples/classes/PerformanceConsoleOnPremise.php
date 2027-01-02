@@ -25,7 +25,8 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\ipintelligence\examples\classes;
 
-use fiftyone\pipeline\ipintelligence\IpIntelligenceOnPremise;
+use fiftyone\pipeline\core\Pipeline;
+use fiftyone\pipeline\ipintelligence\IpIntelligenceOnPremisePipelineBuilder;
 
 /**
  * Performance benchmark (on-premise). Mirrors
@@ -33,6 +34,11 @@ use fiftyone\pipeline\ipintelligence\IpIntelligenceOnPremise;
  * engine built once when PHP starts, performs a warm-up pass, then a timed
  * pass over a set of IP addresses and reports throughput (detections per
  * second and average milliseconds per detection).
+ *
+ * Each lookup goes through a Pipeline, with a FlowData of its own, as an
+ * application makes it and as the Node and Python benchmarks measure. A call
+ * straight to the native engine leaves that work out, and its figure cannot
+ * be compared with theirs.
  *
  * PHP has no shared-memory threading in a plain CLI, so this is a
  * single-threaded benchmark (the .NET example also exposes a single-thread
@@ -93,21 +99,25 @@ class PerformanceConsoleOnPremise
             return;
         }
 
-        // The engine the extension built when PHP started, so the benchmark
-        // measures lookups and not loading the data file. The element is
+        // A pipeline holding only the IP Intelligence element, which uses
+        // the engine the extension built when PHP started, so the benchmark
+        // measures lookups and not loading the data file. The pipeline is
         // closed in the finally block, and the engine belongs to the
         // extension and stays loaded.
-        $element = new IpIntelligenceOnPremise();
+        $pipeline = (new IpIntelligenceOnPremisePipelineBuilder([
+            'addJavaScriptBuilder' => false,
+            'useSetHeaderProperties' => false,
+        ]))->build();
         try {
             $this->measure(
-                $element->engine,
+                $pipeline,
                 $ipAddresses,
                 $evidenceFile,
                 $maxSeconds,
                 $output
             );
         } finally {
-            $element->close();
+            $pipeline->close();
         }
     }
 
@@ -140,27 +150,48 @@ class PerformanceConsoleOnPremise
     }
 
     /**
-     * Times lookups of the IP addresses with the native engine, and writes
+     * Looks up one IP address through the pipeline and reads the property,
+     * returning the length of its value, or zero when it has none. The
+     * FlowData is closed in the finally block, which releases the results
+     * of the lookup straight away.
+     */
+    private function lookUp(Pipeline $pipeline, string $ip, string $property): int
+    {
+        $flowData = $pipeline->createFlowData();
+        try {
+            $flowData->evidence->set('query.client-ip', $ip);
+            $value = $flowData->process()->ip->get($property);
+
+            // Read the value so the lookup cannot be optimised away.
+            return $value->hasValue ? strlen((string) $value->value) : 0;
+        } finally {
+            $flowData->close();
+        }
+    }
+
+    /**
+     * Times lookups of the IP addresses through the pipeline, and writes
      * the throughput.
      *
-     * @param mixed $engine The native engine
      * @param array<string> $ipAddresses
      * @param string|null $evidenceFile The file the IP addresses came from,
      * if any
      * @param resource $output
      */
     private function measure(
-        $engine,
+        Pipeline $pipeline,
         array $ipAddresses,
         ?string $evidenceFile,
         float $maxSeconds,
         $output
     ): void {
+        $engine = $pipeline->getElement('ip')->engine;
+
         // The free ASN data file has AsnName in place of RegisteredName, so
         // the benchmark reads whichever the data file has.
         $property = ExampleUtils::hasProperty($engine, 'RegisteredName')
-            ? 'RegisteredName'
-            : 'AsnName';
+            ? 'registeredname'
+            : 'asnname';
 
         fwrite($output, "Performance benchmark (on-premise IP intelligence)\n");
         // The tier, date and path come from the data file the engine loaded,
@@ -182,7 +213,7 @@ class PerformanceConsoleOnPremise
 
         // Warm-up pass (not timed) so the data file pages and caches are hot.
         foreach ($ipAddresses as $ip) {
-            $engine->process($ip);
+            $this->lookUp($pipeline, $ip, $property);
         }
 
         // Timed pass, bounded by wall-clock time and a detection ceiling.
@@ -193,12 +224,7 @@ class PerformanceConsoleOnPremise
         $stop = false;
         while (!$stop) {
             foreach ($ipAddresses as $ip) {
-                $results = $engine->process($ip);
-                // Read a property so the lookup cannot be optimised away.
-                $value = $results->getValueAsString($property);
-                if ($value->hasValue()) {
-                    $checksum += strlen($value->getValue());
-                }
+                $checksum += $this->lookUp($pipeline, $ip, $property);
                 ++$count;
                 // Respect the wall-clock cap and detection ceiling. Checked
                 // every detection: lookups against a large enterprise file can

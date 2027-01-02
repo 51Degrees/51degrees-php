@@ -50,6 +50,15 @@ class AgentSignatureElementBuilder
         return $this->with('Cache', $cache);
     }
 
+    /**
+     * The client that fetches key directories, agent cards, and registries,
+     * in place of the element's own. The client given looks up host names
+     * and connects by itself. So it must look each name up once, check every
+     * address with AddressCheck::isGloballyReachable, and connect only to
+     * one that passed, or send the fetches through a proxy that does.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/agent-signature-element.md#obtaining-the-key
+     */
     public function setHttpClient(HttpClient $client): self
     {
         return $this->with('HttpClient', $client);

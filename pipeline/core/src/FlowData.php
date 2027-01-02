@@ -105,6 +105,14 @@ class FlowData
      * Sets the deprecated data array, which replaces every ElementData with
      * the array's, in its order.
      *
+     * Any other name is set as a property of the FlowData. Where the name is
+     * also a data key, reading the property then gives the value set, and
+     * get() still gives the ElementData.
+     *
+     * PHP calls this only for a name that isn't a property yet, so only that
+     * write is checked once processing has finished. Setting the property
+     * again gives no warning, even where it was first set before processing.
+     *
      * @param string $name the property name
      * @param mixed $value the value
      * @return void
@@ -121,6 +129,7 @@ class FlowData
             return;
         }
 
+        $this->checkNotFinished('a property');
         $this->{$name} = $value;
     }
 
@@ -373,7 +382,7 @@ class FlowData
      * Logs a warning, once in the life of the Pipeline for each kind of
      * write, once processing has finished. The write still takes effect,
      * so code that adds to a finished FlowData keeps working. Every method
-     * that writes to the FlowData calls this first.
+     * that adds to the FlowData calls this first.
      *
      * The Pipeline specification's thread-safety.md says such a write MUST
      * fail. PHP keeps it, with the warning, so that code written for

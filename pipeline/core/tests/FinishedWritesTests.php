@@ -32,6 +32,7 @@ use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
+use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -215,6 +216,43 @@ class FinishedWritesTests extends TestCase
         $this->assertSame(['other'], array_keys($flowData->data));
     }
 
+    public function testSettingAPropertyOfAFinishedFlowDataIsKeptWithAWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $flowData = self::processed([new AddingElement('first')], $logger);
+
+        self::setNew($flowData, 'first', 'after');
+        self::setNew($flowData, 'other', 'another');
+
+        $this->assertSame('after', $flowData->first);
+        $this->assertSame('another', $flowData->other);
+        $this->assertSame('first', $flowData->get('first')->value);
+        $this->assertCount(1, self::warnings($logger));
+
+        $another = $flowData->pipeline->createFlowData();
+        $another->process();
+        self::setNew($another, 'first', 'after');
+
+        $this->assertSame('after', $another->first);
+        $this->assertCount(1, self::warnings($logger), 'Once for the Pipeline');
+    }
+
+    public function testSettingAPropertyFirstSetBeforeProcessingGivesNoWarning(): void
+    {
+        $logger = self::keepingLogger();
+        $flowData = self::pipeline([new AddingElement('first')], $logger)->createFlowData();
+
+        self::setNew($flowData, 'other', 'before');
+        $flowData->process();
+
+        $this->assertSame('before', $flowData->other);
+
+        $flowData->other = 'after';
+
+        $this->assertSame('after', $flowData->other);
+        $this->assertSame([], self::warnings($logger));
+    }
+
     public function testTheErrorsOfAFinishedFlowDataCanBeSet(): void
     {
         $flowData = self::processed([new AddingElement('first')]);
@@ -234,6 +272,21 @@ class FinishedWritesTests extends TestCase
 
         $flowData->get('first')->contents = ['value' => 'after'];
         $this->assertSame(['value' => 'after'], $flowData->get('first')->contents);
+    }
+
+    /**
+     * Sets a property the FlowData doesn't have yet, which PHP 8.2 and later
+     * report as deprecated.
+     */
+    private static function setNew(FlowData $flowData, string $name, string $value): void
+    {
+        PhpMessage::take(
+            static function () use ($flowData, $name, $value): void {
+                $flowData->{$name} = $value;
+            },
+            $message,
+            E_DEPRECATED
+        );
     }
 
     /**

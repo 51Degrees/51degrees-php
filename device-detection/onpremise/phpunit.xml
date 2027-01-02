@@ -23,6 +23,7 @@
       <file>tests/MetaDataTests.php</file>
       <file>tests/ExampleSettingsTests.php</file>
       <file>tests/SwigDataReadTests.php</file>
+      <file>tests/ResultsAfterRefreshTests.php</file>
       <file>tests/StoredStringTests.php</file>
       <file>tests/EvidenceMapTests.php</file>
       <file>tests/ResourceCleanupTests.php</file>
@@ -58,6 +59,7 @@
       <file>tests/MetaDataTests.php</file>
       <file>tests/ExampleSettingsTests.php</file>
       <file>tests/SwigDataReadTests.php</file>
+      <file>tests/ResultsAfterRefreshTests.php</file>
       <file>tests/StoredStringTests.php</file>
       <file>tests/EvidenceMapTests.php</file>
       <file>tests/ResourceCleanupTests.php</file>

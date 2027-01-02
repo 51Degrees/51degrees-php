@@ -67,13 +67,20 @@ class DerivedPropertyData extends ElementDataDictionary
 
     /**
      * @return AspectPropertyValue
-     * @throws \Exception the element produces no property of that name
+     * @throws \Exception the element produces no property of that name, or
+     *                    it is HumanConfidenceSource and the request has no
+     *                    sealed result
      */
     public function getInternal(string $key)
     {
         $lower = strtolower($key);
         if (array_key_exists($lower, $this->contents)) {
             return $this->contents[$lower];
+        }
+
+        if ($lower === strtolower(DerivedPropertyElement::HUMAN_CONFIDENCE_SOURCE) &&
+            isset($this->names[strtolower(DerivedPropertyElement::HUMAN_CONFIDENCE)])) {
+            throw new \Exception(DerivedPropertyElement::MESSAGE_NO_SEALED_RESULT);
         }
 
         throw new \Exception(sprintf(

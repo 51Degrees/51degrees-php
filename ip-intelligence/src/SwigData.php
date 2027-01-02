@@ -77,6 +77,12 @@ class SwigData extends AspectData
 
     private $result;
 
+    /**
+     * The properties of the data set the results were made from, or null
+     * for an engine that does not give them.
+     */
+    private ?DataSetProperties $dataSetProperties;
+
     private ?string $echoIp;
 
     private ?string $echoIpv6;
@@ -84,6 +90,9 @@ class SwigData extends AspectData
     public function __construct($engine, $result, ?string $echoIp = null, ?string $echoIpv6 = null)
     {
         $this->result = $result;
+        $this->dataSetProperties = $engine instanceof IpIntelligenceOnPremise
+            ? $engine->getDataSetProperties()
+            : null;
         $this->echoIp = $echoIp;
         $this->echoIpv6 = $echoIpv6;
 
@@ -151,7 +160,7 @@ class SwigData extends AspectData
         }
 
         try {
-            $property = $this->flowElement->findProperty($name);
+            $property = $this->findPropertyToRead($name);
             if ($property !== null) {
                 return $this->read(
                     $property['name'],
@@ -167,7 +176,8 @@ class SwigData extends AspectData
     }
 
     /**
-     * Whether the engine has an available property of this name. Looking one
+     * Whether the data set the results were made from has an available
+     * property of this name. Looking one
      * up needs the engine, which close() releases, and isset must answer
      * rather than throw, so a closed engine has no property of any name.
      * Any other failure is a real one and is left to the caller, rather
@@ -176,7 +186,7 @@ class SwigData extends AspectData
     public function __isset($key)
     {
         try {
-            return $this->flowElement->findProperty($key) !== null;
+            return $this->findProperty($key) !== null;
         } catch (\Exception $exception) {
             if ($exception->getMessage() !== Messages::ENGINE_CLOSED) {
                 throw $exception;
@@ -184,6 +194,34 @@ class SwigData extends AspectData
 
             return false;
         }
+    }
+
+    /**
+     * The metadata of a property in the data set the results were made
+     * from, or null when that data set has no property of that name.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findProperty(string $key): ?array
+    {
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->dataSetProperties->getKept();
+
+        return $kept === null
+            ? $this->flowElement->findProperty($key)
+            : $kept[strtolower($key)] ?? null;
+    }
+
+    /**
+     * The metadata to read a value with. A name only the engine's present
+     * data set has is read too, and the results give no value for it.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findPropertyToRead(string $key): ?array
+    {
+        return $this->findProperty($key) ?? $this->flowElement->findProperty($key);
     }
 
     public function getInternal($key)
@@ -204,7 +242,7 @@ class SwigData extends AspectData
                 : new AspectPropertyValue('IPv6 was not supplied as evidence.');
         }
 
-        $property = $this->flowElement->findProperty($key);
+        $property = $this->findPropertyToRead($key);
         if ($property === null) {
             return null;
         }

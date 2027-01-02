@@ -51,9 +51,18 @@ class SwigData extends AspectData implements ProvidesValuesAsString
 
     private $result;
 
+    /**
+     * The properties of the data set the results were made from, or null
+     * for an engine that does not give them.
+     */
+    private ?DataSetProperties $dataSetProperties;
+
     public function __construct($engine, $result)
     {
         $this->result = $result;
+        $this->dataSetProperties = $engine instanceof DeviceDetectionOnPremise
+            ? $engine->getDataSetProperties()
+            : null;
 
         parent::__construct(...func_get_args());
     }
@@ -112,12 +121,40 @@ class SwigData extends AspectData implements ProvidesValuesAsString
 
     public function __isset($key)
     {
-        return $this->flowElement->findProperty($key) !== null;
+        return $this->findProperty($key) !== null;
+    }
+
+    /**
+     * The metadata of a property in the data set the results were made
+     * from, or null when that data set has no property of that name.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findProperty(string $key): ?array
+    {
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->dataSetProperties->getKept();
+
+        return $kept === null
+            ? $this->flowElement->findProperty($key)
+            : $kept[strtolower($key)] ?? null;
+    }
+
+    /**
+     * The metadata to read a value with. A name only the engine's present
+     * data set has is read too, and the results give no value for it.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findPropertyToRead(string $key): ?array
+    {
+        return $this->findProperty($key) ?? $this->flowElement->findProperty($key);
     }
 
     public function getInternal($key)
     {
-        $property = $this->flowElement->findProperty($key);
+        $property = $this->findPropertyToRead($key);
 
         if ($property !== null) {
             if ($property['category'] === DeviceDetectionOnPremise::METRICS_CATEGORY) {
@@ -220,7 +257,7 @@ class SwigData extends AspectData implements ProvidesValuesAsString
      */
     private function getStoredString(string $key): ?AspectPropertyValue
     {
-        $property = $this->flowElement->findProperty($key);
+        $property = $this->findPropertyToRead($key);
 
         if ($property === null) {
             return null;

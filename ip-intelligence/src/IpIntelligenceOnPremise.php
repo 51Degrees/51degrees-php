@@ -70,6 +70,12 @@ class IpIntelligenceOnPremise extends Engine
     public $engine;
 
     /**
+     * The tier of each data file, as getProduct() and the property metadata
+     * name them.
+     */
+    private const DATA_TIERS = ['IPIV4Asn', 'IPIV4Lite', 'IPIV4Enterprise'];
+
+    /**
      * The synthetic properties added by this engine. The IP address supplied
      * as evidence is echoed back in the results (ip-intelligence-dotnet
      * parity).
@@ -78,6 +84,7 @@ class IpIntelligenceOnPremise extends Engine
         'ip' => [
             'name' => 'Ip',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IP_DESCRIPTION,
             'component' => 'Network'
@@ -85,6 +92,7 @@ class IpIntelligenceOnPremise extends Engine
         'ipv6' => [
             'name' => 'IpV6',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IPV6_DESCRIPTION,
             'component' => 'Network'
@@ -134,6 +142,12 @@ class IpIntelligenceOnPremise extends Engine
      * @var array<string, array<string, string>>
      */
     private array $readProperties = [];
+
+    /**
+     * Shared with each result made from the data set in use, or null when
+     * there is none.
+     */
+    private ?DataSetProperties $dataSetProperties = null;
 
     /**
      * Each property of the data set that is not available, keyed by the
@@ -346,10 +360,20 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function refreshData(?string $fileName = null): void
     {
+        // Results already made keep the properties of their own data set,
+        // which are read before the native engine moves to the new one.
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->getProperties();
+
         if ($fileName === null) {
             $this->engine->refreshData();
         } else {
             $this->engine->refreshData($fileName);
+        }
+        if ($kept !== null) {
+            $this->dataSetProperties->keep($kept);
+            $this->dataSetProperties = null;
         }
 
         // The metadata follows the new data file. The positions do not, as
@@ -432,6 +456,16 @@ class IpIntelligenceOnPremise extends Engine
         }
 
         return $this->readProperties[$key];
+    }
+
+    /**
+     * The properties of the data set in use, for results made from it.
+     *
+     * @internal
+     */
+    public function getDataSetProperties(): DataSetProperties
+    {
+        return $this->dataSetProperties ??= new DataSetProperties();
     }
 
     /**

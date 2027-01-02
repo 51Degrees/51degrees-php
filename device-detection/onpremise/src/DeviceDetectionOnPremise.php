@@ -158,6 +158,12 @@ class DeviceDetectionOnPremise extends Engine
      */
     private array $readProperties = [];
 
+    /**
+     * Shared with each result made from the data set in use, or null when
+     * there is none.
+     */
+    private ?DataSetProperties $dataSetProperties = null;
+
     public function __construct()
     {
         // List of pipelines the flowElement has been added to
@@ -278,10 +284,20 @@ class DeviceDetectionOnPremise extends Engine
             throw new \Exception(Messages::REFRESH_FROM_MEMORY);
         }
 
+        // Results already made keep the properties of their own data set,
+        // which are read before the native engine moves to the new one.
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->getProperties();
+
         if ($fileName_or_data === null) {
             $this->engine->refreshData();
         } else {
             $this->engine->refreshData($fileName_or_data);
+        }
+        if ($kept !== null) {
+            $this->dataSetProperties->keep($kept);
+            $this->dataSetProperties = null;
         }
 
         // The metadata and the accepted Evidence follow the new data set.
@@ -445,6 +461,16 @@ class DeviceDetectionOnPremise extends Engine
         }
 
         return $this->readProperties[$key];
+    }
+
+    /**
+     * The properties of the data set in use, for results made from it.
+     *
+     * @internal
+     */
+    public function getDataSetProperties(): DataSetProperties
+    {
+        return $this->dataSetProperties ??= new DataSetProperties();
     }
 
     /**

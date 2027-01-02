@@ -117,6 +117,13 @@ class StructuredFieldTests extends TestCase
         );
     }
 
+    public function testAnItemIsWrittenByName(): void
+    {
+        $dictionary = StructuredFieldParser::parseDictionary('a="x";b;c=1');
+
+        $this->assertSame('"x";b;c=1', StructuredFieldSerializer::itemByName($dictionary['a']->item));
+    }
+
     /**
      * @param mixed $expected
      */

@@ -53,6 +53,20 @@ final class StructuredFieldSerializer
     }
 
     /**
+     * The name an item is known by, as text.
+     *
+     * @throws \InvalidArgumentException a value is not one a Structured
+     *   Field can carry
+     */
+    public static function itemByName(SfItem $item): string
+    {
+        $parameters = $item->parameters;
+        ksort($parameters, SORT_STRING);
+
+        return self::bareValue($item->value) . self::parameters($parameters);
+    }
+
+    /**
      * @param array<string, mixed> $parameters
      */
     public static function parameters(array $parameters): string

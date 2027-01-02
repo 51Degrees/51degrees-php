@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -57,9 +57,15 @@ class ReadTimingTests extends TestCase
     private const WARM_UP_PROCESSES = 100;
 
     /**
-     * Processes timed in each PHP process.
+     * Processes between two looks at the processor time.
      */
-    private const TIMED_PROCESSES = 2000;
+    private const PROCESSES_PER_PASS = 1000;
+
+    /**
+     * Processor time to use in each PHP process, in nanoseconds. Windows
+     * counts it in steps of about 16 ms, so this is many of them.
+     */
+    private const TIMED_NANOSECONDS = 200000000;
 
     /**
      * Requests in each round of reads, each processing the User-Agent once.
@@ -95,9 +101,9 @@ class ReadTimingTests extends TestCase
     private const MAX_NAME_OVER_POSITION = 2.0;
 
     // Times process on the engine PHP built when it started, and prints the
-    // names the engine was built with and the mean time of a process in
-    // nanoseconds. The arguments are the autoloader, the User-Agent, and the
-    // processes to warm up with and to time.
+    // names the engine was built with and the mean processor time of a process
+    // in nanoseconds. The arguments are the autoloader, the User-Agent, the
+    // processes to warm up with and in a pass, and the processor time to use.
     private const PROCESS = <<<'CODE'
         require $argv[1];
         $engine = (new fiftyone\pipeline\devicedetection\DeviceDetectionOnPremise())->engine;
@@ -109,12 +115,22 @@ class ReadTimingTests extends TestCase
         for ($i = 0; $i < (int) $argv[3]; ++$i) {
             $results = $engine->process($evidence);
         }
-        $count = (int) $argv[4];
-        $start = hrtime(true);
-        for ($i = 0; $i < $count; ++$i) {
-            $results = $engine->process($evidence);
-        }
-        $elapsed = hrtime(true) - $start;
+        // The processor time this PHP has used, in nanoseconds. Time spent
+        // waiting for a processor isn't in it.
+        $used = static function (): int {
+            $usage = getrusage();
+            return (($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1000000 +
+                $usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1000;
+        };
+        $count = 0;
+        $start = $used();
+        do {
+            for ($i = 0; $i < (int) $argv[4]; ++$i) {
+                $results = $engine->process($evidence);
+            }
+            $count += $i;
+            $elapsed = $used() - $start;
+        } while ($elapsed < (int) $argv[5]);
         echo json_encode(['names' => $names, 'nanoseconds' => $elapsed / $count]);
         CODE;
 
@@ -123,7 +139,7 @@ class ReadTimingTests extends TestCase
     // each read through a method call, strtolower and an array lookup. Each
     // round times all three, in an order that turns round each round. Prints
     // the names timed, whether a read by name and by position gave the same
-    // value for each, and the mean time of a read in each round, in
+    // value for each, and the mean processor time of a read in each round, in
     // nanoseconds. The arguments are the autoloader, the User-Agent, the
     // properties to time, the rounds, the requests in a round and the reads
     // of each value in a request.
@@ -173,57 +189,56 @@ class ReadTimingTests extends TestCase
         $requests = (int) $argv[5];
         $reads = (int) $argv[6];
         $perRead = $requests * $reads * count($names);
+        // The processor time this PHP has used, in nanoseconds. Time spent
+        // waiting for a processor isn't in it.
+        $used = static function (): int {
+            $usage = getrusage();
+            return (($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1000000 +
+                $usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1000;
+        };
+        // Each request is processed and has its first reads before the time
+        // starts, and all of them are then read in one timed loop, as that
+        // time is counted in microseconds.
+        $time = static function (\Closure $way) use ($engine, $evidence, $names, $requests, $used): int {
+            $processed = [];
+            for ($request = 0; $request < $requests; ++$request) {
+                $results = $engine->process($evidence);
+                foreach ($names as $name => $accessor) {
+                    $results->{$accessor}($name);
+                }
+                $processed[] = $results;
+            }
+            $start = $used();
+            $way($processed);
+            return $used() - $start;
+        };
         $ways = [
-            'name' => static function () use ($engine, $evidence, $names, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'name' => static function (array $requests) use ($names, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($name);
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
-            'position' => static function () use ($engine, $evidence, $names, $positions, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'position' => static function (array $requests) use ($names, $positions, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($positions[$name]);
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
-            'found' => static function () use ($engine, $evidence, $names, $finder, $requests, $reads): int {
-                $elapsed = 0;
-                for ($request = 0; $request < $requests; ++$request) {
-                    $results = $engine->process($evidence);
-                    foreach ($names as $name => $accessor) {
-                        $results->{$accessor}($name);
-                    }
-                    $start = hrtime(true);
+            'found' => static function (array $requests) use ($names, $finder, $reads): void {
+                foreach ($requests as $results) {
                     for ($read = 0; $read < $reads; ++$read) {
                         foreach ($names as $name => $accessor) {
                             $results->{$accessor}($finder->position($name));
                         }
                     }
-                    $elapsed += hrtime(true) - $start;
                 }
-                return $elapsed;
             },
         ];
         $order = array_keys($ways);
@@ -231,7 +246,7 @@ class ReadTimingTests extends TestCase
         for ($round = 0; $round < (int) $argv[4]; ++$round) {
             $figures = [];
             foreach ($order as $way) {
-                $figures[$way] = $ways[$way]() / $perRead;
+                $figures[$way] = $time($ways[$way]) / $perRead;
             }
             $rounds[] = $figures;
             $order[] = array_shift($order);
@@ -254,7 +269,8 @@ class ReadTimingTests extends TestCase
     /**
      * An engine configured with no names, whether the setting is left out
      * or empty, is created with no names, so its process walks no graph and
-     * is faster than one configured with every name.
+     * is faster than one configured with every name. The times are processor
+     * time, so waiting for a processor adds nothing.
      */
     public function testProcessWithNoNamesAgainstEveryName(): void
     {
@@ -317,6 +333,7 @@ class ReadTimingTests extends TestCase
      * A read by name is timed against a read by position, which is what the
      * specification's exception for reading by name rests on, and against a
      * read by a position found for each read in PHP, which is printed only.
+     * The times are processor time, so waiting for a processor adds nothing.
      */
     public function testReadingByNameAgainstByPosition(): void
     {
@@ -382,7 +399,7 @@ class ReadTimingTests extends TestCase
         $command = $this->php($names) . ' -r ' . escapeshellarg(self::PROCESS) .
             ' -- ' . escapeshellarg($this->autoload()) . ' ' .
             escapeshellarg(self::IPHONE) . ' ' . self::WARM_UP_PROCESSES .
-            ' ' . self::TIMED_PROCESSES;
+            ' ' . self::PROCESSES_PER_PASS . ' ' . self::TIMED_NANOSECONDS;
 
         return $this->runPhp($command);
     }

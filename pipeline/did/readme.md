@@ -112,9 +112,9 @@ reading such a payload here would answer with values that are wrong rather
 than absent, which is worse than refusing. A version that nothing checks
 protects nothing.
 
-The version is not exposed. Either this package read the layout, in which
-case the accessors are the answer, or it did not, in which case there is no
-identifier to read fields from.
+A `FodId` has no accessor for the version. This package read its layout, so
+its accessors are the answer. Where a payload is refused for its version,
+`$result->payloadVersion` gives the version it names.
 
 On an identifier carrying a creator context the four LicenseId bytes hold an
 encrypted value that only 51Degrees can turn back into a licence identifier,
@@ -259,6 +259,9 @@ Every read through `tryFromBase64()`, `tryFromByteArray()` or
    half read one.
 3. `$result->status`, `ParseStatus::Parsed` on success and the specific
    reason otherwise.
+
+Where the status is `UnsupportedPayloadVersion`, `$result->payloadVersion`
+gives the version the payload names. It's `null` for every other status.
 
 Reading is two steps and the status says which step failed. The OWID
 library reads the envelope first, and when the envelope cannot be read the
@@ -513,7 +516,8 @@ gets `humanConfidenceNullReason` instead, saying why, and
 `humanConfidence` is then null. A service from before the Value sends
 neither field, and then `humanConfidenceNullReason` is
 `HumanConfidence::NOT_RETURNED` on a successful redeem and on a verify of
-a valid 51Did, so there's always a reason where there's no Value. A
+a valid 51Did, so there's always a reason where there's no Value. The reason
+leaves out the License Key, the sealed result, and the transaction. A
 `humanConfidence` word the package
 doesn't know reads as `Absent`, never as null, and the word as sent stays
 on `rawHumanConfidence`. `toArray()` leaves
@@ -609,8 +613,10 @@ again. A body that is not a JSON object, or holds no `status`, is
 `Unreadable`, and so is a `success` whose `humanConfidence` is not `High`,
 `Medium` or `Low`, or whose `humanConfidenceSource` is not `Passive` or
 `Active`. Any other status code throws, as `DidClient::redeem()` does, and
-no error message holds the License Key, the sealed result or the
-transaction. The specification is
+an error message has `(hidden)` for the License Key, the sealed result, and the
+transaction. An exception your own transport throws is thrown again as the same
+object, with its message and the text in its stack trace written the same way.
+Nothing else in it is changed. The specification is
 [the Human Confidence class library](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library).
 
 ## Non-goals
@@ -790,14 +796,17 @@ was already used, is answered with a 400 and is not redeemed.
 
 | Variable | Meaning |
 | --- | --- |
-| `_51DEGREES_RESOURCE_KEY` | Required. The resource key of your account, public by nature |
+| `_51DEGREES_RESOURCE_KEY` | Required. The resource key of your account, public by nature. The page shows the six 51Did properties, `IdProbGlobal`, `IdProbLic`, `IdHemGlobal`, `IdHemLic`, `IdRandGlobal`, and `IdRandLic`, so create the key with them. The three `Lic` ones come only to an account with a License Key |
 | `_51DEGREES_LICENSE_KEY` | Optional. A License Key of the same account, server side only. Only an account that holds License Keys needs one to redeem, so an account holding none runs without it |
 | `_51DEGREES_CLOUD_ENDPOINT` | Optional. The cloud API base including the `/api/v4/` segment, defaulting to `https://cloud.51degrees.com/api/v4/`. This is the same variable the cloud request engine honours. A host other than `cloud.51degrees.com` would be used to (a) use an on premise web server, or (b) use a privately hosted version of the 51Degrees cloud for performance reasons. This is the private hosting option of the cloud service. Both run the same service, so the demo works unchanged against either |
 
 ### How to run
 
-Run `composer install` in this package's folder once, then from its
-`examples/creator-context-web` folder start the built-in server and open
+In a checkout of the 51degrees-php repository, first run
+`git submodule update --init owid-php` in this package's folder. A published
+release doesn't need that step. Then run `composer install` in the folder
+once, and from its `examples/creator-context-web` folder start the built-in
+server and open
 `http://localhost:5151/` in a browser. The port is the `php -S` argument.
 
 ```bash

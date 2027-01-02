@@ -43,7 +43,8 @@ then open http://localhost:5151/products/1.
   `_51DEGREES_GA4_API_SECRET` set, the holding page sends its GA4 client ID
   and session ID with the sealed value, and the server sends the level to
   GA4 as `derived_humanconfidence` on the page's `fod` event, through the
-  Measurement Protocol.
+  Measurement Protocol. Run with no Resource Key, it says where to create one
+  and ends.
 
   ```
   _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... php examples/HumanConfidenceGate.php
@@ -60,6 +61,12 @@ then open http://localhost:5151/products/1.
 
 `tests/HumanConfidenceGateTests.php` serves each gate pointed at a stand-in
 for the cloud service, so it needs no key and no network.
+
+## What is sent
+
+The engine sends `server.request-scheme` and the `Forwarded`, `X-Origin-Proto`,
+and `X-Forwarded-Proto` headers only where the Cloud service lists them. They
+say how the request reached your server.
 
 ## Human Confidence
 
@@ -103,7 +110,10 @@ page id redeems once. Where the request has no page id, or one with no
 transaction kept for it, the sealed result isn't sent, HumanConfidence
 is `Medium`, and HumanConfidenceSource has no value. Only a query parameter or form field carries a sealed result.
 One sent as a header or a cookie is never sent on or cached, and no
-transaction from that request is sent either. A sealed result redeems within 10 seconds
+transaction from that request is sent either. The answer to a request that has a
+sealed result, a transaction, or a challenge, or a transaction kept for its page,
+is not cached. It is neither served from the engine's cache nor stored in it. A
+sealed result redeems within 10 seconds
 of being made. The transactions are kept in files in the system's
 temporary folder. Where a
 site runs on more than one machine, give `HumanConfidenceTransactions` a
@@ -118,11 +128,21 @@ redeemed from it. A folder that is a link is refused everywhere. PHP can't
 read a folder's owner or access list on Windows, so there only the link is
 checked, and the default folder is in the user's own temporary folder.
 
+The engine writes `(hidden)` for the License Key, and `[withheld]` for a sealed
+result or a transaction, in its errors and log entries, and in the entry the
+Pipeline writes about an error of any other element. An exception your own HTTP
+client throws is thrown again as the same object, with its message and the text
+in its stack trace written the same way. In a `CloudRequestException` so are its
+errors and warnings, and the License Key in its headers. Nothing else in the
+exception is changed. The message of a property with no value is written the same
+way.
+
 A `DerivedCloudEngine` can also go in a Pipeline with no Cloud Request
 Engine. Nothing is redeemed then. A request with a sealed result reads
 `Medium`, and HumanConfidenceSource has no value, and any other request gives both Properties with no
-value and the reason. To get the redeemed value, add the Cloud Request
-Engine before it.
+value and the reason. The entry the Pipeline writes about an error of any
+element has `[withheld]` for a sealed result or a transaction in the request's
+Evidence. To get the redeemed value, add the Cloud Request Engine before it.
 
 A page whose request names HumanConfidence also gets the browser tests, so the
 client script's complete handlers run later than they otherwise would, by the

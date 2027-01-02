@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -180,6 +180,25 @@ class JsonBundlerKeysTests extends TestCase
         $this->assertSame(
             ['mixedkey.delayedscript'],
             $this->json()['mixedkey']['needsscriptevidenceproperties']
+        );
+    }
+
+    /**
+     * A Property with more than one delayed Property in its
+     * evidenceproperties metadata lists each of them.
+     */
+    public function testEachDelayedEvidencePropertyIsListed()
+    {
+        $element = new MixedCaseKeyElement();
+        $element->properties['OtherScript'] = ['type' => 'javascript', 'delayexecution' => true];
+        $element->properties['NeedsScript']['evidenceproperties'] = ['DelayedScript', 'OtherScript'];
+        $flowData = (new PipelineBuilder([]))->add($element)->build()->createFlowData();
+        $flowData->process();
+        $json = $flowData->jsonbundler->json;
+
+        $this->assertSame(
+            ['mixedkey.delayedscript', 'mixedkey.otherscript'],
+            $json['mixedkey']['needsscriptevidenceproperties'] ?? null
         );
     }
 

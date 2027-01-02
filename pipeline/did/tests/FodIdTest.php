@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -418,7 +418,7 @@ class FodIdTest extends TestCase
         // Every bit except 4 and 5, which are the payload version. A byte
         // of 0xFF names version 3, which this package refuses rather than
         // reads, and that refusal is covered by the payload version tests.
-        $payload[FodIdLayout::FLAGS_OFFSET] = "Ï";
+        $payload[FodIdLayout::FLAGS_OFFSET] = chr(0xCF);
         $fod = FodId::fromBase64($this->signedOwidBase64($payload));
         $this->assertSame(0xCF, self::flagsOf($fod));
         $this->assertSame(Usage::Personalized, $fod->getUsage());
@@ -897,6 +897,38 @@ class FodIdTest extends TestCase
             // for when the layout was not understood.
             $this->assertNull($result->fodId, "version $version");
         }
+    }
+
+    /**
+     * The answering readers name the version the payload gave, and give
+     * none for any other answer.
+     */
+    public function testTheAnsweringReadersNameThePayloadVersion(): void
+    {
+        foreach ([1 => "\x15", 2 => "\x25", 3 => "\x35"] as $version => $flags) {
+            $owid = $this->signedOwid(
+                $flags . substr(self::canonicalPayload(), 1)
+            );
+            foreach ([
+                FodId::tryFromBase64($owid->asBase64()),
+                FodId::tryFromByteArray($owid->asByteArray()),
+                FodId::tryFromOwid($owid),
+            ] as $result) {
+                $this->assertSame(
+                    FodIdParseStatus::UnsupportedPayloadVersion,
+                    $result->status
+                );
+                $this->assertSame($version, $result->payloadVersion);
+            }
+        }
+
+        $read = FodId::tryFromOwid($this->signedOwid(self::canonicalPayload()));
+        $this->assertTrue($read->ok);
+        $this->assertNull($read->payloadVersion);
+        $this->assertNull(FodId::tryFromBase64('')->payloadVersion);
+        $short = FodId::tryFromOwid($this->signedOwid("\x05"));
+        $this->assertSame(FodIdParseStatus::PayloadTooShort, $short->status);
+        $this->assertNull($short->payloadVersion);
     }
 
     public function testTheRaisingReadersNameThePayloadVersion(): void

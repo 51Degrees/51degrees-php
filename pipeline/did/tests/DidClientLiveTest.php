@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -92,70 +92,67 @@ class DidClientLiveTest extends TestCase
     }
 
     /**
+     * How the cloud's reason begins when it holds the 51Did until the
+     * browser test answers come back.
+     */
+    private const HELD_FOR_BROWSER_TESTS =
+        'Can not form IdProbGlobal. The browser test answers have not come '
+        . 'back yet';
+
+    /**
      * Creates a 51Did through the cloud `json` endpoint, which is not part
      * of the client because the identifier describes the caller's own
      * connection. Evidence given is sent with the request.
      *
-     * A call with a User-Agent looks like a browser, so the remote server
-     * may hand out the browser tests and create the 51Did on a later call.
-     * Null is returned only then, once the answer is shown to hold the
-     * browser tests, and the test that needed a 51Did ends there. Any other
-     * call must hold a 51Did, and fails with the reason the answer gives
-     * when it does not.
+     * A browser's first call with a key that lists HumanConfidence carries
+     * no 51Did, a reason saying the browser test answers have not come
+     * back, and a sealed HumanConfidence. Once the browser tests have run,
+     * the page sends that sealed value as 51D_BTDone on its next call,
+     * which carries the 51Did. Where the evidence names no browser, the
+     * 51Did comes on the first call.
      *
      * @param array<string, string> $evidence
      */
-    private function create(array $evidence = []): ?FodId
+    private function create(array $evidence = [], bool $browser = false): FodId
     {
         $json = $this->json($evidence);
-        $value = self::probabilistic($json);
-        if ($value === null && self::looksLikeBrowser($evidence)) {
-            $this->assertTrue(
-                self::requestedHumanConfidence($json),
-                'A browser call returned no probabilistic identifier and no '
-                . 'browser tests: ' . self::nullReason($json)
+        if ($browser) {
+            $sealed = $json['derived']['humanconfidence'] ?? null;
+            if (!is_string($sealed)
+                || preg_match('/^[A-Za-z0-9_-]{40,}$/', $sealed) !== 1
+            ) {
+                $this->fail(
+                    'The cloud answered without a sealed '
+                    . 'derived.humanconfidence on the first call ('
+                    . ($json['derived']['humanconfidencenullreason']
+                        ?? 'no reason given')
+                    . '), which is what a key that does not carry '
+                    . 'HumanConfidence gets.'
+                );
+            }
+            $this->assertNull(
+                self::probabilistic($json),
+                'The first call for a browser must hold the 51Did until the '
+                . 'browser test answers come back.'
             );
-            return null;
+            $this->assertStringStartsWith(
+                self::HELD_FOR_BROWSER_TESTS,
+                (string) ($json['fodid']['idprobglobalnullreason'] ?? '')
+            );
+            $json = $this->json($evidence + ['51D_BTDone' => $sealed]);
+            $this->assertNull(
+                $json['fodid']['idprobglobalnullreason'] ?? null,
+                'The call with the browser test answers gives no reason for '
+                . 'lacking a 51Did.'
+            );
         }
+        $value = self::probabilistic($json);
         $this->assertIsString(
             $value,
             'The json endpoint returned no probabilistic identifier: '
-            . self::nullReason($json)
+            . substr((string) json_encode($json), 0, 200)
         );
         return FodId::fromBase64($value);
-    }
-
-    /**
-     * Whether the evidence makes the call look like a browser, being whether
-     * it holds a User-Agent.
-     *
-     * @param array<string, string> $evidence
-     */
-    private static function looksLikeBrowser(array $evidence): bool
-    {
-        foreach (array_keys($evidence) as $name) {
-            if (strcasecmp((string) $name, 'user-agent') === 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * The reason a `json` answer gives for holding no probabilistic 51Did,
-     * or the start of the answer where it gives none.
-     *
-     * @param array<string, mixed> $json
-     */
-    private static function nullReason(array $json): string
-    {
-        foreach (['idproblicnullreason', 'idprobglobalnullreason'] as $field) {
-            $reason = $json['fodid'][$field] ?? null;
-            if (is_string($reason) && $reason !== '') {
-                return $reason;
-            }
-        }
-        return substr((string) json_encode($json), 0, 200);
     }
 
     /**
@@ -207,31 +204,6 @@ class DidClientLiveTest extends TestCase
     }
 
     /**
-     * Whether the call requested HumanConfidence, being whether the answer
-     * holds the browser tests the remote server hands out with it. They come
-     * as BrowserTestsJavaScript or as one BtNJavaScript property for each
-     * test, so any of these holding a script counts.
-     *
-     * @param array<string, mixed> $json
-     */
-    private static function requestedHumanConfidence(array $json): bool
-    {
-        $properties = $json['browserderived'] ?? null;
-        if (!is_array($properties)) {
-            return false;
-        }
-        $test = '/^(browsertests|bt\d+)javascript$/i';
-        foreach ($properties as $name => $script) {
-            if (preg_match($test, (string) $name) === 1
-                && is_string($script)
-                && $script !== '') {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * @dataProvider keys
      */
     #[DataProvider('keys')]
@@ -241,11 +213,6 @@ class DidClientLiveTest extends TestCase
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
-        if ($fodId === null) {
-            // The key lists HumanConfidence and the first call gave no
-            // 51Did, and only that call is tested.
-            return;
-        }
         $this->assertTrue(
             $this->client->verifySignature($fodId),
             'Offline signature check failed.'
@@ -270,11 +237,6 @@ class DidClientLiveTest extends TestCase
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
         $fodId = $this->create();
-        if ($fodId === null) {
-            // The key lists HumanConfidence and the first call gave no
-            // 51Did, and only that call is tested.
-            return;
-        }
         try {
             $result = $this->client->redeem($fodId, 'not-base64url!!', 'challenge');
         } catch (NotSupportedException $exception) {
@@ -310,15 +272,12 @@ class DidClientLiveTest extends TestCase
         ?string $licenceVariable
     ): void {
         $this->connect($resourceVariable, $licenceVariable);
-        // No browser User-Agent, because a call that looks like a browser
-        // gets its 51Did only once its browser tests have answered. The
-        // verdict reports every factor whether or not it moved.
-        $fodId = $this->create();
-        if ($fodId === null) {
-            // The key lists HumanConfidence and the first call gave no
-            // 51Did, and only that call is tested.
-            return;
-        }
+        // A browser User-Agent unlike the one verify-context sees below, so
+        // the factors move and the verdict reports every one of them.
+        $fodId = $this->create(['user-agent' =>
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+            . 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+            . 'Mobile/15E148 Safari/604.1'], true);
         $challenge = bin2hex(random_bytes(16));
         $url = $this->client->getEndpoint() . 'id/verify-context/'
             . rawurlencode($this->resource) . '?' . http_build_query([

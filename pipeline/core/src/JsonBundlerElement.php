@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -144,6 +144,26 @@ class JsonBundlerElement extends FlowElement
     }
 
     /**
+     * The JSON text of the array the element writes. An element's entry with
+     * no values, as when the element failed, is written as an empty object
+     * rather than the empty list PHP would write. The client-side script
+     * fills an object from the values it cached on an earlier page view but
+     * keeps a list as it is.
+     *
+     * @param array<string, mixed> $json
+     */
+    public static function encode(array $json): string
+    {
+        foreach ($json as $key => $value) {
+            if ($key !== 'javascriptProperties' && $value === []) {
+                $json[$key] = new \stdClass();
+            }
+        }
+
+        return (string) json_encode($json, JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
      * The JSONBundler extracts all properties from a FlowData and serializes them into JSON.
      */
     public function processInternal(FlowData $flowData): void
@@ -179,22 +199,29 @@ class JsonBundlerElement extends FlowElement
             if (!$propertyCacheSet) {
                 $delayExecutionList = [];
                 $delayedEvidenceProperties = [];
+                $itemProperties = [];
 
                 // Loop over all properties and see if any have delay execution set to true
                 foreach ($properties as $propertyKey => $propertyMeta) {
                     if (isset($propertyMeta['delayexecution']) && $propertyMeta['delayexecution']) {
                         $delayExecutionList[] = $propertyKey;
                     }
+                    $itemProperties[$propertyKey] = self::itemProperties($propertyMeta);
                 }
 
                 // Loop over all properties again and see if any have evidenceproperties which
                 // have delayedExecution set to true
+                $delayedNames = array_map(
+                    static fn ($name): string => strtolower((string) $name),
+                    $delayExecutionList
+                );
                 foreach ($properties as $propertyKey => $propertyMeta) {
                     if (isset($propertyMeta['evidenceproperties'])) {
                         $delayedEvidencePropertiesList = array_filter(
                             $propertyMeta['evidenceproperties'],
-                            function ($evidenceProperty) use ($delayExecutionList) {
-                                return in_array($evidenceProperty, $delayExecutionList);
+                            static function ($evidenceProperty) use ($delayedNames): bool {
+                                return is_string($evidenceProperty)
+                                    && in_array(strtolower($evidenceProperty), $delayedNames, true);
                             }
                         );
 
@@ -213,7 +240,8 @@ class JsonBundlerElement extends FlowElement
 
                 $pipelineCache[$flowElement->dataKey] = [
                     'delayExecutionList' => $delayExecutionList,
-                    'evidenceProperties' => $delayedEvidenceProperties
+                    'evidenceProperties' => $delayedEvidenceProperties,
+                    'itemProperties' => $itemProperties
                 ];
             }
 
@@ -261,7 +289,10 @@ class JsonBundlerElement extends FlowElement
                 // Each item of a list of Element Data, such as the hardware
                 // profiles, is written by the same rules as a Property.
                 if (self::isElementDataList($value)) {
-                    $value = self::listJson($value);
+                    $value = self::listJson(
+                        $value,
+                        $propertyCache['itemProperties'][$propertyKey] ?? []
+                    );
                 }
 
                 // A Property named as a sealed Human Confidence result or
@@ -409,16 +440,46 @@ class JsonBundlerElement extends FlowElement
     }
 
     /**
+     * What the JSON needs from the itemproperties metadata of a Property
+     * whose value is a list of Element Data, by the name of each item
+     * Property in lower case. Each has whether it is marked for delayed
+     * execution, and the same for the items of its own list.
+     *
+     * @param mixed $property The Property's metadata
+     * @return array<string, array{delayed: bool, items: array<string, mixed>}>
+     */
+    private static function itemProperties($property): array
+    {
+        $items = is_array($property) ? $property['itemproperties'] ?? null : null;
+        if (!is_array($items)) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($items as $item) {
+            if (is_array($item) && is_string($item['name'] ?? null)) {
+                $result[strtolower($item['name'])] = [
+                    'delayed' => !empty($item['delayexecution']),
+                    'items' => self::itemProperties($item)
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Each item of a list of Element Data as a JSON object.
      *
      * @param array<int, ElementData|array<string, mixed>> $items
+     * @param array<string, mixed> $itemProperties As itemProperties gives
      * @return array<int, array<string, mixed>|\stdClass>
      */
-    private static function listJson(array $items): array
+    private static function listJson(array $items, array $itemProperties): array
     {
         $json = [];
         foreach ($items as $item) {
-            $json[] = self::itemJson($item);
+            $json[] = self::itemJson($item, $itemProperties);
         }
 
         return $json;
@@ -427,14 +488,16 @@ class JsonBundlerElement extends FlowElement
     /**
      * One item of a list of Element Data, written by the rules for a
      * Property. A Property assigned no value is null with its nullreason, a
-     * null has no entry, and every name is lower case. An item with nothing
-     * to write is an empty object, so that it is still an object in the
-     * JSON.
+     * null has no entry, and every name is lower case. One with a value is
+     * marked for delayed execution where its metadata says so. An item with
+     * nothing to write is an empty object, so that it is still an object in
+     * the JSON.
      *
      * @param ElementData|array<string, mixed> $item
+     * @param array<string, mixed> $itemProperties As itemProperties gives
      * @return array<string, mixed>|\stdClass
      */
-    private static function itemJson($item)
+    private static function itemJson($item, array $itemProperties)
     {
         $properties = $item instanceof ElementData
             ? $item->asDictionary()
@@ -463,10 +526,13 @@ class JsonBundlerElement extends FlowElement
             }
 
             if (self::isElementDataList($value)) {
-                $value = self::listJson($value);
+                $value = self::listJson($value, $itemProperties[$name]['items'] ?? []);
             }
 
             $json[$name] = $value;
+            if ($itemProperties[$name]['delayed'] ?? false) {
+                $json[$name . 'delayexecution'] = true;
+            }
         }
 
         return $json === [] ? new \stdClass() : $json;

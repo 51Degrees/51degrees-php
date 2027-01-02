@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -345,6 +345,35 @@ class HumanConfidenceWebStandInTests extends TestCase
             $this->assertStringNotContainsString('refused-license', $body);
         }
         $this->assertStringContainsString(self::CHALLENGE, $bodies[2]);
+    }
+
+    /**
+     * With a Resource Key that doesn't include HumanConfidence, the page
+     * shows the message the property gives for having no value, being the
+     * reason the cloud service gives, the standard one where it gives an
+     * empty reason, or the one for a missing property where the response
+     * leaves it out.
+     */
+    public function testAKeyWithoutThePropertyShowsItsNoValueMessage()
+    {
+        foreach ([
+            'reason-key' => 'HumanConfidence is not in this Resource Key.',
+            'empty-reason-key' => 'This instance does not have a set value',
+            'left-out-key' => "Property 'humanconfidence' not found in data for element 'derived'. " .
+                'This is because your resource key does not include access to this property.'
+        ] as $key => $message) {
+            $this->startExample($key, self::LICENSE);
+
+            $answer = $this->request('GET', '/');
+
+            $this->assertSame(200, $answer['status'], $key);
+            $this->assertStringContainsString($message, html_entity_decode($answer['body'], ENT_QUOTES), $key);
+            $this->assertStringContainsString('Contact us</a>', $answer['body'], $key);
+            $this->assertStringNotContainsString('.js?transaction=', $answer['body'], $key);
+            self::stop($this->example);
+            $this->example = null;
+            $this->cookie = '';
+        }
     }
 
     /**

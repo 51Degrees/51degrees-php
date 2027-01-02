@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -25,12 +25,12 @@
  * @example CustomFlowElement.php
  *
  * This example demonstrates the creation of a custom flow element. In this case
- * the FlowElement takes the results of a client side form collecting
- * date of birth, setting this as evidence on a FlowData object to calculate
- * a person's starsign. The FlowElement also serves additional JavaScript
- * which gets a user's geolocation and saves the latitude as a cookie.
- * This latitude is also then passed in to the FlowData to calculate if
- * a person is in the northern or southern hemispheres.
+ * the FlowElement serves JavaScript which asks the user for their date of
+ * birth and saves it as a cookie. The cookie is then evidence on a FlowData
+ * object, used to calculate the person's starsign. The FlowElement also
+ * serves JavaScript which gets a user's geolocation and saves the latitude
+ * as a cookie, used to calculate if a person is in the northern or southern
+ * hemispheres. A form on the page takes another date of birth.
  *
  */
 
@@ -64,7 +64,7 @@ function getStarSign($month, $day)
     if (($month == 5 && $day >= 21) || ($month == 6 && $day <= 20)) {
         return 'gemini';
     }
-    if (($month == 6 && $day >= 22) || ($month == 7 && $day <= 22)) {
+    if (($month == 6 && $day >= 21) || ($month == 7 && $day <= 22)) {
         return 'cancer';
     }
     if (($month == 7 && $day >= 23) || ($month == 8 && $day <= 23)) {
@@ -102,6 +102,10 @@ class AstrologyFlowElement extends FlowElement
             'type' => 'string',
             'description' => "the user's hemisphere"
         ],
+        'getDateOfBirth' => [
+            'type' => 'javascript',
+            'description' => "JavaScript used to get a user's date of birth"
+        ],
         'getLatitude' => [
             'type' => 'javascript',
             'description' => "JavaScript used to get a user's latitude"
@@ -114,31 +118,58 @@ class AstrologyFlowElement extends FlowElement
     {
         $result = [];
 
-        // Get the date of birth from the query string (submitted through
-        // a form on the client side)
-        $dateOfBirth = $flowData->evidence->get('query.dateOfBirth');
+        // Get the date of birth from the form on the page, or else from the
+        // cookie the JavaScript below saves. There is no star sign when
+        // neither is a date written as YYYY-MM-DD. The two have names of
+        // their own, as the script sends what it saved as query values.
+        foreach (['query.dateOfBirth', 'cookie.birthDate'] as $key) {
+            $dateOfBirth = $flowData->evidence->get($key);
 
-        if ($dateOfBirth) {
-            $dateOfBirth = explode('-', $dateOfBirth);
+            if (is_string($dateOfBirth) &&
+                preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $dateOfBirth, $parts) === 1 &&
+                checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+                $result['starSign'] = getStarSign((int) $parts[2], (int) $parts[3]);
 
-            $month = $dateOfBirth[1];
-            $day = $dateOfBirth[2];
+                break;
+            }
+        }
 
-            $result['starSign'] = getStarSign($month, $day);
+        // Each piece of JavaScript below holds the comment "51D replace this
+        // comment with callback function." The client side script puts a call
+        // in its place, and asks the server for new results once every piece
+        // has made its call. So each makes the call once it is done, whether
+        // or not it has a value.
+
+        // With no date of birth, serve some JavaScript to the user that asks
+        // for it and saves a cookie with it in
+        if (!isset($result['starSign'])) {
+            $result['getDateOfBirth'] = 'var dateOfBirth = window.prompt("Enter your date of birth as YYYY-MM-DD.");
+            if (dateOfBirth) {
+                document.cookie = "birthDate=" + encodeURIComponent(dateOfBirth);
+            }
+            // 51D replace this comment with callback function.
+            ';
         }
 
         // Serve some JavaScript to the user that will be used to save
         // a cookie with the user's latitude in it
-        $result['getLatitude'] = 'navigator.geolocation.getCurrentPosition(function(position) {
-            document.cookie = "latitude=" + position.coords.latitude;
-            loadHemisphere();
-        });';
+        $result['getLatitude'] = 'if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function(position) {
+                document.cookie = "latitude=" + position.coords.latitude;
+                // 51D replace this comment with callback function.
+            }, function() {
+                // 51D replace this comment with callback function.
+            });
+        } else {
+            // 51D replace this comment with callback function.
+        }';
 
-        // Get the latitude from the above cookie
+        // Get the latitude from the above cookie. There is no hemisphere when
+        // it isn't a number.
         $latitude = $flowData->evidence->get('cookie.latitude');
 
         // Calculate the hemisphere
-        if ($latitude) {
+        if (is_numeric($latitude)) {
             $result['hemisphere'] = $latitude > 0 ? 'Northern' : 'Southern';
         }
 
@@ -151,7 +182,11 @@ class AstrologyFlowElement extends FlowElement
     {
         // A filter (in this case a basic list) stating which evidence
         // the FlowElement is interested in
-        return new BasicListEvidenceKeyFilter(['cookie.latitude', 'query.dateOfBirth']);
+        return new BasicListEvidenceKeyFilter([
+            'cookie.latitude',
+            'cookie.birthDate',
+            'query.dateOfBirth'
+        ]);
     }
 }
 //! [class]
@@ -200,11 +235,13 @@ $output .= '<h1>Starsign</h1>';
 $output .= "<form><label for='dateOfBirth'>Date of birth</label><input type='date' name='dateOfBirth' id='dateOfBirth'><input type='submit'></form>";
 
 // Add the results if they're available
+$output .= "<div id='starsigntext'>";
+
 if ($flowData->astrology->starSign) {
     $output .= '<p>Your starsign is ' . $flowData->astrology->starSign . '</p>';
 }
 
-$output .= "<div id='hemispheretext'>";
+$output .= "</div><div id='hemispheretext'>";
 
 if ($flowData->astrology->hemisphere) {
     $output .= '<p>Look at the ' . $flowData->astrology->hemisphere . ' hemisphere stars tonight!</p>';
@@ -213,33 +250,38 @@ if ($flowData->astrology->hemisphere) {
 $output .= '</div>';
 $output .= '<script>';
 
-// This function will fire when the JSON data object is updated
-// with information from the server.
+// The function given to fod.complete fires when the JSON data object is
+// updated with information from the server.
 // The sequence is:
-// 1. Response contains JavaScript property 'getLatitude' that gets executed on the client
-// 2. This triggers another call to the webserver that passes the location as evidence
-// 3. The web server responds with new JSON data that contains the hemisphere based on the location.
-// 4. The JavaScript integrates the new JSON data and fires the onChange callback below.
+// 1. Response contains JavaScript properties 'getDateOfBirth' and 'getLatitude' that get executed on the client
+// 2. Once both are done, this triggers another call to the webserver that passes the values as evidence
+// 3. The web server responds with new JSON data that contains the star sign and the hemisphere.
+// 4. The JavaScript integrates the new JSON data and fires the function below.
 
 $output .= $flowData->javascriptbuilder->javascript;
 
-$output .= 'loadHemisphere = function() {
-            fod.complete(function (data) {
-                if(data.astrology.hemisphere) {
-                    var para = document.createElement("p");
-                    var text = document.createTextNode("Look at the " +
-                        data.astrology.hemisphere + " hemisphere stars tonight");
-                    para.appendChild(text);
+$output .= 'function showResult(id, text) {
+            var para = document.createElement("p");
+            para.appendChild(document.createTextNode(text));
 
-                    var element = document.getElementById("hemispheretext");
-                    var child = element.lastElementChild;
-                    while (child) {
-                        element.removeChild(child);
-                        child = element.lastElementChild;
-                    }
-                    element.appendChild(para);
-                }
-            })};';
+            var element = document.getElementById(id);
+            var child = element.lastElementChild;
+            while (child) {
+                element.removeChild(child);
+                child = element.lastElementChild;
+            }
+            element.appendChild(para);
+        }
+
+        fod.complete(function (data) {
+            if (data.astrology.starsign) {
+                showResult("starsigntext", "Your starsign is " + data.astrology.starsign);
+            }
+            if (data.astrology.hemisphere) {
+                showResult("hemispheretext", "Look at the " +
+                    data.astrology.hemisphere + " hemisphere stars tonight!");
+            }
+        });';
 
 $output .= '</script>';
 

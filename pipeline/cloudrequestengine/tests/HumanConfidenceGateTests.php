@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -52,8 +52,22 @@ class HumanConfidenceGateTests extends TestCase
     private const GA4_ID = 'G-TEST123';
     private const GA4_SECRET = 'NotARealGa4ApiSecret';
 
+    // Every setting of the step 1 gate, left out of a run with none.
+    private const SETTINGS = [
+        '_51DEGREES_RESOURCE_KEY',
+        '_51DEGREES_LICENSE_KEY',
+        '_51DEGREES_CLOUD_ENDPOINT',
+        '_51DEGREES_EXAMPLE_HTTP_PORTS',
+        '_51DEGREES_GA4_MEASUREMENT_ID',
+        '_51DEGREES_GA4_API_SECRET',
+        '_51DEGREES_GA4_ENDPOINT'
+    ];
+
     // How long a server has to start listening.
     private const START_SECONDS = 10;
+
+    // How long a server has to stop once it is told to.
+    private const STOP_SECONDS = 10;
 
     /** @var string The folder holding the servers' output */
     private static $folder = '';
@@ -368,8 +382,8 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
-     * The JA4 gate sends only the listed headers, less protocol and the
-     * signature headers, with ja4 and h2 from the headers it names, then
+     * The JA4 gate sends only the listed headers, less the ones it names,
+     * and the Referer up to its query string, with ja4 and h2 from the headers it names, then
      * license and values, and client-ip last.
      */
     public function testJa4SendsOnlyTheListedHeadersAndClientIpLast(): void
@@ -380,9 +394,13 @@ class HumanConfidenceGateTests extends TestCase
             'User-Agent: Mozilla/5.0 test',
             'Sec-CH-UA: "Chromium";v="120"',
             'Protocol: HTTP/2',
+            'Request-Method: PUT',
             'Signature: sig1=:abc:',
             'Signature-Input: sig1=()',
             'Authorization: Bearer secret',
+            'Proxy-Authorization: Basic secret',
+            'Cookie: a=b',
+            'Referer: https://example.com/a?b=c?d',
             'ja4: sent-by-the-visitor',
             'h2: sent-by-the-visitor',
             'Client-IP: 203.0.113.7',
@@ -401,8 +419,9 @@ class HumanConfidenceGateTests extends TestCase
         }
         $names = array_column($fields, 0);
         $values = array_combine($names, array_column($fields, 1));
-        $this->assertEqualsCanonicalizing(['user-agent', 'sec-ch-ua'], array_slice($names, 0, -5));
+        $this->assertEqualsCanonicalizing(['user-agent', 'sec-ch-ua', 'referer'], array_slice($names, 0, -5));
         $this->assertSame(['ja4', 'h2', 'license', 'values', 'client-ip'], array_slice($names, -5));
+        $this->assertSame('https://example.com/a', $values['referer']);
         $this->assertSame(self::JA4_VALUE, $values['ja4']);
         $this->assertSame(self::H2_VALUE, $values['h2']);
         $this->assertSame(self::LICENSE, $values['license']);
@@ -487,6 +506,68 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
+     * Run with php and none of its settings, the step 1 gate names the variable the
+     * Resource Key goes in, links to where one is created, ends with the
+     * links to find out more, and exits with 0.
+     */
+    public function testStep1WithNoResourceKeyEndsWithoutAnError(): void
+    {
+        // The port given is taken, so a gate that tries to serve stops.
+        $taken = stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertIsResource($taken);
+        $name = (string) stream_socket_get_name($taken, false);
+        $port = substr($name, (int) strrpos($name, ':') + 1);
+
+        $run = ExampleRun::run(
+            self::STEP1,
+            [],
+            self::SETTINGS,
+            ['_51DEGREES_EXAMPLE_HTTP_PORTS' => $port]
+        );
+        fclose($taken);
+
+        $this->assertSame(0, $run->status, $run->printed());
+        $this->assertNamesTheVariableAndTheConfigurator($run);
+        $this->assertStringNotContainsString('Open http://', $run->output, $run->printed());
+        $this->assertStringContainsString('Find out more:', $run->output, $run->printed());
+    }
+
+    /**
+     * Served with no Resource Key, the step 1 gate's pages say the same
+     * with status 200.
+     */
+    public function testStep1ServedWithNoResourceKeyNamesTheVariable(): void
+    {
+        $this->start(self::STEP1, ['_51DEGREES_RESOURCE_KEY' => '']);
+
+        $page = $this->visit('/products/1');
+
+        $this->assertSame(200, $page['status']);
+        $this->assertSame('no-store', $page['headers']['cache-control'] ?? null);
+        $this->assertStringNotContainsString('<script', $page['body']);
+        $run = new ExampleRun();
+        $run->output = html_entity_decode($page['body']);
+        $this->assertNamesTheVariableAndTheConfigurator($run);
+    }
+
+    /**
+     * Checks that the output names the Resource Key's variable and has a
+     * tagged link to the configurator.
+     */
+    private function assertNamesTheVariableAndTheConfigurator(ExampleRun $run): void
+    {
+        $this->assertStringContainsString('_51DEGREES_RESOURCE_KEY', $run->output, $run->printed());
+        $this->assertStringContainsString(
+            'https://51degrees.com/configure?utm_source=code&utm_medium=example' .
+                '&utm_campaign=51degrees-php&utm_content=examples-humanconfidencegate.php' .
+                '&utm_term=resource-key-required',
+            $run->output,
+            $run->printed()
+        );
+        $run->assertLinksTagged();
+    }
+
+    /**
      * Runs the example with php, as a person does, and checks what it
      * prints and that it serves the port it was given.
      */
@@ -512,18 +593,21 @@ class HumanConfidenceGateTests extends TestCase
         }
 
         try {
-            $this->address = "127.0.0.1:{$port}";
-            $this->waitFor($port);
+            // The example serves localhost, which can be ::1 or 127.0.0.1.
+            $this->address = "localhost:{$port}";
+            self::waitFor($port, 'localhost');
             $this->assertSame(200, $this->visit('/products/1')['status']);
         } finally {
-            // php starts PHP's built-in server as its child.
-            $pid = proc_get_status($process)['pid'];
-            exec('pkill -TERM -P ' . (int) $pid);
+            // php starts PHP's built-in server as its child, which holds the
+            // log in the folder open until it stops.
+            $pid = (int) proc_get_status($process)['pid'];
+            exec(PHP_OS_FAMILY === 'Windows' ? "taskkill /F /T /PID {$pid} >NUL 2>&1" : "pkill -TERM -P {$pid}");
             proc_terminate($process);
             fclose($pipes[0]);
             fclose($pipes[1]);
             proc_close($process);
         }
+        self::waitUntilStopped($port, 'localhost');
 
         $lines = explode("\n", trim($output));
         $this->assertSame("Open http://localhost:{$port}/products/1", $lines[0]);
@@ -590,14 +674,14 @@ class HumanConfidenceGateTests extends TestCase
     }
 
     /**
-     * Waits for a server to listen on the port.
+     * Waits for a server to listen on the port of the host.
      */
-    private static function waitFor(int $port): void
+    private static function waitFor(int $port, string $host = '127.0.0.1'): void
     {
         $deadline = microtime(true) + self::START_SECONDS;
         while (microtime(true) < $deadline) {
-            $connection = PhpMessage::take(static function () use ($port) {
-                return fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+            $connection = PhpMessage::take(static function () use ($host, $port) {
+                return fsockopen($host, $port, $errno, $errstr, 0.2);
             });
             if ($connection !== false) {
                 fclose($connection);
@@ -606,7 +690,27 @@ class HumanConfidenceGateTests extends TestCase
             }
             usleep(100000);
         }
-        self::fail("Nothing listens on port {$port}.");
+        self::fail("Nothing listens on port {$port} of {$host}.");
+    }
+
+    /**
+     * Waits for a server that was told to stop to leave the port of the
+     * host.
+     */
+    private static function waitUntilStopped(int $port, string $host): void
+    {
+        $deadline = microtime(true) + self::STOP_SECONDS;
+        do {
+            $connection = PhpMessage::take(static function () use ($host, $port) {
+                return fsockopen($host, $port, $errno, $errstr, 0.2);
+            });
+            if ($connection === false) {
+                return;
+            }
+            fclose($connection);
+            usleep(100000);
+        } while (microtime(true) < $deadline);
+        self::fail("The server on port {$port} of {$host} did not stop.");
     }
 
     /**

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -64,7 +64,10 @@ final class VerifyResponse
     /** The HTTP status, 200 or 400. */
     public readonly int $statusCode;
 
-    /** The response body exactly as received. */
+    /**
+     * The response body as received, except that a License Key the client
+     * holds is hidden in it.
+     */
     public readonly string $raw;
 
     public function __construct(

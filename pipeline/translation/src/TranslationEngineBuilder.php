@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -147,8 +147,10 @@ class TranslationEngineBuilder
     }
 
     /**
-     * Sets the locale, such as en_GB, to always translate into. Unless it
-     * is set, the locale comes from the Evidence of each request.
+     * Sets the locale, such as fr_FR, to always translate into. A language
+     * such as fr means the first locale of it in alphabetical order that has
+     * a source, and one with no source is a missing translation. Unless it is
+     * set, the locale comes from the Evidence of each request.
      */
     public function setFixedLanguage(string $language): self
     {
@@ -177,7 +179,7 @@ class TranslationEngineBuilder
      *
      * @throws \InvalidArgumentException when the engine would translate
      *   nothing, because it has no source element, no translation or no
-     *   source, or no source for the fixed language
+     *   source
      */
     public function build(): TranslationEngine
     {
@@ -201,20 +203,6 @@ class TranslationEngineBuilder
                 'nothing. Call addSource with a file such as ' .
                 'countries.fr_FR.yml.'
             );
-        }
-        if (
-            $this->fixedLanguage !== null &&
-            !isset($this->localeMaps[$this->fixedLanguage])
-        ) {
-            throw new \InvalidArgumentException(sprintf(
-                "The fixed language '%s' has no source, so the Translation " .
-                'Engine would translate nothing. Add a source named ' .
-                '[name].%s.yml, or give one of the languages the sources ' .
-                'hold, being %s.',
-                $this->fixedLanguage,
-                $this->fixedLanguage,
-                implode(', ', array_keys($this->localeMaps))
-            ));
         }
 
         return new TranslationEngine(

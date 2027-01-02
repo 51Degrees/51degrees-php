@@ -25,9 +25,10 @@ if (Test-Path assets) {
     }
 }
 
-# device-detection/onpremise measures detection and writes
-# results_<Name>.json, which Invoke-PackageScript moves to
-# <repository>/test-results/performance-summary, where common-ci uploads it.
-# pipeline/core times minification in the JavaScript Builder and writes no
-# summary.
+# device-detection/onpremise measures detection and ip-intelligence measures
+# lookups, and each writes results_<Name>.json, which Invoke-PackageScript
+# moves to <repository>/test-results/performance-summary, where common-ci
+# uploads it. The second package's figures are added to the first's, because
+# common-ci compares one summary for each configuration. pipeline/core times
+# minification in the JavaScript Builder and writes no summary.
 Invoke-PackageScript -RepoName $RepoName -Script run-performance-tests -Parameters @{ Name = $Name; RunPerformance = $RunPerformance }

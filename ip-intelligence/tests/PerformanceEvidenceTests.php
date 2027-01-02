@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -103,5 +103,24 @@ class PerformanceEvidenceTests extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage($this->file);
         PerformanceConsoleOnPremise::readIpAddresses($this->file);
+    }
+
+    /**
+     * A call straight to the native engine leaves out the FlowData and the
+     * Pipeline, so its figure cannot be compared with those of the Node and
+     * Python benchmarks, which measure through a Pipeline.
+     */
+    public function testLooksUpThroughThePipeline(): void
+    {
+        $source = file_get_contents(
+            (new \ReflectionClass(PerformanceConsoleOnPremise::class))->getFileName()
+        );
+
+        $this->assertStringContainsString('->createFlowData()', $source);
+        $this->assertSame(
+            0,
+            preg_match('/engine->process\(/', $source),
+            'The benchmark calls the native engine, not the Pipeline.'
+        );
     }
 }

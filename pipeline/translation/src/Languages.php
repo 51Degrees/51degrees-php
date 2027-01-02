@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -125,6 +125,42 @@ class Languages
         }
 
         return false;
+    }
+
+    /**
+     * The available locale that a fixed language means. That is the locale
+     * itself, or else the first locale of its language in alphabetical order,
+     * so "fr" and "fr-CA" are both "fr_FR" where that is the only French
+     * locale. Letter case doesn't matter, and a dash is the same as an
+     * underscore.
+     *
+     * @param array<string> $availableLocales
+     * @return null|string the locale, or null where there is no locale of the
+     *   language
+     */
+    public static function fixedLocale(string $language, array $availableLocales): ?string
+    {
+        $wanted = strtolower(str_replace('-', '_', trim($language)));
+        $base = explode('_', $wanted, 2)[0];
+        if ($base === '') {
+            return null;
+        }
+
+        $locales = [];
+        foreach ($availableLocales as $locale) {
+            $locales[strtolower((string) $locale)] = (string) $locale;
+        }
+        if (isset($locales[$wanted])) {
+            return $locales[$wanted];
+        }
+        ksort($locales, SORT_STRING);
+        foreach ($locales as $lower => $locale) {
+            if ($lower === $base || strpos((string) $lower, $base . '_') === 0) {
+                return $locale;
+            }
+        }
+
+        return null;
     }
 
     /**

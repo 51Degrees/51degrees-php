@@ -2,7 +2,7 @@
 
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -45,6 +45,7 @@ class PaidPropertiesStandInTests extends TestCase
     // The resource keys the stand-in knows.
     private const FREE_KEY = 'free-key';
     private const PAID_KEY = 'paid-key';
+    private const AMPERSAND_KEY = 'ampersand-key';
 
     // The value the stand-in gives Road for a paid key.
     private const ROAD = 'Forbury Road';
@@ -186,6 +187,44 @@ class PaidPropertiesStandInTests extends TestCase
     }
 
     /**
+     * The country is shown as it is, as the other values are, and the
+     * page's script shows what the JSON route gives as text.
+     */
+    public function testWebIntegrationShowsTheCountryAsItIs()
+    {
+        $run = ExampleRun::serve(
+            __DIR__ . '/../examples/cloud/webIntegration.php',
+            ExampleRun::RESOURCE_KEY_VARIABLES,
+            $this->environment(self::AMPERSAND_KEY)
+        );
+        $this->assertSame(200, $run->httpStatus, $run->printed());
+        $this->assertStringContainsString('<dd>Trinidad &amp; Tobago</dd>', $run->output, $run->printed());
+        foreach (['country', 'state', 'county', 'town'] as $name) {
+            $this->assertStringContainsString(
+                "document.getElementById('{$name}client').textContent = data.location.{$name};",
+                $run->output,
+                $run->printed()
+            );
+        }
+    }
+
+    /**
+     * The web integration page builds its pipeline for each request and
+     * keeps no copy of it in a file, because a pipeline read back from a
+     * file keeps the resource key it was built with.
+     */
+    public function testWebIntegrationLeavesNoPipelineBehind()
+    {
+        foreach (self::pipelineFiles() as $stale) {
+            unlink($stale);
+        }
+
+        $this->servePage(self::PAID_KEY);
+
+        $this->assertSame([], self::pipelineFiles());
+    }
+
+    /**
      * A missing free property is held back, while a missing paid property is
      * noted. Country and JavaScript are free in Cloud V5 Basic, so a key that
      * does not return one of them does not need a paid key for it, but the
@@ -285,6 +324,25 @@ class PaidPropertiesStandInTests extends TestCase
         $run->assertPageEndsWithFindOutMore();
 
         return html_entity_decode($run->output);
+    }
+
+    /**
+     * Every serialized pipeline file in the examples folder, in the folders
+     * below it, and beside it, as a name built without a separator lands
+     * beside its folder rather than in it.
+     *
+     * @return string[]
+     */
+    private static function pipelineFiles(): array
+    {
+        $examples = __DIR__ . '/../examples';
+        $found = array_merge(
+            (array) glob($examples . '/*.pipeline'),
+            (array) glob($examples . '/*/*.pipeline'),
+            (array) glob(dirname($examples) . '/*.pipeline')
+        );
+
+        return array_values(array_filter($found, 'is_file'));
     }
 
     /**

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -27,12 +27,15 @@ namespace fiftyone\pipeline\ipintelligence\tests;
 
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\ipintelligence\examples\classes\ExampleUtils;
+use fiftyone\pipeline\ipintelligence\examples\classes\GettingStartedConsoleCloud;
+use fiftyone\pipeline\ipintelligence\tests\classes\MockHttpClient;
 use PHPUnit\Framework\TestCase;
 
 /**
  * The getting started examples, cloud and on-premise, print each property
  * through ExampleUtils::outputProperty, which shows each weighted value
- * with its raw weighting in brackets after it.
+ * with its raw weighting in brackets after it, and the weighting of a
+ * property with a single answer through ExampleUtils::outputWeightings.
  */
 class ExampleWeightingTests extends TestCase
 {
@@ -54,6 +57,49 @@ class ExampleWeightingTests extends TestCase
         rewind($output);
         $this->assertSame(
             "\tRegisteredCountry: GB (52428), FR (13107)\n",
+            stream_get_contents($output)
+        );
+    }
+
+    /**
+     * The cloud getting started example prints the weighting of a property
+     * with a single answer, and leaves out one the key doesn't return.
+     */
+    public function testASingleAnswerIsPrintedWithItsWeighting(): void
+    {
+        $output = fopen('php://memory', 'w+');
+
+        (new GettingStartedConsoleCloud())->run(
+            ['resourceKey' => 'mock_resource_key', 'httpClient' => new MockHttpClient()],
+            $output
+        );
+
+        rewind($output);
+        $text = (string) stream_get_contents($output);
+        $this->assertStringContainsString("Weightings:\n\tRegisteredCountry: GB (65535)\n\n", $text);
+    }
+
+    /**
+     * An engine's own weighting is printed, whatever the kind of value, and
+     * a property with no value gives its reason.
+     */
+    public function testTheWeightingIsReadFromTheData(): void
+    {
+        $data = new class {
+            public function getWeighted(string $name): AspectPropertyValue
+            {
+                return $name === 'IsEu'
+                    ? new AspectPropertyValue(null, [['value' => false, 'rawweighting' => 65000]])
+                    : new AspectPropertyValue('There is no value.');
+            }
+        };
+        $output = fopen('php://memory', 'w+');
+
+        ExampleUtils::outputWeightings($data, ['IsEu', 'Mcc'], $output);
+
+        rewind($output);
+        $this->assertSame(
+            "Weightings:\n\tIsEu: false (65000)\n\tMcc: (There is no value.)\n",
             stream_get_contents($output)
         );
     }

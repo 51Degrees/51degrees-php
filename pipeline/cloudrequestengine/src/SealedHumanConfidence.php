@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -27,6 +27,7 @@ namespace fiftyone\pipeline\cloudrequestengine;
 
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\FlowData;
+use fiftyone\pipeline\core\LicenseKey;
 
 /**
  * Finds the sealed Human Confidence result a request carries, and holds the
@@ -38,6 +39,21 @@ use fiftyone\pipeline\core\FlowData;
  */
 final class SealedHumanConfidence
 {
+    /** Written in place of a withheld value. */
+    public const WITHHELD = '[withheld]';
+
+    /**
+     * The fewest characters in a row from a withheld or hidden value that
+     * are taken as part of it in a message.
+     */
+    private const PART_LENGTH = 12;
+
+    /** Logged in place of an error's message that can't be read for the values. */
+    public const MESSAGE_NOT_LOGGED = "The message of this error isn't logged, as it could not be read.";
+
+    /** @var null|array{0: array{0: array<string>, 1: array<string>}, 1: HiddenText} */
+    private static ?array $lastHiddenText = null;
+
     /** The Evidence that carries the sealed result. */
     public const EVIDENCE = 'query.humanconfidence';
 
@@ -226,9 +242,9 @@ final class SealedHumanConfidence
     }
 
     /**
-     * Every humanconfidence the request's Evidence holds that isn't blank,
-     * under query.humanconfidence or any other key, in any letter case.
-     * None may be written to a message.
+     * Every humanconfidence, transaction, and challenge the request's
+     * Evidence holds that isn't blank, under any key and in any letter case,
+     * each value of a list included.
      *
      * @return array<string>
      */
@@ -237,19 +253,76 @@ final class SealedHumanConfidence
         if (!(new \ReflectionProperty(FlowData::class, 'evidence'))->isInitialized($flowData)) {
             return [];
         }
+
+        return self::valuesUnder($flowData->evidence->getAllIncludingUnaccepted());
+    }
+
+    /**
+     * The values that {@see SealedHumanConfidence::valuesIn()} gives, of the
+     * Evidence keys and values given.
+     *
+     * @param array<string, mixed> $evidence
+     * @return array<string>
+     */
+    public static function valuesUnder(array $evidence): array
+    {
         $values = [];
-        foreach ($flowData->evidence->getAllIncludingUnaccepted() as $key => $value) {
+        foreach ($evidence as $key => $value) {
             $parts = explode('.', (string) $key, 2);
-            if (
-                strcasecmp((string) end($parts), self::FIELD) === 0 &&
-                is_scalar($value) &&
-                !self::isBlank((string) $value)
-            ) {
-                $values[] = (string) $value;
+            $field = (string) end($parts);
+            if (strcasecmp($field, self::FIELD) !== 0 && !self::isTransactionField($field)) {
+                continue;
             }
+            $list = [$value];
+            array_walk_recursive($list, static function ($each) use (&$values): void {
+                if (is_scalar($each) && !self::isBlank((string) $each)) {
+                    $values[] = (string) $each;
+                }
+            });
         }
 
         return array_values(array_unique($values));
+    }
+
+    /**
+     * The JSON answer with the values left out of every null reason in it, at
+     * any depth. {@see HiddenText::hideInMembers()} says what can happen to the
+     * rest of the answer.
+     */
+    public static function hideInNullReasons(string $json, HiddenText $hidden): string
+    {
+        return $hidden->hideInMembers($json, self::NULL_REASON_SUFFIX);
+    }
+
+    /**
+     * What leaves the values, and the License Keys, out of a text. The last
+     * one made is given again for the same values.
+     *
+     * @param array<string> $values
+     * @param array<string> $licenseKeys
+     */
+    public static function hiddenText(array $values, array $licenseKeys = []): HiddenText
+    {
+        $of = [];
+        foreach ([$values, $licenseKeys] as $each) {
+            $each = array_unique(array_filter($each, static fn (string $value): bool => trim($value) !== ''));
+            // In one order, so the same values are the same whatever their order.
+            sort($each, SORT_STRING);
+            $of[] = $each;
+        }
+        [, $licenseKeys] = $of;
+        if (self::$lastHiddenText === null || self::$lastHiddenText[0] !== $of) {
+            self::$lastHiddenText = [$of, new HiddenText(
+                $licenseKeys,
+                $of[0],
+                self::WITHHELD,
+                self::PART_LENGTH,
+                // Mostly asterisks, so these are hidden only whole.
+                array_map([LicenseKey::class, 'mask'], $licenseKeys)
+            )];
+        }
+
+        return self::$lastHiddenText[1];
     }
 
     /**

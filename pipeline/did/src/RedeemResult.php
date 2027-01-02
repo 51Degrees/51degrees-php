@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -90,7 +90,11 @@ final class RedeemResult
     /** The HTTP status, 200 or 503. */
     public readonly int $statusCode;
 
-    /** The response body exactly as received. */
+    /**
+     * The response body as received, except that a License Key the client
+     * holds is hidden in it, and the sealed result and the transaction sent
+     * are hidden in its `humanConfidenceNullReason`.
+     */
     public readonly string $raw;
 
     /**
@@ -112,7 +116,8 @@ final class RedeemResult
     public readonly ?HumanConfidence $humanConfidence;
 
     /**
-     * Why the cloud sent no Value, as the cloud worded it, or
+     * Why the cloud sent no Value, as the cloud worded it with the License
+     * Key, the sealed result, and the transaction left out, or
      * {@see HumanConfidence::NOT_RETURNED} on success where the answer
      * held neither a Value nor a reason. Null otherwise.
      */

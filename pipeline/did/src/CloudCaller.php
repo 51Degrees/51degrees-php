@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -45,15 +45,15 @@ final class CloudCaller
     /** Seconds the default transport waits for the cloud. */
     private const TIMEOUT_SECONDS = 30;
 
-    /**
-     * Stands in for the whole of each license key, resource key, sealed
-     * result or transaction in a message or a body carried by an exception.
-     */
-    private const HIDDEN = '(hidden)';
+    /** @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md */
+    private const PART_LENGTH = 12;
 
     private string $endpoint;
     private ?string $licenseKey;
     private Closure $transport;
+
+    /** Whether the transport is the default one, whose exceptions are ours. */
+    private bool $isDefaultTransport;
 
     /**
      * The sealed result and transaction of the redeem call being made,
@@ -94,6 +94,7 @@ final class CloudCaller
         $this->endpoint = $endpoint;
         $this->licenseKey = $licenseKey;
         $this->unnamed = $unnamed;
+        $this->isDefaultTransport = $transport === null;
         $this->transport = $transport === null
             ? Closure::fromCallable([self::class, 'defaultTransport'])
             : Closure::fromCallable($transport);
@@ -149,14 +150,22 @@ final class CloudCaller
         ));
         try {
             $response = $this->request('POST', $path, [], $form);
+        } catch (Throwable $exception) {
+            $this->sentSecrets = [];
+            throw $exception;
+        }
+        try {
             $status = $response['status'];
             $body = $response['body'];
             if ($status === 200 || $status === 503) {
-                return $read($status, $body);
+                // The reason there is no Value leaves out what was sent.
+                $body = $this->hidden()->hideInMembers($body, 'humanConfidenceNullReason');
+                return $read($status, $this->withoutLicenseKey($body));
             }
             if ($status === 400) {
                 throw new InvalidArgumentException(
-                    $this->errorsText(json_decode($body, true), $body)
+                    "The redeem endpoint answered {$status}: "
+                    . $this->errorsText(json_decode($body, true), $body)
                 );
             }
             if ($status === 404) {
@@ -167,12 +176,16 @@ final class CloudCaller
                     . " does not offer {$feature}."
                 );
             }
+            $safe = $this->hide($body);
             throw new CloudException(
                 $status,
-                $this->hide($body),
-                "The redeem endpoint answered {$status}: "
-                . $this->excerpt($body)
+                $safe,
+                "The redeem endpoint answered {$status}: " . self::start($safe)
             );
+        } catch (Throwable $exception) {
+            // Its message is made from hidden text, and the values are hidden
+            // in its stack trace here.
+            throw $this->hidden()->cleanTrace($exception);
         } finally {
             $this->sentSecrets = [];
         }
@@ -217,38 +230,45 @@ final class CloudCaller
         }
         try {
             $response = ($this->transport)($method, $url, $headers, $body);
-        } catch (RuntimeException $exception) {
-            // The transport's message is given with the license key, sealed
-            // result and transaction hidden.
-            throw new RuntimeException(
-                $this->hide($exception->getMessage())
-            );
+        } catch (Throwable $exception) {
+            // The transport's own exception, with its message and its stack
+            // trace hidden, and all else in it as it was.
+            $hidden = $this->hidden();
+            if ($this->isDefaultTransport) {
+                $hidden->cleanTrace($exception);
+            }
+            throw $hidden->clean($exception);
         }
-        if (!is_array($response)
-            || !isset($response['status'], $response['body'])
-            || !is_int($response['status'])
-            || !is_string($response['body'])
-        ) {
-            throw new RuntimeException(
-                'The transport must answer with status and body.'
-            );
-        }
-        if (isset($response['warning']) && is_string($response['warning'])) {
-            trigger_error(
-                $this->hide($response['warning']),
-                E_USER_WARNING
-            );
-        }
-        $status = $response['status'];
-        if ($status >= 300 && $status <= 399) {
-            // The message names the endpoint and the status only, and the
-            // exception carries an empty body.
-            throw new CloudException(
-                $status,
-                '',
-                'The endpoint ' . $this->named($path) . " answered {$status}, "
-                . 'a redirect, which the client does not follow.'
-            );
+        try {
+            if (!is_array($response)
+                || !isset($response['status'], $response['body'])
+                || !is_int($response['status'])
+                || !is_string($response['body'])
+            ) {
+                throw new RuntimeException(
+                    'The transport must answer with status and body.'
+                );
+            }
+            if (isset($response['warning']) && is_string($response['warning'])) {
+                trigger_error(
+                    $this->hide($response['warning']),
+                    E_USER_WARNING
+                );
+            }
+            $status = $response['status'];
+            if ($status >= 300 && $status <= 399) {
+                // The message names the endpoint and the status only, and the
+                // exception carries an empty body.
+                throw new CloudException(
+                    $status,
+                    '',
+                    'The endpoint ' . $this->named($path) . " answered {$status}, "
+                    . 'a redirect, which the client does not follow.'
+                );
+            }
+        } catch (Throwable $exception) {
+            // Its message is made here, from hidden text.
+            throw $this->hidden()->cleanTrace($exception);
         }
         return ['status' => $status, 'body' => $response['body']];
     }
@@ -393,61 +413,44 @@ final class CloudCaller
     }
 
     /**
-     * The text with the license key, if one was given, the unnamed path
+     * The text with the license key, if one was given, each key of several
+     * joined in it with a comma or a vertical bar, the unnamed path
      * segments such as the resource key, and the sealed result and
-     * transaction of the redeem call being made, each replaced whole by
-     * {@see CloudCaller::HIDDEN}. Each is replaced as it is, as
-     * rawurlencode() and urlencode() write it, and as JSON writes it, with
-     * and without escaped slashes and Unicode. The longest form is replaced
-     * first, so a value that is part of another can't leave the rest of
-     * that one in the text.
+     * transaction of the redeem call being made, each replaced whole, as
+     * {@see HiddenText::hide()} replaces them, however the text writes them.
      */
     public function hide(string $text): string
     {
-        $values = [...$this->sentSecrets, ...$this->unnamed];
-        if ($this->licenseKey !== null) {
-            $values[] = $this->licenseKey;
-        }
-        $forms = [];
-        foreach ($values as $value) {
-            foreach (self::writtenForms($value) as $form) {
-                if ($form !== '') {
-                    $forms[] = $form;
-                }
-            }
-        }
-        $forms = array_values(array_unique($forms));
-        usort(
-            $forms,
-            static fn (string $a, string $b): int => strlen($b) <=> strlen($a)
-        );
-
-        return str_replace($forms, self::HIDDEN, $text);
+        return $this->hidden()->hide($text);
     }
 
     /**
-     * The ways a value can be written in a response body: as it is, URL
-     * encoded both ways, and as the inside of a JSON string with each of
-     * the escapings PHP writes.
+     * Leaves the keys out of what var_dump() and print_r() show.
      *
-     * @return string[]
+     * @return array<string, string>
      */
-    private static function writtenForms(string $value): array
+    public function __debugInfo(): array
     {
-        $forms = [$value, rawurlencode($value), urlencode($value)];
-        $flags = [
-            0,
-            JSON_UNESCAPED_SLASHES,
-            JSON_UNESCAPED_UNICODE,
-            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-        ];
-        foreach ($flags as $flag) {
-            $json = json_encode($value, $flag);
-            if (is_string($json)) {
-                $forms[] = substr($json, 1, -1);
-            }
-        }
-        return $forms;
+        return ['endpoint' => $this->endpoint];
+    }
+
+    /** Hides the values of this client and of the call being made. */
+    private function hidden(): HiddenText
+    {
+        return new HiddenText(
+            HiddenText::licenseKeys($this->licenseKey),
+            [...$this->unnamed, ...$this->sentSecrets],
+            part: self::PART_LENGTH
+        );
+    }
+
+    /**
+     * The body of an answer that worked, with the license key hidden in it.
+     */
+    public function withoutLicenseKey(string $body): string
+    {
+        return (new HiddenText(HiddenText::licenseKeys($this->licenseKey)))
+            ->hideInJson($body);
     }
 
     /**
@@ -457,7 +460,13 @@ final class CloudCaller
      */
     public function excerpt(string $body): string
     {
-        $trimmed = trim($this->hide($body));
+        return self::start($this->hide($body));
+    }
+
+    /** The start of a text. */
+    private static function start(string $text): string
+    {
+        $trimmed = trim($text);
         return strlen($trimmed) > 200
             ? substr($trimmed, 0, 200) . '...'
             : $trimmed;

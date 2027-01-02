@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -102,6 +102,21 @@ if (count($requests) === 0) {
     exit(1);
 }
 
+// The tier and path of the data file the engine loaded, read from the engine
+// and not from a script variable or php.ini, so the run shows which file it
+// measured. Published benchmarks use only the TAC or Enterprise data file, so
+// any other tier stops the run before anything is timed.
+$dataFileTier = $device->engine->getProduct();
+$dataFilePath = $device->engine->getDataFilePath();
+$published = $device->engine->getPublishedTime();
+$dataFileDate = sprintf("%02d/%02d/%04d", $published->getDay(), $published->getMonth(), $published->getYear());
+fwrite(STDERR, "Using a '$dataFileTier' data file created '$dataFileDate' from location '$dataFilePath'\n");
+if (!in_array($dataFileTier, array("TAC", "Enterprise"), true)) {
+    fwrite(STDERR, "The data file is tier '$dataFileTier'. Benchmarks need the TAC or Enterprise data file.\n");
+    $pipeline->close();
+    exit(1);
+}
+
 // The pipeline is closed in the finally block once the detections have been
 // timed.
 try {
@@ -115,6 +130,8 @@ try {
 
     if ($output) {
         echo json_encode(array(
+            "DataFileTier" => $dataFileTier,
+            "DataFilePath" => $dataFilePath,
             "Detections" => count($requests),
             "DetectionsPerSecond" => count($requests) / $timeS,
             "RuntimeSeconds" => $timeS,

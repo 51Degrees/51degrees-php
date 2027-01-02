@@ -1,7 +1,10 @@
 param (
     [Parameter(Mandatory)][string]$RepoName,
     [Parameter(Mandatory)][string]$OrgName,
-    [bool]$DryRun = $false
+    [bool]$DryRun = $false,
+    # The branch the update goes into. Without it, the update-packages/ branch
+    # that is checked out says so.
+    [string]$Branch
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -9,15 +12,17 @@ $PSNativeCommandUseErrorActionPreference = $true
 # The scripts come from the scripts folder of the derived-properties
 # submodule at the repository root. The package keeps a committed copy
 # because Packagist serves GitHub's archive of a tag, which leaves a
-# submodule empty. The submodule moves to the head of derived-properties
-# first, so the copy and the commit it came from change in the same pull
-# request. tests/BuiltInScriptsTests.php fails when the two differ.
+# submodule empty. The submodule moves first, to the head of the
+# derived-properties branch the update goes into, so the copy and the commit
+# it came from change in the same pull request. tests/BuiltInScriptsTests.php
+# fails when the two differ.
 $root = Join-Path $RepoName '../..'
 $source = Join-Path $root 'derived-properties' 'scripts'
 $copy = Join-Path $RepoName 'scripts'
 
-Write-Host "Moving derived-properties to the head of its default branch..."
-git -C $root submodule update --init --remote derived-properties
+. (Join-Path $root 'ci' 'submodules.ps1')
+$Branch = Get-UpdateBranch -Root $root -Branch $Branch
+Update-Submodule -Root $root -Path 'derived-properties' -Branch $Branch
 
 Write-Host "Copying the scripts into the package directory..."
 $extensions = @('.yaml', '.yml', '.json')

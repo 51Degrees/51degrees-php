@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -29,6 +29,7 @@ use fiftyone\pipeline\core\FlowElement;
 use fiftyone\pipeline\core\JavascriptBuilderElement;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\core\tests\classes\AcceptsEveryKeyElement;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -85,15 +86,18 @@ class ScriptDeviceElement extends FlowElement
 class JavaScriptBuilderParametersTests extends TestCase
 {
     /**
-     * The JavaScript Builder accepts a key that starts with query., in any
-     * letter case, and not one that only holds query. somewhere inside it.
+     * The JavaScript Builder accepts the query keys its specification
+     * lists, in any letter case, and no other key that starts with query.
+     * or holds query. somewhere inside it.
      */
-    public function testOnlyAKeyStartingWithQueryIsAccepted()
+    public function testOnlyTheListedQueryKeysAreAccepted()
     {
         $element = new JavascriptBuilderElement();
 
-        $this->assertTrue($element->filterEvidenceKey('query.anything'));
-        $this->assertTrue($element->filterEvidenceKey('Query.Anything'));
+        $this->assertTrue($element->filterEvidenceKey('query.fod-js-object-name'));
+        $this->assertTrue($element->filterEvidenceKey('Query.Fod-Js-Enable-Cookies'));
+        $this->assertFalse($element->filterEvidenceKey('query.anything'));
+        $this->assertFalse($element->filterEvidenceKey('Query.Anything'));
         $this->assertFalse($element->filterEvidenceKey('header.x-query.y'));
         $this->assertFalse($element->filterEvidenceKey('cookie.query.z'));
     }
@@ -379,6 +383,33 @@ class JavaScriptBuilderParametersTests extends TestCase
         );
     }
 
+    /**
+     * The callback goes to the authority of a request target in absolute
+     * form, and not to the Host header.
+     */
+    public function testCallbackGoesToTheAuthorityOfAnAbsoluteTarget()
+    {
+        $pipeline = (new PipelineBuilder([
+            'javascriptBuilderSettings' => [
+                'endpoint' => '/json',
+                'minify' => false
+            ]
+        ]))->build();
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->setFromWebRequest([
+            'REQUEST_METHOD' => 'GET',
+            'REQUEST_URI' => 'http://target.example:8080/a',
+            'HTTP_HOST' => 'other.example'
+        ], [], []);
+        $flowData->process();
+
+        $urls = $this->requestUrls($flowData->javascriptbuilder->javascript);
+        $this->assertSame(
+            ['http://target.example:8080/json'],
+            array_values(array_unique($urls))
+        );
+    }
+
     public static function provider_loggedHosts(): array
     {
         return [
@@ -581,17 +612,22 @@ class JavaScriptBuilderParametersTests extends TestCase
         return $matches[1];
     }
 
+    /**
+     * The script for the Evidence given. The parameters carry only the query
+     * values an element in the Pipeline accepts, so the Pipeline holds an
+     * element that accepts every key.
+     */
     private function render(
         array $evidence,
         string $endpoint = '/json',
         ?FlowElement $element = null
     ): string {
-        $builder = new PipelineBuilder([
+        $builder = (new PipelineBuilder([
             'javascriptBuilderSettings' => [
                 'endpoint' => $endpoint,
                 'minify' => false
             ]
-        ]);
+        ]))->add(new AcceptsEveryKeyElement());
         if ($element !== null) {
             $builder->add($element);
         }

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -23,8 +23,12 @@
 
 namespace fiftyone\pipeline\core\tests;
 
+use AstrologyFlowElement;
+use DateTimeImmutable;
+use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\tests\classes\ExampleRun;
 use fiftyone\pipeline\tests\PhpMessage;
+use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\TestCase;
 
 class ExampleTests extends TestCase
@@ -41,6 +45,53 @@ class ExampleTests extends TestCase
         ob_end_clean(); // discard output
 
         $this->assertTrue(strpos($output, 'Starsign') !== false);
+    }
+
+    /**
+     * Every day of a leap year has a star sign.
+     *
+     * @depends testCustomFlowElementExample
+     */
+    #[Depends('testCustomFlowElementExample')]
+    public function testEveryDayOfTheYearHasAStarSign()
+    {
+        $without = [];
+        $day = new DateTimeImmutable('2024-01-01');
+        for ($i = 0; $i < 366; ++$i, $day = $day->modify('+1 day')) {
+            if (!getStarSign((int) $day->format('n'), (int) $day->format('j'))) {
+                $without[] = $day->format('Y-m-d');
+            }
+        }
+
+        $this->assertSame([], $without);
+    }
+
+    /**
+     * A date of birth or a latitude that can't be read gives no star sign
+     * and no hemisphere.
+     *
+     * @depends testCustomFlowElementExample
+     */
+    #[Depends('testCustomFlowElementExample')]
+    public function testAValueItCannotReadGivesNoResult()
+    {
+        $pipeline = (new PipelineBuilder())->add(new AstrologyFlowElement())->build();
+        foreach (['x', '1990-13-40', '1990-03', "1990-03-25\n", ['1990-03-25']] as $value) {
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('query.dateOfBirth', $value);
+            $flowData->evidence->set('cookie.latitude', 'x');
+            $flowData->process();
+
+            $this->assertEmpty($flowData->astrology->starSign, (string) json_encode($value));
+            $this->assertEmpty($flowData->astrology->hemisphere);
+        }
+
+        $flowData = $pipeline->createFlowData();
+        $flowData->evidence->set('query.dateOfBirth', '1990-03-25');
+        $flowData->evidence->set('cookie.latitude', '-33.9');
+        $flowData->process();
+        $this->assertSame('aries', $flowData->astrology->starSign);
+        $this->assertSame('Southern', $flowData->astrology->hemisphere);
     }
 
     public function testPipelineExample()
@@ -78,6 +129,154 @@ class ExampleTests extends TestCase
      */
     public function testCustomFlowElementServedAsTheReadmeSays()
     {
+        [[$status, $page], $printed] = $this->serveCustomFlowElement(
+            fn ($server, int $port): array => $this->getPage($server, $port)
+        );
+
+        $run = new ExampleRun();
+        $run->status = 0;
+        $run->output = str_replace("\r\n", "\n", (string) $page);
+        $run->errors = $printed;
+        $this->assertStringContainsString(' 200 ', $status, $run->printed());
+        $this->assertStringContainsString('<h1>Starsign</h1>', $run->output, $run->printed());
+        $run->assertPageEndsWithFindOutMore();
+    }
+
+    /**
+     * The page's script asks for the date of birth and the position, sends
+     * one update once it has both, and shows the star sign and the
+     * hemisphere from the answer.
+     */
+    public function testCustomFlowElementTakesBothValuesFromTheScript()
+    {
+        $seen = $this->visitCustomFlowElement(['dateOfBirth' => '1990-03-25', 'latitude' => -33.9]);
+
+        $this->assertCount(1, $seen['questions'], (string) json_encode($seen));
+        $this->assertSame(['birthDate=1990-03-25; latitude=-33.9'], $seen['updates']);
+        $this->assertStringContainsString('aries', $seen['text']['starsigntext']);
+        $this->assertStringContainsString('Southern', $seen['text']['hemispheretext']);
+    }
+
+    /**
+     * Where the browser gives no position, the star sign is shown and the
+     * hemisphere is not.
+     */
+    public function testCustomFlowElementShowsTheStarSignWithNoPosition()
+    {
+        foreach ([null, 'missing'] as $latitude) {
+            $seen = $this->visitCustomFlowElement(['dateOfBirth' => '1990-03-25', 'latitude' => $latitude]);
+
+            $this->assertSame(['birthDate=1990-03-25'], $seen['updates'], (string) json_encode($seen));
+            $this->assertStringContainsString('aries', $seen['text']['starsigntext']);
+            $this->assertSame('', $seen['text']['hemispheretext']);
+        }
+    }
+
+    /**
+     * Where the visitor gives no date of birth, the hemisphere is shown and
+     * the star sign is not.
+     */
+    public function testCustomFlowElementShowsTheHemisphereWithNoDateOfBirth()
+    {
+        $seen = $this->visitCustomFlowElement(['dateOfBirth' => null, 'latitude' => 51.4]);
+
+        $this->assertSame(['latitude=51.4'], $seen['updates'], (string) json_encode($seen));
+        $this->assertSame('', $seen['text']['starsigntext']);
+        $this->assertStringContainsString('Northern', $seen['text']['hemispheretext']);
+    }
+
+    /**
+     * The script doesn't ask for a date of birth that the request holds.
+     */
+    public function testCustomFlowElementTakesTheDateOfBirthFromTheRequest()
+    {
+        $visitor = ['dateOfBirth' => '1990-03-25', 'latitude' => 51.4];
+
+        $known = $this->visitCustomFlowElement($visitor + ['cookies' => ['birthDate' => '1992-12-18']]);
+        $this->assertSame([], $known['questions'], (string) json_encode($known));
+        $this->assertStringContainsString('sagittarius', $known['text']['starsigntext']);
+
+        $form = $this->visitCustomFlowElement($visitor, '?dateOfBirth=1992-12-18');
+        $this->assertSame([], $form['questions'], (string) json_encode($form));
+        $this->assertStringContainsString('sagittarius', $form['text']['starsigntext']);
+    }
+
+    /**
+     * The date given in the form is the one shown, also in a tab where the
+     * script has asked for the date before.
+     */
+    public function testCustomFlowElementShowsTheDateFromTheForm()
+    {
+        $visitor = ['dateOfBirth' => '1990-03-25', 'latitude' => 51.4];
+        $asked = $this->visitCustomFlowElement($visitor);
+        $this->assertStringContainsString('aries', $asked['text']['starsigntext']);
+        $this->assertNotSame([], $asked['stored']);
+
+        $form = $this->visitCustomFlowElement(
+            ['cookies' => $asked['cookies'], 'stored' => $asked['stored']] + $visitor,
+            '?dateOfBirth=1992-12-18'
+        );
+
+        $this->assertSame([], $form['questions'], (string) json_encode($form));
+        $this->assertStringContainsString('sagittarius', $form['text']['starsigntext'], (string) json_encode($form));
+    }
+
+    /**
+     * What a visitor sees on the page served by PHP's built-in web server,
+     * with its script run in Node by custom_flow_element_harness.js, which
+     * describes the settings and the answer. The test is skipped where Node
+     * is not on the path. Every GitHub hosted runner has it.
+     *
+     * @param array<string, mixed> $visitor
+     * @return array<string, mixed>
+     */
+    private function visitCustomFlowElement(array $visitor, string $query = ''): array
+    {
+        exec('node --version 2>&1', $version, $code);
+        if ($code !== 0) {
+            $this->markTestSkipped('Node is needed to run the script of the page');
+        }
+        [$result, $printed] = $this->serveCustomFlowElement(function ($server, int $port) use ($visitor, $query) {
+            [$status] = $this->getPage($server, $port);
+            $this->assertStringContainsString(' 200 ', $status);
+            $node = proc_open(
+                [
+                    'node',
+                    __DIR__ . '/custom_flow_element_harness.js',
+                    "http://127.0.0.1:{$port}/{$query}",
+                    (string) json_encode($visitor)
+                ],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes
+            );
+            $this->assertIsResource($node);
+            $output = (string) stream_get_contents($pipes[1]);
+            $errors = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $this->assertSame(0, proc_close($node), $errors);
+
+            return $output;
+        });
+        $seen = json_decode($result, true);
+        $this->assertIsArray($seen, $result . $printed);
+        $this->assertSame(200, $seen['status'], $result . $printed);
+        $this->assertSame([], $seen['errors'], $result . $printed);
+
+        return $seen;
+    }
+
+    /**
+     * Serves the custom flow element example from the examples folder with
+     * PHP's built-in web server, and gives what the function returns and
+     * what the server printed.
+     *
+     * @param callable(resource, int): mixed $visit Given the server and its
+     * port
+     * @return array{0: mixed, 1: string}
+     */
+    private function serveCustomFlowElement(callable $visit): array
+    {
         $port = $this->freePort();
         $log = (string) tempnam(sys_get_temp_dir(), 'example');
         $server = proc_open(
@@ -89,7 +288,7 @@ class ExampleTests extends TestCase
         $this->assertIsResource($server);
         fclose($pipes[0]);
         try {
-            [$status, $page] = $this->getPage($server, $port);
+            $result = $visit($server, $port);
         } finally {
             proc_terminate($server);
             proc_close($server);
@@ -97,13 +296,7 @@ class ExampleTests extends TestCase
             unlink($log);
         }
 
-        $run = new ExampleRun();
-        $run->status = 0;
-        $run->output = str_replace("\r\n", "\n", (string) $page);
-        $run->errors = $printed;
-        $this->assertStringContainsString(' 200 ', $status, $run->printed());
-        $this->assertStringContainsString('<h1>Starsign</h1>', $run->output, $run->printed());
-        $run->assertPageEndsWithFindOutMore();
+        return [$result, $printed];
     }
 
     /**

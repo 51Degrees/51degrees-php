@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -371,7 +371,7 @@ class PipelineBuilder
                     $this->settings['logger']->log('error', sprintf(
                         'Could not close %s after the pipeline failed to build: %s',
                         get_class($flowElement),
-                        $e->getMessage()
+                        ErrorLogText::from($flowElements, $e->getMessage(), null)
                     ));
                 }
             }

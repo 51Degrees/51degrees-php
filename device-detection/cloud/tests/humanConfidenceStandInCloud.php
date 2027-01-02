@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -31,6 +31,10 @@
 // status is success and humanConfidence is High or Low. For anything else
 // the status is unreadable and humanConfidence is Medium.
 //
+// A Resource Key below is one that doesn't include HumanConfidence. Its JSON
+// response either leaves the property out, or holds it as null with the
+// reason.
+//
 // Each request's path, the names of its form fields and query parameters,
 // and whether it held the X-51D-License-Key header are added to a file
 // named after the stand-in's port in the temporary folder, so a test can
@@ -41,6 +45,16 @@ const STAND_IN_LICENSE = 'standin-license';
 
 // A License Key the stand-in refuses.
 const STAND_IN_REFUSED_LICENSE = 'refused-license-WXYZ';
+
+// A Resource Key whose response leaves HumanConfidence out.
+const STAND_IN_KEY_LEFT_OUT = 'left-out-key';
+
+// A Resource Key whose response gives the reason below.
+const STAND_IN_KEY_WITH_REASON = 'reason-key';
+const STAND_IN_REASON = 'HumanConfidence is not in this Resource Key.';
+
+// A Resource Key whose response gives an empty reason.
+const STAND_IN_KEY_WITH_EMPTY_REASON = 'empty-reason-key';
 
 $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $license = $_SERVER['HTTP_X_51D_LICENSE_KEY'] ?? null;
@@ -78,18 +92,29 @@ if ($path === '/api/v4/hc/redeem') {
     return;
 }
 if ($path === '/api/v4/evidencekeys') {
-    echo json_encode(['header.user-agent', 'query.client-ip']);
+    echo json_encode(['header.user-agent', 'query.client-ip', 'query.humanconfidence']);
 
     return;
 }
+$resource = $_REQUEST['resource'] ?? basename($path, '.json');
+$included = !in_array($resource, [STAND_IN_KEY_LEFT_OUT, STAND_IN_KEY_WITH_REASON, STAND_IN_KEY_WITH_EMPTY_REASON], true);
 if (strcasecmp($path, '/api/v4/accessibleProperties') === 0) {
+    $properties = [['Name' => 'HumanConfidenceSource', 'Type' => 'String', 'Category' => 'Bot Detection']];
+    if ($included) {
+        $properties[] = ['Name' => 'HumanConfidence', 'Type' => 'String', 'Category' => 'Bot Detection'];
+    }
     echo json_encode(['Products' => ['derived' => [
         'DataTier' => 'stand-in',
-        'Properties' => [
-            ['Name' => 'HumanConfidence', 'Type' => 'String', 'Category' => 'Bot Detection'],
-            ['Name' => 'HumanConfidenceSource', 'Type' => 'String', 'Category' => 'Bot Detection']
-        ]
+        'Properties' => $properties
     ]]]);
+
+    return;
+}
+if (!$included && substr($path, -5) === '.json') {
+    $reasons = [STAND_IN_KEY_WITH_REASON => STAND_IN_REASON, STAND_IN_KEY_WITH_EMPTY_REASON => ''];
+    echo json_encode(['derived' => isset($reasons[$resource])
+        ? ['humanconfidence' => null, 'humanconfidencenullreason' => $reasons[$resource]]
+        : ['humanconfidencesource' => 'Passive']]);
 
     return;
 }

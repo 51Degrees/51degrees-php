@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\devicedetection;
 
+use fiftyone\pipeline\cloudrequestengine\CloudPassThroughEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\core\PipelineBuilder;
 
@@ -89,6 +90,15 @@ class DeviceDetectionPipelineBuilder extends PipelineBuilder
         }
 
         $flowElements[] = $deviceDetection;
+
+        // The browser tests are JavaScript Properties of the browserderived
+        // member of the cloud response, which no other engine reads. A pass
+        // through engine after the Cloud Request Engine makes them part of
+        // the Flow Data, so the JavaScript Builder runs them in the page. It
+        // reads the response already fetched and makes no request of its
+        // own, and gives no data where the Resource Key has no browserderived
+        // product. No Property is named.
+        $flowElements[] = new CloudPassThroughEngine('browserderived');
 
         // Add any extra flowElements
         $flowElements = array_merge($flowElements, $this->flowElements);

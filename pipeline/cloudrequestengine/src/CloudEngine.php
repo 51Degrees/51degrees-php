@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -221,9 +221,11 @@ class CloudEngine extends CloudEngineBase
         if ($cloudRequestEngine !== null) {
             $this->readMetadataState($cloudRequestEngine);
         }
-        if (isset($cloudRequestEngine->flowElementProperties[$this->dataKey])) {
-            // set up properties list for the element from data in the CloudRequestEngine
-            $this->properties = $cloudRequestEngine->flowElementProperties[$this->dataKey];
+        // set up properties list for the element from data in the CloudRequestEngine
+        $properties = $cloudRequestEngine->flowElementProperties[$this->dataKey] ?? null;
+        if ($properties !== null && $properties !== $this->properties) {
+            $this->properties = $properties;
+            $this->updatePropertyList();
         }
 
         if ($this->setDataForFailedRequest($flowData)) {

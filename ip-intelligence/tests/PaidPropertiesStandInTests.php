@@ -2,7 +2,7 @@
 
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -310,7 +310,9 @@ class PaidPropertiesStandInTests extends TestCase
         $this->assertSame(200, $run->httpStatus, $run->printed());
         $run->assertPageEndsWithFindOutMore();
 
-        return html_entity_decode($run->output);
+        // The page encodes quotes with ENT_QUOTES. The flags are given because
+        // PHP 8.0 does not decode &#039; by default, and 8.1 and later do.
+        return html_entity_decode($run->output, ENT_QUOTES | ENT_HTML401, 'UTF-8');
     }
 
     /**

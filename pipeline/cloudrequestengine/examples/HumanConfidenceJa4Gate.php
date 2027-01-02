@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -57,9 +57,10 @@ const MAX_BODY = 16384; // larger than any browser sends, never forwarded
 // Headers on the cloud's list that a visitor can set to anything. They are
 // never sent. protocol describes the connection, which only the server
 // knows. Send the signature headers only if your server verifies Web Bot
-// Auth.
-const DROPPED = ['protocol', 'id.usage', 'id.email', 'id.salt',
-    'signature', 'signature-input', 'signature-agent'];
+// Auth. The last three are for your own server.
+const DROPPED = ['protocol', 'request-method', 'id.usage', 'id.email', 'id.salt',
+    'signature', 'signature-input', 'signature-agent',
+    'cookie', 'authorization', 'proxy-authorization'];
 
 /**
  * Calls the cloud, with a GET, or a POST of the form body when there is one.
@@ -153,6 +154,10 @@ function humanCheck(array $headers): array
             $evidence = array_intersect_key($headers, array_flip($names));
             foreach (DROPPED as $name) {
                 unset($evidence[$name]);
+            }
+            // The Referer goes without its query string.
+            if (isset($evidence['referer'])) {
+                $evidence['referer'] = explode('?', $evidence['referer'], 2)[0];
             }
             // Only your TLS terminator's values count, never ones the
             // visitor sends.

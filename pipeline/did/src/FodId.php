@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -79,8 +79,9 @@ use SwanCommunity\Owid\Version;
  * {@see FodIdParseStatus::UnsupportedPayloadVersion} rather than read
  * under the layout this package knows, because a later version exists
  * precisely because a field moved, so reading one here would answer with
- * values that are wrong rather than absent. The version is not exposed,
- * because a caller has nothing to decide with it.
+ * values that are wrong rather than absent.
+ * {@see FodIdParseResult::$payloadVersion} gives the version of a payload
+ * refused for it. A FodId has no accessor for its own.
  *
  * Reading is two steps. The OWID library reads the envelope and this class
  * then reads the payload inside it. The `try` factories,
@@ -321,7 +322,14 @@ final class FodId
     {
         $read = self::readPayload($owid->payload);
         if ($read instanceof FodIdParseStatus) {
-            return FodIdParseResult::failed($read);
+            return FodIdParseResult::failed(
+                $read,
+                $read === FodIdParseStatus::UnsupportedPayloadVersion
+                    ? self::payloadVersion(
+                        ord($owid->payload[FodIdLayout::FLAGS_OFFSET])
+                    )
+                    : null
+            );
         }
         return FodIdParseResult::parsed(new self($owid));
     }

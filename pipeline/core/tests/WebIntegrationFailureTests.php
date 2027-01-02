@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -128,6 +128,28 @@ class WebIntegrationFailureTests extends TestCase
         $decoded = json_decode($json->body, true);
         $this->assertIsArray($decoded);
         $this->assertArrayHasKey('javascriptProperties', $decoded);
+    }
+
+    /**
+     * The entry of an element that failed is an empty object, not an empty
+     * list, in the JSON and in the JavaScript. The client-side script fills
+     * an object from the values it cached on an earlier page view, but keeps
+     * a list as it is, so a list loses those values.
+     */
+    public function testAFailedElementIsAnEmptyObjectInTheClientSideContent(): void
+    {
+        $pipeline = self::pipeline();
+
+        $server = self::server('POST');
+        $json = Utils::jsonResponse(self::flowData($pipeline, $server), $server);
+        $this->assertStringContainsString('"unreachable":{}', $json->body);
+
+        $server = self::server('GET');
+        $script = Utils::javascriptResponse(
+            self::flowData($pipeline, $server),
+            $server
+        );
+        $this->assertStringContainsString('"unreachable":{}', $script->body);
     }
 
     /**

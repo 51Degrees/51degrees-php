@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -55,7 +55,33 @@ class SwigData extends AspectData
 
     private const ANGLE_DECIMAL_PLACES = 3;
 
+    /**
+     * The type each type is read as for a list of weighted values. Any other
+     * is read as weighted strings.
+     */
+    private const WEIGHTED_TYPES = [
+        'bool' => 'weightedbool',
+        'weightedbool' => 'weightedbool',
+        'int' => 'weightedint',
+        'weightedint' => 'weightedint',
+        'double' => 'weighteddouble',
+        'weighteddouble' => 'weighteddouble',
+        'single' => 'weighteddouble',
+        'weightedsingle' => 'weighteddouble'
+    ];
+
+    /**
+     * The raw weighting of a value that is the only one.
+     */
+    private const FULL_RAW_WEIGHTING = 65535;
+
     private $result;
+
+    /**
+     * The properties of the data set the results were made from, or null
+     * for an engine that does not give them.
+     */
+    private ?DataSetProperties $dataSetProperties;
 
     private ?string $echoIp;
 
@@ -64,6 +90,9 @@ class SwigData extends AspectData
     public function __construct($engine, $result, ?string $echoIp = null, ?string $echoIpv6 = null)
     {
         $this->result = $result;
+        $this->dataSetProperties = $engine instanceof IpIntelligenceOnPremise
+            ? $engine->getDataSetProperties()
+            : null;
         $this->echoIp = $echoIp;
         $this->echoIpv6 = $echoIpv6;
 
@@ -98,7 +127,57 @@ class SwigData extends AspectData
     }
 
     /**
-     * Whether the engine has an available property of this name. Looking one
+     * Get a property as a list of weighted values, whether or not get()
+     * gives it as one. The list is in the form get() gives a weighted
+     * property in, and a property with one value has a list of one, with
+     * the weighting the data file gives it. The ip and ipv6 properties, which
+     * are not in the data file, have the full weighting.
+     *
+     * These are the engine's own values. A value another flow element has set
+     * in place of one is only given by get().
+     *
+     * @param string $key The property's name, in any letter case
+     * @return AspectPropertyValue The weighted values, or why there are none
+     * @throws \Exception when the property is missing, as get() does, or
+     * the results are closed
+     */
+    public function getWeighted(string $key)
+    {
+        if ($this->result === null) {
+            throw new \Exception(Messages::RESULTS_CLOSED);
+        }
+
+        $name = strtolower($key);
+        if ($name === 'ip' || $name === 'ipv6') {
+            $value = $this->getInternal($name);
+
+            return $value->hasValue
+                ? new AspectPropertyValue(null, [[
+                    Constants::WEIGHTED_VALUE_KEY => $value->value,
+                    Constants::WEIGHTED_RAW_WEIGHTING_KEY => self::FULL_RAW_WEIGHTING
+                ]])
+                : $value;
+        }
+
+        try {
+            $property = $this->findPropertyToRead($name);
+            if ($property !== null) {
+                return $this->read(
+                    $property['name'],
+                    self::WEIGHTED_TYPES[strtolower((string) $property['type'])] ?? 'weightedstring',
+                    $this->flowElement->getPosition($name)
+                );
+            }
+        } catch (\Exception $exception) {
+            // As get() does, the reason is the missing property service's.
+        }
+
+        return $this->missingPropertyService->check($key, $this->flowElement);
+    }
+
+    /**
+     * Whether the data set the results were made from has an available
+     * property of this name. Looking one
      * up needs the engine, which close() releases, and isset must answer
      * rather than throw, so a closed engine has no property of any name.
      * Any other failure is a real one and is left to the caller, rather
@@ -107,7 +186,7 @@ class SwigData extends AspectData
     public function __isset($key)
     {
         try {
-            return $this->flowElement->findProperty($key) !== null;
+            return $this->findProperty($key) !== null;
         } catch (\Exception $exception) {
             if ($exception->getMessage() !== Messages::ENGINE_CLOSED) {
                 throw $exception;
@@ -115,6 +194,34 @@ class SwigData extends AspectData
 
             return false;
         }
+    }
+
+    /**
+     * The metadata of a property in the data set the results were made
+     * from, or null when that data set has no property of that name.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findProperty(string $key): ?array
+    {
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->dataSetProperties->getKept();
+
+        return $kept === null
+            ? $this->flowElement->findProperty($key)
+            : $kept[strtolower($key)] ?? null;
+    }
+
+    /**
+     * The metadata to read a value with. A name only the engine's present
+     * data set has is read too, and the results give no value for it.
+     *
+     * @return null|array<string, mixed>
+     */
+    private function findPropertyToRead(string $key): ?array
+    {
+        return $this->findProperty($key) ?? $this->flowElement->findProperty($key);
     }
 
     public function getInternal($key)
@@ -135,7 +242,7 @@ class SwigData extends AspectData
                 : new AspectPropertyValue('IPv6 was not supplied as evidence.');
         }
 
-        $property = $this->flowElement->findProperty($key);
+        $property = $this->findPropertyToRead($key);
         if ($property === null) {
             return null;
         }
@@ -153,6 +260,19 @@ class SwigData extends AspectData
             $type = 'weightedstring';
         }
 
+        return $this->read($name, $type, $position);
+    }
+
+    /**
+     * Read a value from the native results.
+     *
+     * @param string $name The property's name
+     * @param string $type The type to read it as, in lower case
+     * @param int $position The property's position in the names the engine
+     * was built with
+     */
+    private function read(string $name, string $type, int $position): AspectPropertyValue
+    {
         switch ($type) {
             case 'weightedstring':
             case 'weightedwkbr':

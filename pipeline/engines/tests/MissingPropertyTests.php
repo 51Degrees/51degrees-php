@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -239,6 +239,24 @@ class MissingPropertyTests extends TestCase
         }
 
         throw new \LogicException('No exception for ' . $name);
+    }
+
+    /**
+     * A property an engine leaves out of its list has the reasons one in the
+     * list has, in the same order.
+     */
+    public function testAnExcludedPropertyThatIsNotListedHasItsReason()
+    {
+        foreach (['Lite' => 'has been excluded when configuring', 'Enterprise' => 'data file does not include'] as $tier => $text) {
+            $engine = $this->engine(Engine::class, []);
+            $engine->method('getExcludedProperty')->with('testProperty')->willReturn([
+                'name' => 'testProperty',
+                'datafiles' => [$tier],
+                'available' => false
+            ]);
+
+            $this->assertStringContainsString($text, self::messageFor($engine, 'testProperty'));
+        }
     }
 
     public function testDataFileUpgradeRequiredIsTheSpecificationText()

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -70,6 +70,12 @@ class IpIntelligenceOnPremise extends Engine
     public $engine;
 
     /**
+     * The tier of each data file, as getProduct() and the property metadata
+     * name them.
+     */
+    private const DATA_TIERS = ['IPIV4Asn', 'IPIV4Lite', 'IPIV4Enterprise'];
+
+    /**
      * The synthetic properties added by this engine. The IP address supplied
      * as evidence is echoed back in the results (ip-intelligence-dotnet
      * parity).
@@ -78,6 +84,7 @@ class IpIntelligenceOnPremise extends Engine
         'ip' => [
             'name' => 'Ip',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IP_DESCRIPTION,
             'component' => 'Network'
@@ -85,6 +92,7 @@ class IpIntelligenceOnPremise extends Engine
         'ipv6' => [
             'name' => 'IpV6',
             'type' => 'IpAddress',
+            'datafiles' => self::DATA_TIERS,
             'category' => 'Network',
             'description' => Constants::IPV6_DESCRIPTION,
             'component' => 'Network'
@@ -97,6 +105,12 @@ class IpIntelligenceOnPremise extends Engine
      * @var array<string>
      */
     private array $evidenceKeys = [];
+
+    /**
+     * The filter for $evidenceKeys, made when it is first asked for. It is
+     * null again when those keys are read again.
+     */
+    private ?BasicListEvidenceKeyFilter $evidenceKeyFilter = null;
 
     /**
      * A position given for a name the engine was not created with, which
@@ -128,6 +142,20 @@ class IpIntelligenceOnPremise extends Engine
      * @var array<string, array<string, string>>
      */
     private array $readProperties = [];
+
+    /**
+     * Shared with each result made from the data set in use, or null when
+     * there is none.
+     */
+    private ?DataSetProperties $dataSetProperties = null;
+
+    /**
+     * Each property of the data set that is not available, keyed by the
+     * lowercase name. Built with the table of every available property.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $excludedProperties = [];
 
     /**
      * Uses the engine the extension builds once, when PHP starts, from the
@@ -273,7 +301,7 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function getEvidenceKeyFilter(): BasicListEvidenceKeyFilter
     {
-        return new BasicListEvidenceKeyFilter($this->evidenceKeys);
+        return $this->evidenceKeyFilter ??= new BasicListEvidenceKeyFilter($this->evidenceKeys);
     }
 
     public function processInternal(FlowData $flowData): void
@@ -332,10 +360,20 @@ class IpIntelligenceOnPremise extends Engine
      */
     public function refreshData(?string $fileName = null): void
     {
+        // Results already made keep the properties of their own data set,
+        // which are read before the native engine moves to the new one.
+        $kept = $this->dataSetProperties === null
+            ? null
+            : $this->getProperties();
+
         if ($fileName === null) {
             $this->engine->refreshData();
         } else {
             $this->engine->refreshData($fileName);
+        }
+        if ($kept !== null) {
+            $this->dataSetProperties->keep($kept);
+            $this->dataSetProperties = null;
         }
 
         // The metadata follows the new data file. The positions do not, as
@@ -418,6 +456,31 @@ class IpIntelligenceOnPremise extends Engine
         }
 
         return $this->readProperties[$key];
+    }
+
+    /**
+     * The properties of the data set in use, for results made from it.
+     *
+     * @internal
+     */
+    public function getDataSetProperties(): DataSetProperties
+    {
+        return $this->dataSetProperties ??= new DataSetProperties();
+    }
+
+    /**
+     * A property of the data set the engine was not created with, such as
+     * one only a later data file has.
+     *
+     * @return null|array<string, mixed>
+     * @throws \Exception
+     */
+    public function getExcludedProperty(string $propertyName): ?array
+    {
+        // The two tables are built together.
+        $this->getProperties();
+
+        return $this->excludedProperties[strtolower($propertyName)] ?? null;
     }
 
     /**
@@ -541,6 +604,7 @@ class IpIntelligenceOnPremise extends Engine
             $evidenceKeysList[] = strtolower($evidences->get($i));
         }
         $this->evidenceKeys = $evidenceKeysList;
+        $this->evidenceKeyFilter = null;
 
         // PHP constructs this class on every request, so the table of every
         // property is built when it is first read (see __get), and a read
@@ -566,17 +630,22 @@ class IpIntelligenceOnPremise extends Engine
         $this->requiredNames();
         $propertiesInternal = $this->engine->getMetaData()->getProperties();
         $properties = [];
+        $this->excludedProperties = [];
         for ($i = 0; $i < $propertiesInternal->getSize(); ++$i) {
             $property = $propertiesInternal->getByIndex($i);
+            $metaData = [
+                'name' => $property->getName(),
+                'type' => $property->getType(),
+                'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
+                'category' => $property->getCategory(),
+                'description' => $property->getDescription(),
+                'component' => $this->getComponentName($property)
+            ];
+            $key = strtolower($metaData['name']);
             if ($property->getAvailable()) {
-                $properties[strtolower($property->getName())] = [
-                    'name' => $property->getName(),
-                    'type' => $property->getType(),
-                    'datafiles' => SwigHelpers::vectorToArray($property->getDataFilesWherePresent()),
-                    'category' => $property->getCategory(),
-                    'description' => $property->getDescription(),
-                    'component' => $this->getComponentName($property)
-                ];
+                $properties[$key] = $metaData;
+            } else {
+                $this->excludedProperties[$key] = $metaData + ['available' => false];
             }
         }
 
@@ -640,7 +709,7 @@ class IpIntelligenceOnPremise extends Engine
             foreach ($keys as $key) {
                 $key = strtolower($key);
                 if (strncmp($key, $prefix, strlen($prefix)) !== 0
-                    || !isset($lowered[$key])
+                    || !is_scalar($lowered[$key] ?? null)
                 ) {
                     continue;
                 }

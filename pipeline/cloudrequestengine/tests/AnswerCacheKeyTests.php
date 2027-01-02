@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -56,8 +56,8 @@ class AnswerKeyArrayCache extends DataKeyedCache
 /**
  * A page's scripts send their answers as query and cookie values whose name
  * starts 51D_ and changes with each script, so the cloud service lists none
- * of them among its evidence keys. The Cloud Request Engine accepts them,
- * which puts them in the cache key, so two requests that differ only in an
+ * of them among its evidence keys. The Cloud Request Engine accepts them, and
+ * they are part of the cache key, so two requests that differ only in an
  * answer each reach the cloud service and get their own response, and the
  * same answer again is served from the cache.
  */
@@ -103,14 +103,12 @@ class AnswerCacheKeyTests extends TestCase
     }
 
     /**
-     * A value whose name does not start 51D_, or that arrives under a
-     * prefix other than query or cookie, is not an answer. It is still sent,
-     * but it is not part of the cache key, so the second request is served
-     * from the cache as before.
+     * A value whose name does not start 51D_, and that the cloud service
+     * does not list, is not part of the cache key.
      */
     public function testAValueThatIsNotAnAnswerIsNotPartOfTheCacheKey(): void
     {
-        foreach (['query.x51D_k3', 'header.51D_k3', 'server.51D_k3'] as $key) {
+        foreach (['query.x51D_k3', 'header.x51D_k3', 'server.x51D_k3'] as $key) {
             $pipeline = $this->pipeline();
             $this->answerFor($pipeline, $key, '1|first');
             $this->answerFor($pipeline, $key, '1|second');

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -138,9 +138,9 @@ echo "</dt>";
 echo "<dd>";
 
 if ($result->location->country->hasValue) {
-    echo $result->location->country->value;
+    echo htmlspecialchars(strval($result->location->country->value));
 } else {
-    echo "Unknown (" . $result->location->country->noValueMessage . ")";
+    echo htmlspecialchars("Unknown (" . $result->location->country->noValueMessage . ")");
 }
 
 echo "</dd>";
@@ -263,12 +263,12 @@ in the JSON endpoint provided data
         // callback function below, which then displays the results.
         fod.complete(function (data) {
             if(data.location){
-                document.getElementById('countryclient').innerHTML = data.location.country;
-                document.getElementById('stateclient').innerHTML = data.location.state;
-                document.getElementById('countyclient').innerHTML = data.location.county;
-                document.getElementById('townclient').innerHTML = data.location.town;
+                document.getElementById('countryclient').textContent = data.location.country;
+                document.getElementById('stateclient').textContent = data.location.state;
+                document.getElementById('countyclient').textContent = data.location.county;
+                document.getElementById('townclient').textContent = data.location.town;
             } else {
-                document.getElementById('countryclient').innerHTML = 'Location data is empty. This probably means that something has gone wrong with the JavaScript evaluation.';
+                document.getElementById('countryclient').textContent = 'Location data is empty. This probably means that something has gone wrong with the JavaScript evaluation.';
             }
        }, 'location');
     }

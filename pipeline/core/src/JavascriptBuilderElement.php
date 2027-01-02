@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -101,6 +101,17 @@ class JavascriptBuilderElement extends FlowElement
      * usable value.
      */
     private const DEFAULT_SEQUENCE = 1;
+
+    /**
+     * The Evidence keys the element accepts, in lower case, as the Accepted
+     * Evidence section of its specification lists them.
+     */
+    private const ACCEPTED_EVIDENCE = [
+        'header.host',
+        'header.protocol',
+        Constants::EVIDENCE_OBJECT_NAME,
+        Constants::EVIDENCE_ENABLE_COOKIES,
+    ];
 
     /**
      * The largest sequence the SequenceElement counts from, so that adding
@@ -344,24 +355,26 @@ class JavascriptBuilderElement extends FlowElement
     }
 
     /**
-     * The JavaScriptBuilder captures query string evidence and
-     * headers for detecting whether the request is http or https.
+     * The JavaScriptBuilder accepts the four Evidence keys its
+     * specification names, being the host and protocol headers for the
+     * callback URL and the two query values that choose the script's object
+     * name and whether it writes cookies, and no other query key. The Flow
+     * Data keeps the other query keys, see Pipeline::keepsEvidenceKey().
+     *
+     * The filter gives both headers for the Vary header of a client side
+     * response, which names them whether or not the request has them.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+     * @see https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/features/advertize-accepted-evidence.md#vary-header
      */
     public function getEvidenceKeyFilter(): EvidenceKeyFilter
     {
         $filter = new EvidenceKeyFilter();
 
-        $filter->filterEvidenceKey = function ($key) {
-            if (strpos($key, 'query.') === 0) {
-                return true;
-            }
-
-            if ($key == 'header.host' || $key == 'header.protocol') {
-                return true;
-            }
-
-            return false;
+        $filter->filterEvidenceKey = static function (string $key): bool {
+            return in_array($key, self::ACCEPTED_EVIDENCE, true);
         };
+        $filter->setVaryKeys(['header.host', 'header.protocol']);
 
         return $filter;
     }
@@ -377,7 +390,7 @@ class JavascriptBuilderElement extends FlowElement
             $vars[$key] = $value;
         }
 
-        $vars['_jsonObject'] = json_encode($flowData->jsonbundler->json);
+        $vars['_jsonObject'] = JsonBundlerElement::encode($flowData->jsonbundler->json);
 
         // Generate URL and autoUpdate params
         $protocol = $this->settings['_protocol'];
@@ -419,7 +432,9 @@ class JavascriptBuilderElement extends FlowElement
             $this->invalidUrlLogged = true;
             $flowData->pipeline->log(
                 'error',
-                'The generated URL ' . self::quotedForLog($url->url) .
+                'The generated URL ' . self::quotedForLog(
+                    ErrorLogText::from($flowData->pipeline->flowElements, $url->url, $flowData)
+                ) .
                 ' is not valid, so the JavaScript has no callback URL. ' .
                 "Check the JavaScript builder's protocol, host and " .
                 'endpoint, and the protocol and host evidence. ' .
@@ -455,9 +470,9 @@ class JavascriptBuilderElement extends FlowElement
         $vars['_sequence'] = $sequence === null
             ? self::DEFAULT_SEQUENCE : self::getSequence($sequence->get('sequence'));
 
-        $enableCookies = $flowData->evidence->get('query.fod-js-enable-cookies');
-        if ($enableCookies !== null) {
-            $vars['_enableCookies'] = strtolower($enableCookies) === 'true';
+        $enableCookies = $flowData->evidence->get(Constants::EVIDENCE_ENABLE_COOKIES);
+        if (is_scalar($enableCookies)) {
+            $vars['_enableCookies'] = strtolower((string) $enableCookies) === 'true';
         }
 
         // The page request can ask for a different object name. A name that
@@ -481,7 +496,7 @@ class JavascriptBuilderElement extends FlowElement
         }
 
         $vars['_parameters'] = json_encode(
-            (object) $this->getParameters($flowData->evidence->getAll())
+            (object) $this->getParameters($flowData->evidence->getAllAccepted())
         );
 
         $output = $this->minify
@@ -560,14 +575,15 @@ class JavascriptBuilderElement extends FlowElement
      * session id that differs on every page view would stop it ever
      * matching, so the cached response would be thrown away and the
      * snippets would run again on every page. A sealed Human Confidence
-     * result and its page id are left out as well. Keys and values are
-     * encoded as the .NET builder encodes them.
+     * result and its page id are left out as well, and so are the keys in
+     * Constants::EVIDENCE_NEVER_PASSED_ON. Keys and values are encoded as
+     * the .NET builder encodes them.
      *
      * Evidence keys ignore letter case and arrive in the letters they were
      * first set with, so each key is lowered before it is matched against
      * the names left out, which are held in lower case.
      *
-     * @param array<string, mixed> $evidence All the evidence
+     * @param array<string, mixed> $evidence The accepted evidence
      * @return array<string, string>
      */
     private function getParameters(array $evidence): array
@@ -577,6 +593,7 @@ class JavascriptBuilderElement extends FlowElement
             if (
                 stripos($key, 'query.') !== 0 ||
                 in_array(strtolower($key), self::EXCLUDED_PARAMETERS, true) ||
+                in_array(strtolower($key), Constants::EVIDENCE_NEVER_PASSED_ON, true) ||
                 !is_scalar($value)
             ) {
                 continue;

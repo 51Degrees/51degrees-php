@@ -44,8 +44,10 @@ Translation Engine specification.
   read from disk.
 - `addTranslation`, a property of the source element and the property its
   translation goes in.
-- `setFixedLanguage`, a locale to always translate into, such as `en_GB`.
-  Otherwise the locale comes from the evidence.
+- `setFixedLanguage`, a locale to always translate into, such as `fr_FR`,
+  or a language such as `fr`, which means the first locale of it in
+  alphabetical order that has a source. Otherwise the locale comes from the
+  evidence.
 - `setMissingTranslationBehavior`, being `Original` (the default),
   `EmptyString` or `FlowError`, in any case.
 - `setElementDataKey`, the engine's own element data key, `translation`
@@ -70,8 +72,9 @@ $countryTranslation = (new TranslationEngineBuilder())
 ```
 
 `build()` refuses an engine that would translate nothing, being one with no
-source element, no translation, no source, or no source for its fixed
-language, and `addSource` refuses a source whose name gives no locale.
+source element, no translation, or no source, and `addSource` refuses a source
+whose name gives no locale. A fixed language with no source gives what
+`setMissingTranslationBehavior` says for every value.
 
 ## Configuration file
 
@@ -82,8 +85,10 @@ specification, or the same names in camelCase, the style other PHP elements'
 settings use.
 
 - `SourceElementDataKey`, the element whose values are translated. Required.
-- `FixedLanguage`, a locale to always translate into, such as `en_GB`.
-  Otherwise the locale comes from the evidence.
+- `FixedLanguage`, a locale to always translate into, such as `fr_FR`,
+  or a language such as `fr`, which means the first locale of it in
+  alphabetical order that has a source. Otherwise the locale comes from the
+  evidence.
 - `MissingTranslationBehavior`, being `Original` (the default), `EmptyString`
   or `FlowError`, in any case.
 

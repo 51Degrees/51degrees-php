@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -147,6 +147,38 @@ class RequestLineDecisionTests extends TestCase
     }
 
     /**
+     * The elements are asked once for each update of a property list, and
+     * the answer is the one for the lists they have.
+     */
+    public function testElementsAreAskedOnceForEachPropertyListUpdate()
+    {
+        $keys = array_merge(self::KEYS, ['server.request-scheme']);
+        $element = new class ([]) extends KeyCountingElement {
+            /**
+             * @param array<string> $keys The Evidence keys to accept
+             */
+            public function accept(array $keys): void
+            {
+                $this->keys = $keys;
+                $this->updatePropertyList();
+            }
+        };
+        $pipeline = self::pipeline([$element]);
+        $this->assertSame([], array_intersect($keys, array_keys(self::request($pipeline))));
+
+        $element->accept($keys);
+        for ($i = 0; $i < self::REQUESTS; ++$i) {
+            $this->assertSame($keys, array_values(array_intersect($keys, array_keys(self::request($pipeline)))));
+        }
+
+        $element->accept([]);
+        $this->assertSame([], array_intersect($keys, array_keys(self::request($pipeline))));
+        $checks = $element->checksOf($keys);
+        self::request($pipeline);
+        $this->assertSame($checks, $element->checksOf($keys));
+    }
+
+    /**
      * Where an element accepts the request line, a later request asks each
      * element about each of the three keys once, which is Evidence::set
      * checking every value it is given, and no more. Before the decision
@@ -212,5 +244,25 @@ class RequestLineDecisionTests extends TestCase
         $flowData->evidence->setFromWebRequest(['REQUEST_METHOD' => 'GET'], [], []);
 
         $this->assertSame(0, $element->checksOf(self::KEYS));
+    }
+
+    /**
+     * Whether the scheme is asked for is decided once as well, and a request
+     * with no connection asks nothing.
+     */
+    public function testTheSchemeIsDecidedOnce()
+    {
+        foreach ([['server.request-scheme'], []] as $accepted) {
+            $element = new KeyCountingElement($accepted);
+            $pipeline = self::pipeline([$element]);
+            $pipeline->createFlowData()->evidence->setFromWebRequest([], [], []);
+            $this->assertSame(0, $element->checksOf(['server.request-scheme']));
+            $added = $accepted === [] ? 0 : 1;
+            for ($i = 0; $i < self::REQUESTS; ++$i) {
+                self::request($pipeline);
+                // Setting a value asks the element about it again.
+                $this->assertSame(1 + ($i + 1) * $added, $element->checksOf(['server.request-scheme']));
+            }
+        }
     }
 }

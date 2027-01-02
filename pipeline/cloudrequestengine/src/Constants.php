@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -81,6 +81,12 @@ class Constants
     // Message when single error is returned from cloud service
     public const EXCEPTION_CLOUD_ERROR =
             "Error returned from 51Degrees cloud service: '%s'";
+
+    // Follows the message of a failed request where the response says when to
+    // ask again. The placeholder is the value of its Retry-After header, a
+    // number of seconds or a date.
+    public const MESSAGE_RETRY_AFTER =
+            " The Retry-After header of the response is '%s'.";
 
     // Logged for each entry of the warnings array in a response.
     public const MESSAGE_CLOUD_WARNING =
@@ -207,6 +213,47 @@ class Constants
         'resource', 'license', 'licence', 'values',
     ];
 
+    // Evidence names that usage sharing never shares, so the request never
+    // carries them, matched as the whole key or after a dot. See
+    // CloudRequestEngine::usageSharingMayShare().
+    public const NEVER_SHARED_EVIDENCE_NAMES = [
+        'request-query', 'request-path',
+    ];
+
+    // Evidence names sent only where an element in the Pipeline accepts the
+    // key, matched as the whole key or after a dot. The cloud service needs
+    // them to create a 51Did from a hashed email. See
+    // CloudRequestEngine::usageSharingMayShare().
+    public const ACCEPTED_ONLY_EVIDENCE_NAMES = [
+        'id.email', 'id.salt',
+    ];
+
+    // Evidence that says how the request reached this Pipeline, sent only
+    // where the cloud service's own list of evidence keys has it. See
+    // CloudRequestEngine::getContent().
+    public const HOW_IT_ARRIVED_KEYS = [
+        'server.request-scheme', 'header.forwarded',
+        'header.x-origin-proto', 'header.x-forwarded-proto',
+    ];
+
+    // The header key that usage sharing never shares, matched as the whole
+    // key or after a dot. Cookies are shared one at a time, under the
+    // cookie prefix, where their names allow.
+    public const COOKIE_HEADER_KEY = 'header.cookie';
+
+    // The header key the request never carries, matched as the whole key.
+    // Every value is sent without its prefix, and request-method is always
+    // the method of the request line, from server.request-method.
+    public const REQUEST_METHOD_HEADER_KEY = 'header.request-method';
+
+    // The headers that are for this server only, matched as the whole key or
+    // after a dot. The request never carries them, whatever the cloud service
+    // lists.
+    public const CREDENTIAL_HEADER_KEYS = ['authorization', 'proxy-authorization'];
+
+    // The header that holds the address of the page before.
+    public const REFERER_HEADER_KEY = 'referer';
+
     // Evidence names, under any prefix, that belong to one visitor. A
     // request carrying one goes to the service whatever the cache holds, and
     // its response is not stored. See CloudRequestEngine::bypassesCache().
@@ -237,8 +284,9 @@ class Constants
         . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}'
         . '\x{205F}\x{3000}]*\z/u';
 
-    // warning message to be shown for conflicted evidences
-    public const WARNING_MESSAGE = "'%s=>%s' evidence conflicts with ";
+    // The warning where pieces of Evidence share one name after the prefix. The
+    // placeholder is the key whose value is used. The other keys follow it.
+    public const WARNING_MESSAGE = "'%s' evidence conflicts with ";
 
     // The suffix that is used to identify a TAC in evidence.
     // https://en.wikipedia.org/wiki/Type_Allocation_Code

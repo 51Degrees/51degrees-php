@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -39,4 +39,27 @@ class Constants
      * for the client side object.
      */
     public const EVIDENCE_OBJECT_NAME = 'query.fod-js-object-name';
+
+    /**
+     * The evidence key the page request uses to say whether the client side
+     * script may write cookies.
+     */
+    public const EVIDENCE_ENABLE_COOKIES = 'query.fod-js-enable-cookies';
+
+    /**
+     * Keys that are never passed on, whichever Flow Element accepts them, in
+     * lower case and matched as whole keys. A service that trusts forwarded
+     * Evidence reads these names as what a front server received. The Cloud
+     * Request Engine and the JavaScript Builder leave them out.
+     */
+    public const EVIDENCE_NEVER_PASSED_ON = [
+        'query.signature',
+        'query.signature-input',
+        'query.signature-agent',
+        'query.host',
+        'query.protocol',
+        'query.request-method',
+        'query.request-path',
+        'query.request-query',
+    ];
 }

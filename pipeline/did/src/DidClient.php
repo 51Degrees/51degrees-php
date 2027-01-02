@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -513,7 +513,10 @@ final class DidClient
         if (is_array($json) && array_key_exists('valid', $json)
             && ($status === 200 || $status === 400)
         ) {
-            return VerifyResponse::fromResponse($status, $response['body']);
+            return VerifyResponse::fromResponse(
+                $status,
+                $this->cloud->withoutLicenseKey($response['body'])
+            );
         }
         if ($status === 400) {
             throw new InvalidArgumentException(
@@ -737,7 +740,7 @@ final class DidClient
         }
         try {
             $json = json_decode(
-                $response['body'],
+                $this->cloud->withoutLicenseKey($response['body']),
                 false,
                 512,
                 JSON_THROW_ON_ERROR
@@ -1006,8 +1009,9 @@ final class DidClient
      * refused before it is even read, because the figure is client policy
      * for obviously hostile input and not a property of the format. Then a
      * string that {@see FodId::tryFromBase64()} does not read as a 51Did is
-     * refused with the status named, so a malformed value costs no use and
-     * the caller learns the specific reason rather than a generic one.
+     * refused with the status named, and the payload version where that is
+     * the reason, so a malformed value costs no use and the caller learns
+     * the specific reason rather than a generic one.
      */
     private static function wireForm(FodId|string $fodId): string
     {
@@ -1021,9 +1025,12 @@ final class DidClient
         if (is_string($fodId)) {
             $read = FodId::tryFromBase64($fodId);
             if (!$read->ok) {
+                $version = $read->payloadVersion === null
+                    ? ''
+                    : ', payload version ' . $read->payloadVersion;
                 throw new InvalidArgumentException(
                     'The value is not a 51Did (' . $read->status->value
-                    . '), so it was refused without calling the cloud.'
+                    . $version . '), so it was refused without calling the cloud.'
                 );
             }
         }
@@ -1059,6 +1066,16 @@ final class DidClient
             $form,
             $extraHeaders
         );
+    }
+
+    /**
+     * Leaves the keys out of what var_dump() and print_r() show.
+     *
+     * @return array<string, string>
+     */
+    public function __debugInfo(): array
+    {
+        return ['endpoint' => $this->endpoint];
     }
 
     /**

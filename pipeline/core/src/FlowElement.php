@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -128,6 +128,28 @@ class FlowElement
     }
 
     /**
+     * The text of a log entry about an error of any FlowElement, as it is
+     * to be logged, and as the message of an AggregateException holds it.
+     * The JavaScript builder also asks for a generated URL that is not
+     * valid, before it logs it, and the agent signature element for the texts
+     * of its entries about a request. Every element of the Pipeline is asked
+     * in turn, and one that throws leaves the text as it was. An element can
+     * override this to change the text, as the Cloud Request Engine does. The
+     * error itself is kept as it is.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+     *
+     * @param string $text the error's message, or the other text to be logged
+     * @param null|FlowData $flowData the FlowData the error is recorded in,
+     *   or null for an error met where there is none, as when a Pipeline
+     *   fails to build
+     */
+    public function errorLogText(string $text, ?FlowData $flowData): string
+    {
+        return $text;
+    }
+
+    /**
      * Get properties
      * Usually overridden by specific FlowElements.
      *
@@ -143,6 +165,7 @@ class FlowElement
      * This is used by elements that are only aware of their properties
      * at a later stage, such as cloud request based FlowElements or
      * FlowElements that change their properties later based on new datafiles.
+     * It also covers the Evidence the element accepts.
      */
     public function updatePropertyList(): void
     {

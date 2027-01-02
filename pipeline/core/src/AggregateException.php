@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -27,8 +27,8 @@ namespace fiftyone\pipeline\core;
 
 /**
  * Every error kept under one key of FlowData::$errors, in the order each was
- * added. The message holds each error's message on a line of its own, and
- * the previous exception is the first error.
+ * added. The message holds each error's message on a line of its own, as the
+ * Pipeline logs it, and the previous exception is the first error.
  *
  * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/exception-handling.md
  */
@@ -41,11 +41,14 @@ class AggregateException extends \Exception
 
     /**
      * @param array<\Throwable> $errors
+     * @param null|array<string> $texts each error's message as the message
+     *   of this exception holds it, in the same order, or null for each
+     *   message as it is
      */
-    public function __construct(array $errors)
+    public function __construct(array $errors, ?array $texts = null)
     {
         $this->errors = array_values($errors);
-        $messages = array_map(
+        $messages = $texts ?? array_map(
             static fn (\Throwable $error): string => $error->getMessage(),
             $this->errors
         );

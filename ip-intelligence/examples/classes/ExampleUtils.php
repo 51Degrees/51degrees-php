@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -624,7 +624,17 @@ class ExampleUtils
             return '(' . $apv->noValueMessage . ')';
         }
 
-        $value = $apv->value;
+        return self::formatRawValue($apv->value);
+    }
+
+    /**
+     * Format a value, each weighted value as the value followed by its raw
+     * weighting in brackets.
+     *
+     * @param mixed $value
+     */
+    private static function formatRawValue($value): string
+    {
         if (is_bool($value)) {
             return $value ? 'true' : 'false';
         }
@@ -634,7 +644,7 @@ class ExampleUtils
             foreach ($value as $item) {
                 if (is_array($item) && array_key_exists('value', $item)) {
                     $weight = $item['rawweighting'] ?? '';
-                    $parts[] = $item['value'] . ' (' . $weight . ')';
+                    $parts[] = self::formatRawValue($item['value']) . ' (' . $weight . ')';
                 } else {
                     $parts[] = (string) $item;
                 }
@@ -686,6 +696,30 @@ class ExampleUtils
             // The property is not present for this engine / resource key /
             // data file. Report it rather than aborting the whole example.
             fwrite($output, sprintf("\t%s: (not available - %s)\n", $name, $e->getMessage()));
+        }
+    }
+
+    /**
+     * Write the values of each property with their weightings. Every IP
+     * Intelligence property has one, and getWeighted gives it as a list of
+     * values, each with its raw weighting, even where there is a single
+     * answer. A raw weighting of 65535 is the full weighting. A property
+     * the results don't have is left out.
+     *
+     * @param mixed $data The IP Intelligence ElementData
+     * @param array<string> $names
+     * @param resource $output
+     */
+    public static function outputWeightings($data, array $names, $output): void
+    {
+        fwrite($output, "Weightings:\n");
+        foreach ($names as $name) {
+            try {
+                $weighted = $data->getWeighted($name);
+            } catch (\Exception $e) {
+                continue;
+            }
+            fwrite($output, sprintf("\t%s: %s\n", $name, self::formatValue($weighted)));
         }
     }
 

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -30,6 +30,7 @@ use fiftyone\pipeline\core\ElementDataDictionary;
 use fiftyone\pipeline\core\EvidenceKeyFilter;
 use fiftyone\pipeline\core\FlowData;
 use fiftyone\pipeline\core\FlowElement;
+use fiftyone\pipeline\core\JavascriptBuilderElement;
 use fiftyone\pipeline\core\Logger;
 use fiftyone\pipeline\core\Pipeline;
 use fiftyone\pipeline\core\tests\classes\ErrorFlowData;
@@ -205,6 +206,30 @@ class EarlierReleaseCodeTests extends TestCase
             $pipeline->getEvidenceKeyFilter()->filterEvidenceKey('header.user-agent')
         );
         $this->assertCount(1, self::warningsNaming($logger, "'filterEvidenceKey'"));
+    }
+
+    /**
+     * A class of an application's own that gives the JavaScript Builder
+     * another filter function has that function used.
+     */
+    public function testAFilterFunctionOnTheJavascriptBuildersFilterIsUsed(): void
+    {
+        $builder = new class () extends JavascriptBuilderElement {
+            public function getEvidenceKeyFilter(): EvidenceKeyFilter
+            {
+                $filter = parent::getEvidenceKeyFilter();
+                $filter->filterEvidenceKey = static fn (string $key): bool => $key === 'header.x-own';
+
+                return $filter;
+            }
+        };
+
+        $this->assertTrue($builder->filterEvidenceKey('header.X-Own'));
+        $this->assertFalse($builder->filterEvidenceKey('header.host'));
+        $this->assertSame(
+            ['header.host', 'header.protocol'],
+            $builder->getEvidenceKeyFilter()->getVaryKeys()
+        );
     }
 
     /**

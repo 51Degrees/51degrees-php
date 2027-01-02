@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -159,6 +159,26 @@ final class HumanConfidenceTransactions
         }
 
         return $transaction;
+    }
+
+    /**
+     * The transaction kept for the page id, which stays kept, or null where
+     * none is. Private as take() is. The Cloud Request Engine calls it only
+     * to leave the transaction out of error messages and log entries.
+     */
+    // @phpstan-ignore-next-line The Cloud Request Engine calls it in this class's scope.
+    private function peek(?string $pageId): ?string
+    {
+        if ($pageId === null || $pageId === '') {
+            return null;
+        }
+        $file = $this->file($pageId);
+        if (!is_file($file) || $this->folderRefusal() !== null) {
+            return null;
+        }
+        $transaction = self::quietly(fn () => file_get_contents($file));
+
+        return is_string($transaction) && $transaction !== '' ? $transaction : null;
     }
 
     /**

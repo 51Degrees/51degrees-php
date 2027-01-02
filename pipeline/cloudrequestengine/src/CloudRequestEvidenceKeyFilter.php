@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -29,21 +29,35 @@ use fiftyone\pipeline\core\BasicListEvidenceKeyFilter;
 
 /**
  * The Evidence the Cloud Request Engine accepts, being the evidence keys the
- * cloud service lists and every page script's answer, as isAnswerKey says.
+ * cloud service lists that a request can carry, every page script's answer, as
+ * isAnswerKey says, and the sealed Human Confidence result with its page id, which the engine reads
+ * itself.
  * The answers have names that change with each script, so the service's
- * list cannot hold every one. Accepting them puts them in the cache key, so two
+ * list cannot hold every one. They are part of the cache key, so two
  * requests that differ only in an answer never share a cached response.
- * The list holds the listed keys alone.
+ * The list holds those listed keys.
  */
 class CloudRequestEvidenceKeyFilter extends BasicListEvidenceKeyFilter
 {
     /**
      * @param string $key key to check in the filter
-     * @return bool whether the key is listed or is an answer
+     * @return bool whether the key is listed, is an answer, or is one the
+     *   engine redeems a sealed Human Confidence result with
      */
     public function filterEvidenceKey(string $key): bool
     {
-        return parent::filterEvidenceKey($key) || self::isAnswerKey($key);
+        return parent::filterEvidenceKey($key) || self::isAnswerKey($key) ||
+            self::isRedeemKey($key);
+    }
+
+    /**
+     * Whether an Evidence key is the sealed Human Confidence result or its
+     * page id, in any letter case.
+     */
+    public static function isRedeemKey(string $key): bool
+    {
+        return strcasecmp($key, SealedHumanConfidence::EVIDENCE) === 0 ||
+            strcasecmp($key, SealedHumanConfidence::PAGE_EVIDENCE) === 0;
     }
 
     /**

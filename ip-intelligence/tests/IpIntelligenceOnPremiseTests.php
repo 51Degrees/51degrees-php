@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -38,6 +38,7 @@ use fiftyone\pipeline\ipintelligence\tests\classes\Constants;
 use fiftyone\pipeline\ipintelligence\tests\classes\RecordingResults;
 use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\PipelineBuilder;
+use fiftyone\pipeline\engines\MissingPropertyMessages;
 use fiftyone\pipeline\tests\PhpMessage;
 use PHPUnit\Framework\TestCase;
 
@@ -820,6 +821,74 @@ class IpIntelligenceOnPremiseTests extends TestCase
             $this->assertEquals($byName, $this->valuesOf($named, $names));
         } finally {
             $named->close();
+        }
+    }
+
+    /**
+     * Every property of the data file, and the address, is given as a list
+     * of weighted values, which has the value get() gives.
+     */
+    public function testEveryPropertyIsGivenAsAListOfWeightedValues(): void
+    {
+        $engine = $this->buildEngine();
+        $pipeline = (new PipelineBuilder())->add($engine)->build();
+        $flowData = $pipeline->createFlowData();
+        try {
+            $flowData->evidence->set('query.client-ip', Constants::IPV4_ADDRESS);
+            $flowData->process();
+            $names = array_keys($engine->getProperties());
+            $this->assertContains('registeredname', $names);
+            foreach ($names as $name) {
+                $value = $flowData->ip->get($name);
+                $weighted = $flowData->ip->getWeighted($name);
+                if (!$value->hasValue) {
+                    $this->assertSame($value->noValueMessage, $weighted->noValueMessage, $name);
+                } elseif (is_array($value->value)) {
+                    $this->assertSame($value->value, $weighted->value, $name);
+                } else {
+                    $this->assertSame([['value' => $value->value, 'rawweighting' => 65535]], $weighted->value, $name);
+                }
+            }
+        } finally {
+            $flowData->close();
+            $pipeline->close();
+        }
+    }
+
+    /**
+     * A property of the data file that the engine was not created with is
+     * excluded from its configuration. The list still has only what can be
+     * read.
+     */
+    public function testAPropertyThatIsNotInTheNamesIsExcluded(): void
+    {
+        $none = $this->buildEngine();
+        try {
+            $names = array_column(array_diff_key($none->getProperties(), ['ip' => 0, 'ipv6' => 0]), 'name');
+        } finally {
+            $none->close();
+        }
+        $this->assertGreaterThan(1, count($names));
+
+        $named = $this->buildEngineWith([$names[0]]);
+        $pipeline = (new PipelineBuilder())->add($named)->build();
+        $flowData = $pipeline->createFlowData();
+        try {
+            $flowData->evidence->set('query.client-ip', Constants::IPV4_ADDRESS);
+            $flowData->process();
+            $this->assertSame([strtolower($names[0]), 'ip', 'ipv6'], array_keys($named->getProperties()));
+            foreach (array_slice($names, 1) as $name) {
+                $message = '';
+                try {
+                    $flowData->ip->get($name);
+                } catch (\Exception $e) {
+                    $message = $e->getMessage();
+                }
+                $this->assertStringContainsString(MissingPropertyMessages::PROPERTY_EXCLUDED, $message);
+            }
+        } finally {
+            $flowData->close();
+            $pipeline->close();
         }
     }
 

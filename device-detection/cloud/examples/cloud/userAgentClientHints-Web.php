@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -204,13 +204,13 @@ Utils::setResponseHeader($flowData);
             </thead>
             <tbody>
             <?php
-                $evidences = $pipeline->getElement("device")->filterEvidence($flowData);
+                $evidences = $pipeline->getElement("cloud-response")->filterEvidence($flowData);
                 foreach ($evidences as $key => $value) {
                     if (strpos($key, strtolower("header.sec-ch")) !== false
                         || strpos($key, strtolower("header.user-agent")) !== false) {
                         echo "<tr class='c-eg-table__row c-eg-table__row--used'>";
-                        echo "<td class='c-eg-table__cell c-eg-table__cell--key'>" . strVal($key) . "</td>";
-                        echo "<td class='c-eg-table__cell'>" . strVal($value) . "</td>";
+                        echo "<td class='c-eg-table__cell c-eg-table__cell--key'>" . htmlspecialchars(strval($key)) . "</td>";
+                        echo "<td class='c-eg-table__cell'>" . htmlspecialchars(strval($value)) . "</td>";
                         echo "</tr>";
                     }
                 }
@@ -230,15 +230,15 @@ Utils::setResponseHeader($flowData);
                 </tr>
             </thead>
             <tbody>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php echo $device->hardwarevendor->hasValue ? $device->hardwarevendor->value : $device->hardwarevendor->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php echo $device->hardwarename->hasValue ? implode(", ", $device->hardwarename->value) : $device->hardwarename->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php echo $device->devicetype->hasValue ? $device->devicetype->value : $device->devicetype->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php echo $device->platformvendor->hasValue ? $device->platformvendor->value : $device->platformvendor->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php echo $device->platformname->hasValue ? $device->platformname->value : $device->platformname->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php echo $device->platformversion->hasValue ? $device->platformversion->value : $device->platformversion->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php echo $device->browservendor->hasValue ? $device->browservendor->value : $device->browservendor->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php echo $device->browsername->hasValue ? $device->browsername->value : $device->browsername->noValueMessage; ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php echo $device->browserversion->hasValue ? $device->browserversion->value : $device->browserversion->noValueMessage; ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->hardwarevendor->hasValue ? $device->hardwarevendor->value : $device->hardwarevendor->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->hardwarename->hasValue ? implode(", ", $device->hardwarename->value) : $device->hardwarename->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->devicetype->hasValue ? $device->devicetype->value : $device->devicetype->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->platformvendor->hasValue ? $device->platformvendor->value : $device->platformvendor->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->platformname->hasValue ? $device->platformname->value : $device->platformname->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->platformversion->hasValue ? $device->platformversion->value : $device->platformversion->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->browservendor->hasValue ? $device->browservendor->value : $device->browservendor->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->browsername->hasValue ? $device->browsername->value : $device->browsername->noValueMessage)); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php echo htmlspecialchars(strval($device->browserversion->hasValue ? $device->browserversion->value : $device->browserversion->noValueMessage)); ?></td></tr>
             </tbody>
         </table>
     </div>

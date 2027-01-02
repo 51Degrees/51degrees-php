@@ -1,0 +1,38 @@
+{
+  "base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1735689600;keyid=\"rsa\";tag=\"web-bot-auth\"",
+  "keys": [
+    {
+      "bits": 1536,
+      "key": {
+        "kty": "RSA",
+        "kid": "rsa-1536",
+        "alg": "PS512",
+        "n": "tqMNI4hq64FnS1Z1CGBvUrFWm-aU3vWB5ans5ITVHHgdmdetSisT7KYySeb7VQdFiL6_M8Uk300nlnHvAGuUPW0i6ulpie2bs3xIE-GtSeSRvKwbDop3Qu-M6vGhC4b6evSFOBlTmEqfb2D25n1yakev4FYUnJ7MdZiFnIO9EoBb7P1pwDXDnzGIVbX7madPIz7i4KS9rtwwFIykoGT4iQRjArxu41N6kgOd40fTzb2x52-4X25aPw2Q8TOhb5iP",
+        "e": "AQAB"
+      },
+      "signature": "HY/s64RaVOALJa4gZ4/gok/jO0bJDo9lATas8RA7WwSANZRIdqlHkOf9Qt9ofPm2seNE+Li5tjlNfvcX3uR3PGqw/Aa6jT2ymNFAcaeDK44cE2LAlj8zwXoQ121oclw+SjpukXccD4r2MLfd5wsKPxmdkWQdSOmHqfVgS2KflKwqY61pnFo88CP+zt69PcKah2zdtI2LFPg6NNt/OjmewHPT21GN/tjbaNCs9VoQSMANBJHllINw1g/4zs8uVyWJ"
+    },
+    {
+      "bits": 2047,
+      "key": {
+        "kty": "RSA",
+        "kid": "rsa-2047",
+        "alg": "PS512",
+        "n": "W-iGx5mhmuQJKnEcy5j9Vqp-wiDJUZV1y0h9mzr9-LhBC4JpR0J8c8r-5m6IKuhhYR0JPhnpRO5xRhtDtkzYdl82UrgVdwn90ZFhqCfmDr_0So6BvIDDr9AArby3xs18Oh1euDelVDaraBz1LAr-MQqDemT1Qtyzi1KizAjAF1iFefQt0ox87jIPfBbCNRSS4yygUVX2gLGUD8p-kmEh6jsJZzmIz8m2XkAUvqheDeJRNXubVGNUzEzfoR86kfrLnqRF2yvFnThnVm53TD_Ka4v4zthBBIpn0NpH2aP4myfKui3ZcX1Mk87Ou9MeQxFlUWP_FCY6m80yqIOUUbnlfQ",
+        "e": "AQAB"
+      },
+      "signature": "EYvPqhCny36a1SBp8eDXfiSMTmVJPqPGZ1L84846mawDlgKNhnxnjLohEtrHdXhE9fjN26cEUKy/XKC2pZSEhzdAvPDrsl+DQLLwsPOw9UVoaVoZNG3cK1AV5/t1++A1L1X7dTaK5JG5kvQdWR+xuSP+KLIkI73Ypt7C8kDnNK2wJyGE6kufwtb3BFfubcOGgWSGe04sfJPFmWkYsNHVoSNw/sQcosJpRJhv7ttOneyJOm4FyBk1nVhPWs87xE+/GUpla0qCU2gL595BknKSrm3esrLPxq//3LT0WUBuF104F8NPLB1ZynljBvUAi1dtZuuSz5IkRfp2H6PYg1YMHA=="
+    },
+    {
+      "bits": 2048,
+      "key": {
+        "kty": "RSA",
+        "kid": "rsa-2048",
+        "alg": "PS512",
+        "n": "os8_kxmLh15y1ViQzv9XHvyxo66UAHpIIJxfBCD59cZOg-5AjsyaQkTM9t1oABTk-hdGxwLmehnLmYwTvFJrjuAw3q83GbZIA8jl1-W2Z4bJaD7D_2oWBK9vyI1MIpep3k5fz3eWeDVkRKDP-efcFwhvy2frscNfVsNJhjwAf90Xm5zAU6BVgUQ8XNFwzcNaUu-rmJVTpTnwXkrksov7vdnpbi6H0LfgWWf1Ih_OSfNc9PmqE0misnn6WvQhLACpnMcP-hKn_VBzvKn5YOGRe-vOqeyYkJqGsSjW7BPMW2jXoDcgUU_bSqKnTgb_PCKDtHt-kpm4A4RCgMTCXEubCw",
+        "e": "AQAB"
+      },
+      "signature": "TrRnqRtHkB5T/f5USjW/qkE8aGqyaqulRVjuxokspNIBMbwaJDTr1m05JYQ5XmRDaRDQ+w98a7I3dv6sRpe8xqc34gMeA4Dm29rOjwlWpsn2Sq9GD63tUnsm3HCE1jTJVxDcIPI2Gr84LeNGu7zReBQ8Yz7pm95SHaOEs3iROqEUSUGQqVAlKNWZgFkXpLiPhQ7JsK/VCtqJ0TdMOg7o/Q2yHGoDgkQ4jTZDkBP+9grT3lLYtkEpo10Qbzxk95tReebqlSWcggkUDd5m66iJtf0kPKDZoU0A5zeCsw77neRXTxfJ548fRvq60+/DCx2+bZw9OoEWJDuM/qKiwyH+YA=="
+    }
+  ]
+}

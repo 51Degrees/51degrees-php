@@ -6,6 +6,8 @@
 location associated with an IP address, either via the 51Degrees cloud service or
 on-premise using a local data file.
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 This package is built on the
 [51Degrees Pipeline API](https://github.com/51Degrees/51degrees-php/tree/main/pipeline/core) and mirrors
 the structure of [device-detection-php](https://github.com/51Degrees/51degrees-php/tree/main/device-detection/cloud)
@@ -96,6 +98,15 @@ echo $result->ip->registeredname->value;
 That engine always holds the whole data file in memory, as
 [Running under a process manager](OnPremise.md#running-under-a-process-manager)
 explains.
+
+`getWeighted` gives any property as a list of `value` and `rawweighting`, and one
+with a single value has a list of one. The on-premise engine takes the weighting
+of that value from the data file. From the cloud it's always 65535, which is all
+of it.
+
+```php
+$flowData->ip->getWeighted('registeredname')->value[0]['rawweighting'];
+```
 
 ## Mixed
 

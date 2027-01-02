@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -55,7 +55,8 @@ class ScriptPropertyElement extends FlowElement
  * Measures what minification adds to the time a Pipeline with the
  * JavaScript Builder takes for one request, by timing the same Pipeline with
  * minification on and off in alternate rounds, and checks the median round
- * against a limit.
+ * against a limit. The time is the processor time PHP used, so time that other
+ * processes use is not counted.
  */
 class JavaScriptBuilderPerformanceTests extends TestCase
 {
@@ -76,13 +77,21 @@ class JavaScriptBuilderPerformanceTests extends TestCase
     private const REQUESTS_PER_ROUND = 10;
 
     /**
+     * New Pipelines of each kind in a round of first requests. Some systems
+     * count processor time in steps of 16 ms, so a round is longer than that.
+     */
+    private const PIPELINES_PER_ROUND = 5;
+
+    /**
      * The most minification may add to one request, in milliseconds. It is
      * twice the slowest round measured on the runners the test runs on,
      * rounded up, so that only a real change in the cost fails the test.
      */
     private const MAX_MINIFICATION_MILLISECONDS = 30;
 
-    private const NANOSECONDS_PER_MILLISECOND = 1000000;
+    private const MILLISECONDS_PER_SECOND = 1000;
+
+    private const MICROSECONDS_PER_MILLISECOND = 1000;
 
     /**
      * Debugger and coverage extensions slow the code they watch, so a time
@@ -167,35 +176,41 @@ class JavaScriptBuilderPerformanceTests extends TestCase
      * A builder keeps the templates it has minified for its own life, so a
      * Pipeline built for every request, as a PHP web page often builds it,
      * minifies the whole template in its first request. This times that
-     * first request, on a new minifying Pipeline and a new plain one in
-     * each round, and checks the median cost against the same limit.
+     * first request, on new minifying Pipelines and new plain ones in each
+     * round, and checks the median cost against the same limit.
      */
     public function testFirstRequestCostIsWithinTheLimit()
     {
         // One of each first, so that loading the classes and the template
         // file is not counted.
-        self::millisecondsPerRequest(self::pipeline(true), 1);
-        self::millisecondsPerRequest(self::pipeline(false), 1);
+        self::millisecondsPerFirstRequest(true, 1);
+        self::millisecondsPerFirstRequest(false, 1);
 
         $costs = [];
         for ($round = 0; $round < self::ROUNDS; $round++) {
-            $minified = self::pipeline(true);
-            $plain = self::pipeline(false);
-            $costs[] = self::millisecondsPerRequest($minified, 1) -
-                self::millisecondsPerRequest($plain, 1);
+            $costs[] =
+                self::millisecondsPerFirstRequest(
+                    true,
+                    self::PIPELINES_PER_ROUND
+                ) -
+                self::millisecondsPerFirstRequest(
+                    false,
+                    self::PIPELINES_PER_ROUND
+                );
         }
 
         $cost = self::median($costs);
         $summary = sprintf(
             'JavaScript Builder minification on PHP %s, %s, first request ' .
             'on a new Pipeline: cost %.3f ms (lowest %.3f, highest %.3f) ' .
-            'over %d rounds.',
+            'over %d rounds of %d Pipelines.',
             PHP_VERSION,
             PHP_OS_FAMILY,
             $cost,
             min($costs),
             max($costs),
-            self::ROUNDS
+            self::ROUNDS,
+            self::PIPELINES_PER_ROUND
         );
         fwrite(STDERR, PHP_EOL . $summary . PHP_EOL);
 
@@ -224,19 +239,52 @@ class JavaScriptBuilderPerformanceTests extends TestCase
     }
 
     /**
-     * The mean time of one request over the given number of requests.
+     * The mean processor time of one request over the given number of
+     * requests.
      */
     private static function millisecondsPerRequest(
         Pipeline $pipeline,
         int $requests
     ): float {
-        $start = hrtime(true);
+        $start = self::processorMilliseconds();
         for ($request = 0; $request < $requests; $request++) {
             $pipeline->createFlowData()->process();
         }
 
-        return (hrtime(true) - $start) /
-            self::NANOSECONDS_PER_MILLISECOND / $requests;
+        return (self::processorMilliseconds() - $start) / $requests;
+    }
+
+    /**
+     * The mean processor time of the first request of a Pipeline over the
+     * given number of new Pipelines, which are built before the time starts.
+     */
+    private static function millisecondsPerFirstRequest(
+        bool $minify,
+        int $pipelines
+    ): float {
+        $built = [];
+        for ($pipeline = 0; $pipeline < $pipelines; $pipeline++) {
+            $built[] = self::pipeline($minify);
+        }
+        $start = self::processorMilliseconds();
+        foreach ($built as $pipeline) {
+            $pipeline->createFlowData()->process();
+        }
+
+        return (self::processorMilliseconds() - $start) / $pipelines;
+    }
+
+    /**
+     * The processor time this PHP has used.
+     */
+    private static function processorMilliseconds(): float
+    {
+        $usage = getrusage();
+
+        return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) *
+            self::MILLISECONDS_PER_SECOND +
+            ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) /
+            self::MICROSECONDS_PER_MILLISECOND;
     }
 
     /**

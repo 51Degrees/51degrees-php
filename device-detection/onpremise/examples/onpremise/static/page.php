@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -98,8 +98,8 @@ use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
                         foreach (headers_list() as $header) {
                             $parts = explode(': ', $header);
                             $output("<tr class='c-eg-table__row c-eg-table__row--present'>");
-                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . $parts[0] . '</td>');
-                            $output('<td class="c-eg-table__cell">' . $parts[1] . '</td>');
+                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . htmlspecialchars($parts[0]) . '</td>');
+                            $output('<td class="c-eg-table__cell">' . htmlspecialchars($parts[1] ?? '') . '</td>');
                             $output('</tr>');
                         }
                     ?>
@@ -141,8 +141,8 @@ use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
                             } else {
                                 $output("<tr class='c-eg-table__row c-eg-table__row--present'>");
                             }
-                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . $key . '</td>');
-                            $output('<td class="c-eg-table__cell">' . $value . '</td>');
+                            $output('<td class="c-eg-table__cell c-eg-table__cell--key">' . htmlspecialchars((string) $key) . '</td>');
+                            $output('<td class="c-eg-table__cell">' . htmlspecialchars(is_scalar($value) ? (string) $value : (string) json_encode($value)) . '</td>');
                             $output('</tr>');
                         }
                     ?>
@@ -163,18 +163,18 @@ use fiftyone\pipeline\devicedetection\examples\onpremise\classes\ExampleUtils;
                 </tr>
             </thead>
             <tbody>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'hardwarevendor')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'hardwarename')); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'devicetype')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformvendor')); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformname')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformversion')); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browservendor')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browsername')); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browserversion')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Screen width (pixels):</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'screenpixelswidth')); ?></td></tr>
-                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Screen height (pixels):</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'screenpixelsheight')); ?></td></tr>
-                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Device Id:</td><td class="c-eg-table__cell"><?php $output(ExampleUtils::getHumanReadable($flowData->device, 'deviceid')); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'hardwarevendor')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Hardware Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'hardwarename')))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Device Type:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'devicetype')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformvendor')))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformname')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Platform Version:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'platformversion')))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Vendor:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browservendor')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Name:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browsername')))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Browser Version:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'browserversion')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Screen width (pixels):</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'screenpixelswidth')))); ?></td></tr>
+                <tr class="c-eg-table__row c-eg-table__row--alt"><td class="c-eg-table__cell c-eg-table__cell--key">Screen height (pixels):</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getEnterpriseValue($flowData->pipeline->getElement('device'), $flowData->device, 'screenpixelsheight')))); ?></td></tr>
+                <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Device Id:</td><td class="c-eg-table__cell"><?php $output(htmlspecialchars(strval(ExampleUtils::getHumanReadable($flowData->device, 'deviceid')))); ?></td></tr>
             </tbody>
         </table>
 

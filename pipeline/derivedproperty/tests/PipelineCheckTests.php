@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -99,6 +99,29 @@ class PipelineCheckTests extends TestCase
     private static function supplier(string $key, array $names): StubSourceElement
     {
         return new StubSourceElement($key, [], $names);
+    }
+
+    /**
+     * A script reads only what another element's scripts write, and
+     * HumanConfidenceSource, listed with HumanConfidence, is no script's
+     * output.
+     */
+    public function testAScriptCannotReadHumanConfidenceSourceOfAnotherElement(): void
+    {
+        $reader = self::derived(['Reader' => 'derived.HumanConfidenceSource']);
+        $sources = [
+            self::supplier('device', self::readByHumanConfidence('device')),
+            self::supplier('ip', self::readByHumanConfidence('ip')),
+        ];
+
+        $this->assertSame(
+            self::refused([self::needs('Reader', 'derived.HumanConfidenceSource')]),
+            self::message(array_merge($sources, [self::humanConfidence(), $reader]))
+        );
+        $this->assertSame('the pipeline was built', self::message(array_merge($sources, [
+            self::humanConfidence(),
+            self::derived(['Reader' => 'derived.HumanConfidence']),
+        ])));
     }
 
     private static function needs(string $script, string $property): string
@@ -247,6 +270,40 @@ class PipelineCheckTests extends TestCase
             self::supplier('src', ['N', 'Demo']),
             self::derived(['Demo' => 'src.N']),
         ], []);
+    }
+
+    /**
+     * An element writes a derived property twice only where two of them have
+     * a script for it. HumanConfidenceSource, listed with the
+     * HumanConfidence script, is no script's output.
+     */
+    public function testHumanConfidenceSourceMayBeWrittenByAnotherElement(): void
+    {
+        $sources = [
+            self::supplier('device', self::readByHumanConfidence('device')),
+            self::supplier('ip', self::readByHumanConfidence('ip')),
+        ];
+        $own = self::derived(['HumanConfidenceSource' => '']);
+
+        $this->assertSame('the pipeline was built', self::message(
+            array_merge($sources, [$own, self::humanConfidence()])
+        ));
+        $this->assertSame('the pipeline was built', self::message(
+            array_merge($sources, [self::humanConfidence(), $own])
+        ));
+        $this->assertSame('the pipeline was built', self::message(
+            array_merge($sources, [self::supplier('derived', ['HumanConfidenceSource']), self::humanConfidence()])
+        ));
+
+        // An element that lists HumanConfidence too writes it twice, which
+        // is named once.
+        $this->assertSame(
+            self::refused([self::writes('HumanConfidence', 'HumanConfidence')]),
+            self::message(array_merge($sources, [
+                self::supplier('derived', ['HumanConfidence', 'HumanConfidenceSource']),
+                self::humanConfidence(),
+            ]))
+        );
     }
 
     public function testAScriptMayReadWhatAnEarlierScriptOfItsElementWrites(): void

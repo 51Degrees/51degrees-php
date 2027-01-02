@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -44,6 +44,11 @@ class EvidenceKeyFilter
     private $_filterEvidenceKey;
 
     /**
+     * @var array<string>
+     */
+    private array $varyKeys = [];
+
+    /**
      * @param mixed $value
      */
     public function __set(string $name, $value): void
@@ -51,6 +56,28 @@ class EvidenceKeyFilter
         if ($name === 'filterEvidenceKey') {
             $this->_filterEvidenceKey = $value;
         }
+    }
+
+    /**
+     * Set the headers that the Vary header names for this filter whether or
+     * not a request has them. A filter that is a function has no list to read
+     * them from, and a filter made from a list calls this itself.
+     *
+     * @param array<string> $keys Evidence keys, such as header.host
+     */
+    public function setVaryKeys(array $keys): void
+    {
+        $this->varyKeys = $keys;
+    }
+
+    /**
+     * The headers given to setVaryKeys.
+     *
+     * @return array<string> Evidence keys
+     */
+    public function getVaryKeys(): array
+    {
+        return $this->varyKeys;
     }
 
     /**

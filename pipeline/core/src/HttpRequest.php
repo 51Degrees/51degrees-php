@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -86,7 +86,9 @@ final class HttpRequest
     }
 
     /**
-     * Every header, including Cookie, by lower case name.
+     * Every header, including Cookie, by lower case name. The host is the
+     * one in header.host, so it comes from the request target where that is
+     * in absolute form, and is missing where that names no host.
      *
      * @return array<string, string>
      */

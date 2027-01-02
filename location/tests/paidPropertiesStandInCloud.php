@@ -2,7 +2,7 @@
 
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -33,6 +33,9 @@ declare(strict_types=1);
 // IsMobile for the example that adds device detection.
 
 const PAID_KEY = 'paid-key';
+
+// A free key whose country has an ampersand in its name.
+const AMPERSAND_KEY = 'ampersand-key';
 
 // The location properties a free key returns, with the value of each. In
 // Cloud V5 Basic a free key returns the country and JavaScript.
@@ -77,6 +80,9 @@ $key = preg_match('~^/api/v4/([^/]+)\.json$~', $path, $match) === 1
     ? $match[1]
     : (string) ($_GET['resource'] ?? '');
 $location = $key === PAID_KEY ? FREE_LOCATION + PAID_LOCATION : FREE_LOCATION;
+if ($key === AMPERSAND_KEY) {
+    $location['Country'] = 'Trinidad & Tobago';
+}
 $device = ['IsMobile' => false];
 header('Content-Type: application/json');
 

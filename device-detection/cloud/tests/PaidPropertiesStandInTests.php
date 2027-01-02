@@ -2,7 +2,7 @@
 
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -44,17 +44,20 @@ class PaidPropertiesStandInTests extends TestCase
 {
     // The resource keys the stand-in knows: a free key, a paid key with
     // every paid property, a paid key with only HardwareVendor, a paid key
-    // whose one missing property is PlatformName, and a paid key whose one
-    // missing property is the free DeviceType.
+    // whose one missing property is PlatformName, a paid key whose one
+    // missing property is the free DeviceType, and a paid key with the
+    // vendors too.
     private const FREE_KEY = 'free-key';
     private const PAID_KEY = 'paid-key';
     private const PAID_KEY_WITHOUT_SOME = 'paid-key-without-some';
     private const PAID_KEY_WITHOUT_PLATFORMNAME = 'paid-key-without-platformname';
     private const PAID_KEY_WITHOUT_DEVICETYPE = 'paid-key-without-devicetype';
+    private const VENDORS_KEY = 'vendors-key';
 
     // The examples, as scripts.
     private const GETTING_STARTED = 'cloud/gettingStartedConsole.php';
     private const FAILURE_TO_MATCH = 'cloud/failureToMatch.php';
+    private const GETTING_STARTED_WEB = 'cloud/gettingStartedWeb.php';
 
     // The content slugs of the links the line gives, being the file that
     // prints it.
@@ -166,6 +169,56 @@ class PaidPropertiesStandInTests extends TestCase
     {
         $run = $this->runScript(self::GETTING_STARTED, self::PAID_KEY_WITHOUT_DEVICETYPE);
         $this->assertNoPaidKeyLine($run);
+    }
+
+    /**
+     * Each web page shows each value as it is.
+     *
+     * @dataProvider webExamples
+     */
+    #[DataProvider('webExamples')]
+    public function testWebPageShowsEachValueAsItIs(string $script)
+    {
+        // The router sets a response header the page can list.
+        $folder = sys_get_temp_dir() . '/' . uniqid('example', true);
+        mkdir($folder);
+        $router = $folder . '/' . basename($script);
+        file_put_contents($router, sprintf(
+            "<?php\nheader('X-Example: salt & pepper');\nrequire %s;\n",
+            var_export(__DIR__ . "/../examples/{$script}", true)
+        ));
+        try {
+            $run = ExampleRun::serve(
+                $router,
+                ExampleRun::RESOURCE_KEY_VARIABLES,
+                [
+                    ExampleUtils::RESOURCE_KEY_ENV_VAR => self::VENDORS_KEY,
+                    ExampleUtils::CLOUD_ENDPOINT_VARIABLE => $this->cloud->endPoint()
+                ],
+                'Browser <1> & more'
+            );
+        } finally {
+            unlink($router);
+            rmdir($folder);
+        }
+        $this->assertSame(200, $run->httpStatus, $run->printed());
+        $this->assertStringContainsString('>Browser &lt;1&gt; &amp; more<', $run->output, $run->printed());
+        $this->assertSame(2, substr_count($run->output, '>Smith &amp; Sons<'), $run->printed());
+        if ($script === self::GETTING_STARTED_WEB) {
+            // This page lists the response headers too.
+            $this->assertStringContainsString('>salt &amp; pepper<', $run->output, $run->printed());
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function webExamples(): array
+    {
+        return [
+            'gettingStartedWeb' => [self::GETTING_STARTED_WEB],
+            'userAgentClientHints-Web' => ['cloud/userAgentClientHints-Web.php'],
+        ];
     }
 
     /**

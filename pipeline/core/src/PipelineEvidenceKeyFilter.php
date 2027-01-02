@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -97,5 +97,33 @@ final class PipelineEvidenceKeyFilter extends EvidenceKeyFilter
         }
 
         return false;
+    }
+
+    /**
+     * The Evidence keys of headers for the Vary header, being every header
+     * in the list of a FlowElement's filter, those a FlowElement's filter
+     * gives with getVaryKeys(), and those given to this filter.
+     *
+     * @return array<string> Evidence keys, in lower case and in order
+     */
+    public function getVaryKeys(): array
+    {
+        $keys = parent::getVaryKeys();
+        foreach ($this->flowElements as $flowElement) {
+            $filter = $flowElement->getEvidenceKeyFilter();
+            $listed = $filter instanceof BasicListEvidenceKeyFilter ? $filter->getList() : [];
+            $keys = array_merge($keys, array_values($listed), array_values($filter->getVaryKeys()));
+        }
+
+        $names = [];
+        foreach ($keys as $key) {
+            $key = strtolower((string) $key);
+            if (Utils::isVaryKey($key)) {
+                $names[$key] = $key;
+            }
+        }
+        ksort($names, SORT_STRING);
+
+        return array_values($names);
     }
 }

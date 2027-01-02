@@ -37,6 +37,7 @@
       <file>tests/JsonBundlerListTests.php</file>
       <file>tests/JsonBundlerHumanConfidenceTests.php</file>
       <file>tests/JavaScriptBuilderParametersTests.php</file>
+      <file>tests/JavaScriptBuilderAcceptedEvidenceTests.php</file>
       <file>tests/JavaScriptBuilderObjectNameTests.php</file>
       <file>tests/JavaScriptBuilderSequenceTests.php</file>
       <file>tests/CallbackUrlTests.php</file>
@@ -45,6 +46,7 @@
       <file>tests/FlowDataTests.php</file>
       <file>tests/ElementDataListTests.php</file>
       <file>tests/FlowDataErrorsTests.php</file>
+      <file>tests/ErrorLogTextTests.php</file>
       <file>tests/DeprecatedDataKeyTests.php</file>
       <file>tests/CloseTests.php</file>
       <file>tests/PropertyDatabaseTests.php</file>
@@ -65,6 +67,7 @@
       <file>tests/LicenseKeyTests.php</file>
       <file>tests/JsonBundlerNullTests.php</file>
       <file>tests/RequestLineEvidenceTests.php</file>
+      <file>tests/SignedRequestEvidenceTests.php</file>
       <file>tests/RequestLineDecisionTests.php</file>
       <file>tests/AspectPropertyValueTests.php</file>
       <file>tests/LogTargetTests.php</file>

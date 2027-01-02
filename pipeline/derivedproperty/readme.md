@@ -75,8 +75,10 @@ This element can't redeem a sealed Human Confidence result. On a request
 whose `query.humanconfidence` isn't empty, `HumanConfidence` is `Medium`
 and the element adds `HumanConfidenceSource` with no value, whatever the
 script works out. Its no value message says that the sealed result was not
-redeemed, and why. You don't need to add anything for this. To get the
-redeemed value, use the Cloud Request Engine's `DerivedCloudEngine`
+redeemed, and why. On any other request the element leaves
+`HumanConfidenceSource` out, and reading it throws an exception that says
+so. You don't need to add anything for this. To get
+the redeemed value, use the Cloud Request Engine's `DerivedCloudEngine`
 instead, as its readme describes.
 
 ## Example
@@ -167,7 +169,8 @@ cd pipeline/derivedproperty
 phpunit --testsuite Unit
 ```
 
-`ci/update-packages.ps1` moves the submodule to the head of derived-properties,
+`ci/update-packages.ps1` moves the submodule forward to the head of the
+derived-properties branch with the same name as the branch the update goes into,
 copies its scripts into `scripts`, and runs `ci/compile-built-in-scripts.php`,
 which writes each script compiled into `compiled` as a PHP file. PHP builds
 the pipeline on every request, so the element reads a built in script from

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace fiftyone\pipeline\ipintelligence\tests;
 
+use fiftyone\pipeline\cloudrequestengine\CloudRequestFailedData;
 use fiftyone\pipeline\cloudrequestengine\Constants as CloudConstants;
 use fiftyone\pipeline\ipintelligence\examples\classes\EnvironmentVariable;
 use fiftyone\pipeline\ipintelligence\IpIntelligenceCloud;
@@ -96,6 +97,76 @@ class IpIntelligenceCloudTests extends TestCase
     {
         $engine = new IpIntelligenceCloud();
         $this->assertSame('ip', $engine->dataKey);
+    }
+
+    /**
+     * Each property is also exposed as a weighted value.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/ip-intelligence-specification/data-model.md#user-facing-structure
+     */
+    public function testAnyPropertyIsGivenAsWeightedValues(): void
+    {
+        $flowData = $this->buildMockedPipeline()->createFlowData();
+        $flowData->evidence->set('query.client-ip-51d', Constants::IPV4_ADDRESS);
+        $ip = $flowData->process()->ip;
+
+        $kinds = [];
+        foreach ($ip->asDictionary() as $name => $value) {
+            $weighted = $ip->getWeighted(strtoupper($name));
+            if (!$value->hasValue) {
+                $kinds['none'] = true;
+                $this->assertSame($value->noValueMessage, $weighted->noValueMessage);
+            } elseif (is_array($value->value)) {
+                $kinds['weighted'] = true;
+                $this->assertSame($value->value, $weighted->value);
+            } else {
+                $kinds['single'] = true;
+                $this->assertSame([['value' => $value->value, 'rawweighting' => 65535]], $weighted->value);
+            }
+        }
+        ksort($kinds);
+        $this->assertSame(['none', 'single', 'weighted'], array_keys($kinds));
+    }
+
+    /**
+     * Where a property is missing, or the cloud request failed, a weighted
+     * read throws what get() does.
+     */
+    public function testAWeightedReadThrowsAsGetDoes(): void
+    {
+        $failing = new class extends MockHttpClient {
+            public function makeCloudRequest(string $type, string $url, ?string $content, ?string $originHeader): string
+            {
+                if (strpos($url, '.json') !== false) {
+                    throw new \Exception('no answer');
+                }
+
+                return parent::makeCloudRequest($type, $url, $content, $originHeader);
+            }
+        };
+        $messages = [];
+        $failed = [];
+        foreach ([new MockHttpClient(), $failing] as $client) {
+            $flowData = (new IpIntelligencePipelineBuilder([
+                'resourceKey' => 'mock_resource_key',
+                'httpClient' => $client,
+                'suppressProcessExceptions' => true
+            ]))->build()->createFlowData();
+            $ip = $flowData->process()->ip;
+            $failed[] = $ip instanceof CloudRequestFailedData;
+            foreach (['get', 'getWeighted'] as $read) {
+                try {
+                    $ip->{$read}('notaproperty');
+                    $this->fail($read . ' should throw.');
+                } catch (\Exception $e) {
+                    $messages[$read][] = $e->getMessage();
+                }
+            }
+        }
+
+        $this->assertSame($messages['get'], $messages['getWeighted']);
+        $this->assertCount(2, array_unique($messages['get']));
+        $this->assertSame([false, true], $failed);
     }
 
     public function testScalarPropertyValues(): void

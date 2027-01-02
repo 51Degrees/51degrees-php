@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -48,10 +48,12 @@ class EveryFlowElementReadOnlyTests extends TestCase
         'Engine' => 'pipeline/engines/tests/ReadOnlyTests.php',
         'CloudEngineBase' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'CloudEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
+        'CloudPassThroughEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'CloudRequestEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'DerivedCloudEngine' => 'pipeline/cloudrequestengine/tests/ReadOnlyTests.php',
         'TranslationEngine' => 'pipeline/translation/tests/ReadOnlyTests.php',
         'DerivedPropertyElement' => 'pipeline/derivedproperty/tests/ReadOnlyTests.php',
+        'AgentSignatureElement' => 'pipeline/agentsignature/tests/ReadOnlyTests.php',
         'DeviceDetectionCloud' => 'device-detection/cloud/tests/ReadOnlyTests.php',
         'HardwareProfileCloud' => 'device-detection/cloud/tests/ReadOnlyTests.php',
         'DeviceDetectionOnPremise' => 'device-detection/onpremise/tests/ReadOnlyTests.php',

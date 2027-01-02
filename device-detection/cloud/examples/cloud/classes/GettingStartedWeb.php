@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -107,7 +107,21 @@ class GettingStartedWeb
         if ($cloudEndpoint) {
             $builderSettings['cloudEndPoint'] = $cloudEndpoint;
         }
-        $builder = new DeviceDetectionPipelineBuilder($builderSettings);
+        // The builder adds the browserderived engine, which this page leaves
+        // out. The browser tests count as done only once the page holds a
+        // sealed HumanConfidence, and the package never sends that to the
+        // page. With the browserderived engine, the client script would run
+        // them again and call the JSON endpoint on every page view.
+        $builder = new class($builderSettings) extends DeviceDetectionPipelineBuilder {
+            public function __construct(array $settings)
+            {
+                parent::__construct($settings);
+                $this->flowElements = array_values(array_filter(
+                    $this->flowElements,
+                    static fn ($flowElement) => $flowElement->dataKey !== 'browserderived'
+                ));
+            }
+        };
 
         // PHP keeps nothing from one request to the next, so the pipeline is
         // built for each request. A pipeline saved to a file and read back

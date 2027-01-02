@@ -1,10 +1,14 @@
 // Runs the creator context demo page's script in Node with a small stand
 // in for a browser, and prints what the page did as one line of JSON.
 //
-// Usage: node creator_context_page_harness.js <page.html> [51did]
+// Usage: node creator_context_page_harness.js <page.html> [--ids=<which>] [51did]
 //
-// The optional second argument is the identifier the page is opened with,
-// which is the transplant path. Without it the page creates one.
+// The optional identifier is the one the page is opened with, which is the
+// transplant path. Without it the page creates one.
+//
+// --ids chooses what the stand in client script reports: without it, all
+// six 51Did values, "global" only the three global ones, as for an account
+// that holds no License Key, and "none" no 51Did section at all.
 //
 // The stand in gives the page a document, a window, a location and a
 // fetch. Inserting a script element stands for loading the 51Degrees
@@ -22,7 +26,14 @@ const fs = require('fs');
 const vm = require('vm');
 
 const pageFile = process.argv[2];
-const given = process.argv[3];
+const options = process.argv.slice(3);
+const idsOption = options.find(function (arg) {
+    return arg.startsWith('--ids=');
+});
+const ids = idsOption === undefined ? '' : idsOption.slice('--ids='.length);
+const given = options.find(function (arg) {
+    return !arg.startsWith('--ids=');
+});
 
 const page = fs.readFileSync(pageFile, 'utf8');
 // A checkout on Windows has carriage returns in it, so the ends of
@@ -49,12 +60,29 @@ const IDS = {
     idrandlic: 'rand+lic/value='
 };
 
+const reported = ids === 'none'
+    ? null
+    : ids === 'global'
+        ? Object.fromEntries(Object.entries(IDS).filter(function (entry) {
+            return entry[0].endsWith('global');
+        }))
+        : IDS;
+
 const record = { scripts: [], fetches: [], rows: {}, revealed: [], errors: [] };
 
 function element(id) {
+    // Clearing an element's display is how the page reveals it, which is
+    // recorded.
+    let display = 'none';
     return {
         id: id,
-        style: {},
+        style: {
+            set display(value) {
+                display = value;
+                if (value === '') { record.revealed.push(id); }
+            },
+            get display() { return display; }
+        },
         children: [],
         set textContent(value) { record.rows[this.id] = String(value); },
         get textContent() { return record.rows[this.id] || ''; },
@@ -102,7 +130,9 @@ const document = {
                 + '51D_ScreenPixelsHeight=1080; 51D_ProfileIds=1-2-3';
             sandbox.window.fod = {
                 complete: function (callback) {
-                    callback({ fodid: Object.assign({}, IDS) });
+                    callback(reported === null
+                        ? {}
+                        : { fodid: Object.assign({}, reported) });
                 }
             };
             if (typeof node.onload === 'function') { node.onload(); }

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -133,6 +133,15 @@ class NoParentConstructorData extends ElementDataDictionary
     }
 }
 
+/** Data whose class has no destructor and whose __clone throws. */
+class ThrowingCloneData extends ElementDataDictionary
+{
+    public function __clone()
+    {
+        throw new \RuntimeException('This data is not copied.');
+    }
+}
+
 /** Data that frees what it holds when it is destroyed. */
 class HandleData extends ElementDataDictionary
 {
@@ -200,6 +209,93 @@ class ShapedEngine extends Engine
         ++$this->processed;
         $flowData->setElementData(($this->make)($this));
     }
+}
+
+/**
+ * An Engine with no cache of its own whose results have a destructor, so
+ * a cache gives each FlowData the same result rather than a copy.
+ */
+class HandleEngine extends Engine
+{
+    public string $dataKey = 'handle';
+
+    public array $properties = ['value' => ['type' => 'string']];
+
+    public int $processed = 0;
+
+    public function getEvidenceKeyFilter(): EvidenceKeyFilter
+    {
+        return new BasicListEvidenceKeyFilter(['header.user-agent']);
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        ++$this->processed;
+        $flowData->setElementData(new HandleData($this, ['value' => 'original']));
+    }
+}
+
+/**
+ * A FlowElement with the Data Key it is given, which writes the data another
+ * FlowElement added under that key when told to.
+ */
+class WritingElement extends FlowElement
+{
+    public bool $write = false;
+
+    public function __construct(string $dataKey)
+    {
+        parent::__construct();
+        $this->dataKey = $dataKey;
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        if ($this->write) {
+            $flowData->get($this->dataKey)->note = 'written';
+        }
+    }
+}
+
+/**
+ * A FlowElement with the Data Key it is given, which accepts one Evidence
+ * key. Where it has the Data Key of the Engine before it, it puts the value
+ * into that Engine's result.
+ */
+class NotingElement extends FlowElement
+{
+    /** Whether it can say which Evidence it accepts. */
+    public bool $known = true;
+
+    private string $accepted;
+
+    public function __construct(string $dataKey, string $accepted)
+    {
+        parent::__construct();
+        $this->dataKey = $dataKey;
+        $this->accepted = $accepted;
+    }
+
+    public function getEvidenceKeyFilter(): EvidenceKeyFilter
+    {
+        if (!$this->known) {
+            throw new \RuntimeException('Not known yet.');
+        }
+
+        return new BasicListEvidenceKeyFilter([$this->accepted]);
+    }
+
+    public function processInternal(FlowData $flowData): void
+    {
+        if ($this->dataKey === 'handle') {
+            $flowData->get('handle')->note = $flowData->evidence->get($this->accepted);
+        }
+    }
+}
+
+/** A NotingElement of another class. */
+class OtherNotingElement extends NotingElement
+{
 }
 
 /**
@@ -410,6 +506,182 @@ class CacheKeyTests extends TestCase
         $this->assertIsResource($data->handle);
         $first->close();
         $second->close();
+    }
+
+    /**
+     * A result PHP can't copy is cached and given back as it is, where
+     * another FlowElement has the engine's Data Key too.
+     */
+    public function testAnUncopiedResultIsCachedBesideAnElementWithItsKey()
+    {
+        $shaped = new ShapedEngine(static fn (Engine $engine) =>
+            new ThrowingCloneData($engine, ['value' => 'original']));
+        $handle = new HandleEngine();
+        $handle->setCache(new MemoryKeyedCache());
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        foreach (['shaped' => $shaped, 'handle' => $handle] as $dataKey => $engine) {
+            $pipeline = new Pipeline([$engine, new WritingElement($dataKey)], []);
+
+            $first = self::processed($pipeline, $evidence);
+            $second = self::processed($pipeline, $evidence);
+
+            $this->assertSame(1, $engine->processed);
+            $this->assertSame($first->get($dataKey), $second->get($dataKey));
+            $this->assertSame('original', $second->get($dataKey)->get('value'));
+            $first->close();
+            $second->close();
+        }
+    }
+
+    /**
+     * A result the cache copies for each FlowData is cached as before
+     * where another FlowElement writes it, and the write stays with the
+     * FlowData it was made for.
+     */
+    public function testACopiedResultAnotherElementWritesIsCached()
+    {
+        $engine = self::engine();
+        $writer = new WritingElement('counting');
+        $pipeline = new Pipeline([$engine, $writer], []);
+        $evidence = ['header.user-agent' => 'Agent A'];
+
+        $writer->write = true;
+        $first = self::processed($pipeline, $evidence);
+        $writer->write = false;
+        $second = self::processed($pipeline, $evidence);
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame('written', $first->get('counting')->note);
+        $this->assertFalse(isset($second->get('counting')->note));
+        $first->close();
+        $second->close();
+    }
+
+    /**
+     * A result PHP can't copy holds the value for the request's own Evidence
+     * where another FlowElement puts it there.
+     */
+    public function testEachRequestHasTheValueForItsOwnEvidence()
+    {
+        $engine = self::handleEngine();
+        $pipeline = new Pipeline([$engine, new NotingElement('handle', 'query.note')], []);
+
+        $first = self::noted($pipeline, 'query.note', 'first');
+        $second = self::noted($pipeline, 'query.note', 'second');
+        $third = self::noted($pipeline, 'query.NOTE', 'first');
+
+        $this->assertSame('first', $first->get('handle')->note);
+        $this->assertSame('second', $second->get('handle')->note);
+        $this->assertSame($first->get('handle'), $third->get('handle'));
+        $this->assertSame(2, $engine->processed);
+    }
+
+    /**
+     * The FlowElements up to the last one with the Engine's Data Key, in any
+     * letter case, take part in the key. The ones after it don't, and nor
+     * does Evidence that none of them accepts.
+     */
+    public function testElementsUpToTheLastOneWithTheKeyTakePart()
+    {
+        $engine = self::handleEngine();
+        $pipeline = new Pipeline([
+            new NotingElement('before', 'query.before'),
+            $engine,
+            new NotingElement('HANDLE', 'query.note'),
+            new NotingElement('after', 'query.after'),
+        ], []);
+
+        self::noted($pipeline, 'query.before', 'first');
+        self::noted($pipeline, 'query.before', 'second');
+        $this->assertSame(2, $engine->processed);
+        self::noted($pipeline, 'query.after', 'first');
+        self::noted($pipeline, 'query.after', 'second');
+        self::noted($pipeline, 'query.unread', 'first');
+        $this->assertSame(3, $engine->processed);
+    }
+
+    /**
+     * An Engine whose Data Key is its own has the key it always had, being
+     * the Evidence it accepts and nothing more.
+     */
+    public function testAnEngineWithItsOwnDataKeyKeepsItsKey()
+    {
+        $cache = new class () extends MemoryKeyedCache {
+            /** @var array<mixed> */
+            public array $keys = [];
+
+            public function get($cacheKey)
+            {
+                $this->keys[] = $cacheKey;
+
+                return parent::get($cacheKey);
+            }
+        };
+        $engine = new HandleEngine();
+        $engine->setCache($cache);
+
+        self::noted(new Pipeline([$engine, new NotingElement('other', 'query.note')], []), 'query.note', 'first');
+        self::noted(new Pipeline([$engine], []), 'query.note', 'second');
+
+        $this->assertSame(1, $engine->processed);
+        $this->assertSame(array_fill(0, 2, ['header.user-agent' => 'Agent A']), $cache->keys);
+    }
+
+    /**
+     * A shared result belongs to a Pipeline of the same FlowElements, such
+     * as the one the next request builds.
+     */
+    public function testASharedResultIsForAPipelineOfTheSameElements()
+    {
+        $engine = self::handleEngine();
+        $pipelines = [
+            [$engine, new NotingElement('handle', 'query.note')],
+            [$engine],
+            [$engine, new OtherNotingElement('handle', 'query.note')],
+            [$engine, new NotingElement('handle', 'query.note')],
+        ];
+        foreach ($pipelines as $index => $elements) {
+            self::noted(new Pipeline($elements, []), 'query.unread', 'value');
+            $this->assertSame(min($index + 1, 3), $engine->processed);
+        }
+    }
+
+    /**
+     * A FlowElement that can't say which Evidence it accepts may use any.
+     */
+    public function testAnElementThatCannotSayMayUseAnyEvidence()
+    {
+        $engine = self::handleEngine();
+        $unknown = new NotingElement('before', 'query.before');
+        $reader = new NotingElement('after', 'query.any');
+        $pipeline = new Pipeline(
+            [$unknown, $engine, new NotingElement('handle', 'query.note'), $reader],
+            []
+        );
+
+        foreach (['first', 'second'] as $value) {
+            $unknown->known = true;
+            $flowData = $pipeline->createFlowData();
+            $flowData->evidence->set('query.any', $value);
+            $unknown->known = false;
+            $flowData->process();
+        }
+
+        $this->assertSame(2, $engine->processed);
+    }
+
+    private static function handleEngine(): HandleEngine
+    {
+        $engine = new HandleEngine();
+        $engine->setCache(new MemoryKeyedCache());
+
+        return $engine;
+    }
+
+    private static function noted(Pipeline $pipeline, string $key, string $value): FlowData
+    {
+        return self::processed($pipeline, ['header.user-agent' => 'Agent A', $key => $value]);
     }
 
     /**

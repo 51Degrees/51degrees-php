@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -296,7 +296,8 @@ class HttpClient
         $warnings = [];
 
         if ($cloudResponse) {
-            $json = json_decode($cloudResponse, true);
+            // A number with many digits is read as text, with each digit.
+            $json = json_decode($cloudResponse, true, 512, JSON_BIGINT_AS_STRING);
             if (is_array($json)) {
                 $errors = self::entries($json, 'errors');
                 $warnings = self::entries($json, 'warnings');
@@ -322,6 +323,10 @@ class HttpClient
             $cloudError = LicenseKey::maskQuery(
                 sprintf(Constants::EXCEPTION_CLOUD_ERROR, $message)
             );
+            $retryAfter = array_change_key_case($responseHeaders)['retry-after'] ?? '';
+            if ($retryAfter !== '') {
+                $cloudError .= LicenseKey::maskQuery(sprintf(Constants::MESSAGE_RETRY_AFTER, $retryAfter));
+            }
 
             throw new CloudRequestException(
                 $cloudError,

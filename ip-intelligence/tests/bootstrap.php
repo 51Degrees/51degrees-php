@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -86,9 +86,11 @@ final class ChildPhp
         // path has forward slashes, which PHP takes on every platform.
         $folder = str_replace('\\', '/', $folder);
         self::$folder = $folder;
+        // Messages are logged and not shown, whatever the machine's own
+        // php.ini says, so that what a PHP prints holds no unmasked message.
         file_put_contents(
             $folder . '/' . self::INI,
-            "error_reporting = -1\nlog_errors = On\n" .
+            "error_reporting = -1\ndisplay_errors = Off\nlog_errors = On\n" .
                 'error_log = "' . $folder . '/' . self::LOG . "\"\n"
         );
         // An empty entry makes PHP scan its own folder too, which it does

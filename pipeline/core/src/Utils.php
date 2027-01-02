@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -259,7 +259,7 @@ class Utils
             static function (FlowData $flowData): string {
                 $data = self::dataUnlessFailed($flowData, 'jsonbundler');
 
-                return $data === null ? '{}' : (string) json_encode($data->json);
+                return $data === null ? '{}' : JsonBundlerElement::encode($data->json);
             }
         );
     }
@@ -356,7 +356,7 @@ class Utils
             throw new \LogicException(Messages::CLIENT_SIDE_PROCESSED);
         }
 
-        $opaqueTag = self::opaqueTag($flowData->evidence->getAll());
+        $opaqueTag = self::opaqueTag($flowData->evidence->getAllAccepted());
         $etag = 'W/"' . $opaqueTag . '"';
         $cacheControl = 'max-age=' . $maxAgeSeconds . ', private';
         $vary = self::vary($flowData, $server);
@@ -407,9 +407,9 @@ class Utils
     }
 
     /**
-     * A SHA-256 hash of the Evidence, which is the same in every process,
-     * so a browser revalidating against another process, after a restart
-     * or behind a load balancer, still matches.
+     * A SHA-256 hash of the accepted Evidence, which is the same in every
+     * process, so a browser revalidating against another process, after a
+     * restart or behind a load balancer, still matches.
      *
      * @param array<string, mixed> $evidence
      */
@@ -436,8 +436,9 @@ class Utils
      * The headers in the Pipeline's Evidence key filter, for the Vary
      * header, whether or not this request carried them. An element whose
      * filter is a list names every header in it. A filter that is a function
-     * cannot list its headers, so such an element names the request's
-     * headers that it accepts.
+     * cannot list its headers, so such an element names the request's headers
+     * that it accepts. Either also names those its filter gives with
+     * getVaryKeys().
      *
      * @param array<string, mixed> $server
      */
@@ -452,17 +453,13 @@ class Utils
             }
         }
 
+        $flowElements = $flowData->pipeline->flowElements;
         $names = [];
-        foreach ($flowData->pipeline->flowElements as $flowElement) {
-            $filter = $flowElement->getEvidenceKeyFilter();
-            if ($filter instanceof BasicListEvidenceKeyFilter) {
-                foreach ($filter->getList() as $key) {
-                    $key = strtolower((string) $key);
-                    if (strpos($key, 'header.') === 0) {
-                        self::addVaryName($names, $key);
-                    }
-                }
-            } else {
+        foreach ($flowData->pipeline->getEvidenceKeyFilter()->getVaryKeys() as $key) {
+            self::addVaryName($names, $key);
+        }
+        foreach ($flowElements as $flowElement) {
+            if (!$flowElement->getEvidenceKeyFilter() instanceof BasicListEvidenceKeyFilter) {
                 foreach ($requestHeaders as $name) {
                     $key = 'header.' . $name;
                     if ($flowElement->filterEvidenceKey($key)) {
@@ -478,18 +475,29 @@ class Utils
 
     /**
      * Add the header of a lower case header Evidence key to the Vary names,
-     * unless it is a revalidation header or not a field name.
+     * where isVaryKey() says it goes there.
      *
      * @param array<string, string> $names The names so far, by lower case
      * name
      */
     private static function addVaryName(array &$names, string $key): void
     {
-        $name = substr($key, strlen('header.'));
-        if (preg_match(self::FIELD_NAME, $name) === 1
-            && !self::isRevalidationHeader($key)) {
+        if (self::isVaryKey($key)) {
+            $name = substr($key, strlen('header.'));
             $names[$name] = ucwords($name, '-');
         }
+    }
+
+    /**
+     * Whether a lower case Evidence key is a header for the Vary header.
+     *
+     * @internal
+     */
+    public static function isVaryKey(string $key): bool
+    {
+        return strpos($key, 'header.') === 0
+            && preg_match(self::FIELD_NAME, substr($key, strlen('header.'))) === 1
+            && !self::isRevalidationHeader($key);
     }
 
     private static function isRevalidationHeader(string $key): bool

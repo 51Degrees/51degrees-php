@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -423,6 +423,28 @@ class HardwareProfileCloudTest extends TestCase
         }
 
         return $logger->logged;
+    }
+
+    /**
+     * The engine gives its Pipeline one update for each property list of the
+     * Cloud Request Engine.
+     */
+    public function testThePipelineGetsOneUpdateForEachPropertyList()
+    {
+        $cloud = new FakeCloudRequestEngine(self::ENTITLED_RESPONSE);
+        $pipeline = (new PipelineBuilder())
+            ->add($cloud)
+            ->add(new HardwareProfileCloud())
+            ->build();
+        $cloud->flowElementProperties = self::HARDWARE_PRODUCT;
+
+        $updates = [$pipeline->getPropertyListUpdates()];
+        for ($i = 0; $i < 2; ++$i) {
+            $pipeline->createFlowData()->process();
+            $updates[] = $pipeline->getPropertyListUpdates();
+        }
+
+        $this->assertSame([$updates[0], $updates[0] + 1, $updates[0] + 1], $updates);
     }
 
     /**

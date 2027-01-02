@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -85,6 +85,21 @@ class TranslationEvidenceCaseTests extends TestCase
     public function testEvidenceIsReadInAnyLetterCase(string $key): void
     {
         $this->assertSame('fr', $this->evidenceValue($key, 'fr'), $key);
+    }
+
+    /**
+     * An Element accepts only the Evidence that can change its results.
+     *
+     * @see https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/advertize-accepted-evidence.md
+     */
+    public function testNoEvidenceIsAcceptedWithAFixedLanguage(): void
+    {
+        foreach ([[], ['FixedLanguage' => 'fr_FR']] as $fixed) {
+            $filter = (new TranslationEngine(['SourceElementDataKey' => 'ip'] + $fixed))->getEvidenceKeyFilter();
+            foreach (['query.translation', 'query.accept-language', 'header.accept-language'] as $key) {
+                $this->assertSame($fixed === [], $filter->filterEvidenceKey($key), $key);
+            }
+        }
     }
 
     /**

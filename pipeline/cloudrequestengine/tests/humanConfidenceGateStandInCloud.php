@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -54,11 +54,16 @@ if ($path === '/api/v4/evidencekeys') {
         'header.user-agent',
         'header.sec-ch-ua',
         'header.protocol',
+        'header.request-method',
         'header.signature',
         'header.signature-input',
         'header.ja4',
         'header.h2',
         'header.client-ip',
+        'header.referer',
+        'header.cookie',
+        'header.authorization',
+        'header.proxy-authorization',
         'query.client-ip'
     ]);
 

@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -271,17 +271,52 @@ class TranslationEngineBuilderTests extends TestCase
     }
 
     /**
-     * A fixed language with no source would leave every value
-     * untranslated, so it is refused, naming the languages there are.
+     * A fixed language decides the translation, whatever the request asks
+     * for. One with no source gives what a missing translation gives.
      */
-    public function testAFixedLanguageWithNoSourceIsRefused(): void
+    public function testAFixedLanguageIsUsedWhateverTheEvidence(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('fr_FR');
-        self::builder()
+        foreach ([
+            'fr_FR' => 'Angleterre', 'fr-FR' => 'Angleterre', 'FR-fr' => 'Angleterre',
+            'fr' => 'Angleterre', 'FR' => 'Angleterre', 'fr_CA' => 'Angleterre',
+            'es' => 'Inglaterra', 'es_ES' => 'Inglaterra', 'es_MX' => 'Inglaterra MX',
+            'es_AR' => 'Inglaterra', 'de' => 'England', 'de_DE' => 'England',
+            'en' => 'England', 'French' => 'England', 'de, fr' => 'England',
+        ] as $fixed => $expected) {
+            foreach ([[], ['header.accept-language' => 'fr'], ['query.translation' => 'es-MX']] as $evidence) {
+                $engine = self::builder()
+                    ->addSource('countries.fr_FR.yml', 'England: Angleterre')
+                    ->addSource('countries.es_MX.yml', 'England: Inglaterra MX')
+                    ->addSource('countries.es_ES.yml', 'England: Inglaterra')
+                    ->setFixedLanguage($fixed)
+                    ->build();
+
+                $this->assertSame($expected, self::translated($engine, $evidence), $fixed . ' ' . json_encode($evidence));
+            }
+        }
+    }
+
+    public function testABlankFixedLanguageLeavesTheLanguageToTheEvidence(): void
+    {
+        foreach (['', ' '] as $fixed) {
+            $engine = self::builder()
+                ->addSource('countries.fr_FR.yml', 'England: Angleterre')
+                ->setFixedLanguage($fixed)
+                ->build();
+
+            $this->assertSame('Angleterre', self::translated($engine, ['header.accept-language' => 'fr']));
+        }
+    }
+
+    public function testAFixedLanguageWithNoSourceGivesTheMissingTranslation(): void
+    {
+        $engine = self::builder()
             ->addSource('countries.fr_FR.yml', 'England: Angleterre')
-            ->setFixedLanguage('fr-FR')
+            ->setMissingTranslationBehavior('EmptyString')
+            ->setFixedLanguage('de')
             ->build();
+
+        $this->assertSame('', self::translated($engine, ['header.accept-language' => 'fr']));
     }
 
     /**

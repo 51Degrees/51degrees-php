@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -74,8 +74,9 @@ class BuiltInScriptsTests extends TestCase
             $copied,
             'pipeline/derivedproperty/scripts is not the scripts folder of the ' .
                 'derived-properties submodule. Run ' .
-                'pipeline/derivedproperty/ci/update-packages.ps1, or copy the ' .
-                'files by hand, and commit the result.'
+                'ci/update-packages.ps1 with -Branch and the branch the ' .
+                'change goes into, or copy the files by hand, and commit ' .
+                'the result.'
         );
     }
 

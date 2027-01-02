@@ -26,6 +26,16 @@ php examples/OnPremiseEngine.php
 
 `tests/ExampleTests.php` runs it in its own PHP with no settings, as CI does.
 
+## Results cache
+
+An engine given a cache with `setCache` gives each FlowData its own copy of
+a cached result, so a value another flow element sets on one FlowData's
+result stays with that FlowData. The cache holds the result's values with a
+plain `Engine` that has only the Data Key, and `flowElement` on the copy is
+the engine that read the cache. A result PHP can't copy, being one whose
+class has a destructor, can't be cloned, or whose `__clone` throws, is
+stored and given back as it is.
+
 ## Tests
 To run the tests in this repository, make sure PHPUnit 9.6 is installed then, in the root of this repo, call:
 ```

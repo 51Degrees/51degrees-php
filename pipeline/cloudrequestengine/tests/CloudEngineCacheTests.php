@@ -1,7 +1,7 @@
 <?php
 /* *********************************************************************
  * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
- * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+ * Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
  * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
  *
  * This Original Work is licensed under the European Union Public Licence
@@ -257,5 +257,62 @@ class CloudEngineCacheTests extends TestCase
         $flowData->process();
 
         return $flowData->get('device')->get('ismobile')->value;
+    }
+
+    /**
+     * A cache keeps the values of a result, so of a Cloud Request Engine in
+     * one it serializes no setting that is a key. An engine serialized
+     * anywhere else has every field.
+     */
+    public function testTheFieldsOfTheEngineACacheSerializes(): void
+    {
+        $httpClient = new class extends HttpClient {
+            public function makeCloudRequest(
+                string $type,
+                string $url,
+                ?string $content,
+                ?string $originHeader
+            ): string {
+                if (stripos($url, 'evidencekeys') !== false) {
+                    return '["header.user-agent"]';
+                }
+
+                return stripos($url, 'accessibleproperties') !== false
+                    ? '{"Products":{"device":{"DataTier":"tier","Properties":[]}}}' : '{"device":{}}';
+            }
+        };
+        $cloud = new class(['resourceKey' => 'resource', 'licenseKey' => 'license',
+            'httpClient' => $httpClient]) extends CloudRequestEngine {
+            public function __serialize(): array
+            {
+                return array_intersect_key((array) $this, array_flip($this->__sleep()));
+            }
+        };
+        $cache = new class extends DataKeyedCache {
+            public ?CloudRequestEngine $engine = null;
+            /** @var array<string, mixed> */
+            public array $kept = [];
+
+            public function get($cacheKey)
+            {
+                return null;
+            }
+
+            public function set($cacheKey, $value): void
+            {
+                $this->kept = $this->engine->__serialize();
+            }
+        };
+        $cache->engine = $cloud;
+        $cloud->setCache($cache);
+        (new PipelineBuilder(['addJavaScriptBuilder' => false]))->add($cloud)->build()
+            ->createFlowData()->process();
+
+        $this->assertArrayHasKey('baseURL', $cache->kept);
+        $this->assertArrayNotHasKey('resourceKey', $cache->kept);
+        $this->assertArrayNotHasKey('licenseKey', $cache->kept);
+        $elsewhere = $cloud->__serialize();
+        $this->assertSame('resource', $elsewhere['resourceKey']);
+        $this->assertSame('license', $elsewhere['licenseKey']);
     }
 }

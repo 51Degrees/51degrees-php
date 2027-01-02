@@ -26,6 +26,7 @@ namespace fiftyone\pipeline\devicedetection\examples\cloud\classes;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\Constants;
 use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
+use fiftyone\pipeline\core\AspectPropertyValue;
 use fiftyone\pipeline\core\PipelineBuilder;
 
 /**
@@ -418,7 +419,9 @@ class HumanConfidenceWeb
             $flowData->evidence->set('header.user-agent', $_SERVER['HTTP_USER_AGENT'] ?? '');
             $flowData->process();
             $value = $flowData->derived->{self::PROPERTY};
-            $message = $value->hasValue ? null : $value->noValueMessage;
+            $message = $value->hasValue
+                ? null
+                : $value->noValueMessage ?? AspectPropertyValue::NO_VALUE_MESSAGE;
         } catch (\Exception $e) {
             $message = $e->getMessage();
         }

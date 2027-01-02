@@ -224,14 +224,18 @@ class ExampleTests extends TestCase
     /**
      * What a visitor sees on the page served by PHP's built-in web server,
      * with its script run in Node by custom_flow_element_harness.js, which
-     * describes the settings and the answer. It needs Node on the path,
-     * which every GitHub hosted runner has.
+     * describes the settings and the answer. The test is skipped where Node
+     * is not on the path. Every GitHub hosted runner has it.
      *
      * @param array<string, mixed> $visitor
      * @return array<string, mixed>
      */
     private function visitCustomFlowElement(array $visitor, string $query = ''): array
     {
+        exec('node --version 2>&1', $version, $code);
+        if ($code !== 0) {
+            $this->markTestSkipped('Node is needed to run the script of the page');
+        }
         [$result, $printed] = $this->serveCustomFlowElement(function ($server, int $port) use ($visitor, $query) {
             [$status] = $this->getPage($server, $port);
             $this->assertStringContainsString(' 200 ', $status);
